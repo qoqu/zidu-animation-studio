@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Zidu Animation Studio Review",
+  "type": "object",
+  "required": ["schema_version", "review_id", "asset_id", "status", "checked_items"],
+  "properties": {
+    "schema_version": { "type": "string" },
+    "review_id": { "type": "string" },
+    "asset_id": { "type": "string" },
+    "asset_version": { "type": "string" },
+    "status": { "type": "string", "enum": ["needs_user_review", "approved", "rejected", "deprecated"] },
+    "checked_items": { "type": "array", "items": { "type": "string" } },
+    "issues": { "type": "array", "items": { "type": "string" } },
+    "reviewer": { "type": "string" },
+    "reviewed_at": { "type": "string" }
+  }
+}

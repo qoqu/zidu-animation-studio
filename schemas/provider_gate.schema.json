@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Zidu Animation Studio Provider Gate",
+  "type": "object",
+  "required": ["schema_version", "image_generation_allowed", "video_generation_allowed", "production_allowed", "providers"],
+  "properties": {
+    "schema_version": { "type": "string" },
+    "image_generation_allowed": { "type": "boolean" },
+    "video_generation_allowed": { "type": "boolean" },
+    "production_allowed": { "type": "boolean" },
+    "approved_by_user": { "type": "boolean" },
+    "providers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "type", "status"],
+        "properties": {
+          "name": { "type": "string" },
+          "type": { "type": "string", "enum": ["image", "video", "audio", "publish", "other"] },
+          "status": { "type": "string", "enum": ["unconfigured", "dry_run", "smoke_test_passed", "blocked"] },
+          "model": { "type": "string" },
+          "endpoint": { "type": "string", "format": "uri" },
+          "env_keys": { "type": "array", "items": { "type": "string" } },
+          "notes": { "type": "string" }
+        }
+      }
+    },
+    "notes": { "type": "string" }
+  }
+}

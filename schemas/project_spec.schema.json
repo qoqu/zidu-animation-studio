@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Zidu Animation Studio Project Spec",
+  "type": "object",
+  "required": ["schema_version", "project_id", "title", "status", "aspect_ratio", "language", "platform", "episode"],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "enum": ["1.0.0", "1.1.0", "1.2.0"]
+    },
+    "project_id": { "type": "string", "pattern": "^[a-zA-Z0-9_-]+$" },
+    "title": { "type": "string", "minLength": 1 },
+    "status": { "type": "string", "enum": ["draft", "approved", "paused", "archived"] },
+    "aspect_ratio": { "type": "string", "enum": ["16:9", "9:16", "1:1", "4:3"] },
+    "language": { "type": "string" },
+    "platform": { "type": "string" },
+
+    "genre": {
+      "type": "object",
+      "properties": {
+        "freq": { "type": "string", "enum": ["女频", "男频", "混合", "未判定"] },
+        "freq_reviewed": { "type": "boolean" },
+        "freq_review_note": { "type": "string" },
+        "narrative_tone": {
+          "type": "object",
+          "properties": {
+            "color": { "type": "string", "enum": ["冷调", "暖调", "暗色", "灰调", "明快", "未识别"] },
+            "atmosphere": { "type": "string" },
+            "intensity": { "type": "string", "enum": ["高", "中", "低"] },
+            "label": { "type": "string" },
+            "user_confirmed": { "type": "boolean" },
+            "low_confidence": { "type": "boolean" },
+            "source": { "type": "string" }
+          }
+        },
+        "technique_default": {
+          "type": "string",
+          "enum": ["情绪段落化", "能力展示", "场景递进", "反转堆叠", "混合"]
+        }
+      }
+    },
+
+    "episode": {
+      "type": "object",
+      "required": ["total", "default_duration", "premium_duration"],
+      "properties": {
+        "total": { "type": "integer", "minimum": 1, "description": "总集数" },
+        "default_duration": { "type": "integer", "minimum": 1, "description": "常规集目标时长（秒）" },
+        "premium_duration": { "type": "integer", "minimum": 1, "description": "首集/付费集目标时长（秒）" },
+        "duration_soft": { "type": "boolean", "description": "时长是否软约束（true=只建议不阻断）" }
+      }
+    },
+
+    "style": { "type": "object" },
+
+    "style_anchor": {
+      "type": "object",
+      "properties": {
+        "locked": { "type": "boolean" },
+        "description": { "type": "string" },
+        "keywords": { "type": "array", "items": { "type": "string" } },
+        "test_shot_files": { "type": "array", "items": { "type": "string" } },
+        "user_approved": { "type": "boolean" },
+        "lock_date": { "type": ["string", "null"] }
+      }
+    },
+
+    "budget": {
+      "type": "object",
+      "properties": {
+        "total_budget_yuan": { "type": "number", "minimum": 0 },
+        "cost_per_video": { "type": "number", "minimum": 0 },
+        "cost_per_image": { "type": "number", "minimum": 0 },
+        "retry_budget": { "type": "number", "minimum": 0 },
+        "user_approved": { "type": "boolean" }
+      }
+    },
+
+    "model_selection": {
+      "type": "object",
+      "properties": {
+        "image_model": { "type": "string" },
+        "video_model": { "type": "string" },
+        "benchmark_notes": { "type": "string" }
+      }
+    },
+
+    "risks": { "type": "array", "items": { "type": "string" } },
+    "notes": { "type": "string" }
+  }
+}

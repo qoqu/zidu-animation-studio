@@ -1,0 +1,32 @@
+{
+  "schema_version": "1.0.0",
+  "current_stage": "stage_5_prompt_compiled",
+  "gates": {
+    "project_spec": {
+      "status": "passed",
+      "checked_at": "2026-06-08",
+      "notes": "Demo spec approved."
+    },
+    "asset_manifest": {
+      "status": "passed",
+      "checked_at": "2026-06-08",
+      "notes": "Demo assets listed."
+    },
+    "prompt_gate": {
+      "status": "passed",
+      "checked_at": "2026-06-08",
+      "notes": "Demo prompts use approved assets."
+    },
+    "provider_gate": {
+      "status": "blocked",
+      "checked_at": "2026-06-08",
+      "notes": "No external generation allowed in demo."
+    },
+    "review_gate": {
+      "status": "passed",
+      "checked_at": "2026-06-08",
+      "notes": "Demo text assets reviewed."
+    }
+  },
+  "updated_at": "2026-06-08"
+}

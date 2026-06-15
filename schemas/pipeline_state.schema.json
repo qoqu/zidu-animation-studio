@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Zidu Animation Studio Pipeline State",
+  "type": "object",
+  "required": ["schema_version", "current_stage", "gates"],
+  "properties": {
+    "schema_version": { "type": "string" },
+    "current_stage": { "type": "string" },
+    "gates": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["status"],
+        "properties": {
+          "status": { "type": "string", "enum": ["pending", "passed", "blocked", "skipped"] },
+          "checked_at": { "type": "string" },
+          "notes": { "type": "string" }
+        }
+      }
+    },
+    "updated_at": { "type": "string" }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0.0",
+  "image_generation_allowed": false,
+  "video_generation_allowed": false,
+  "production_allowed": false,
+  "approved_by_user": false,
+  "providers": [
+    {
+      "name": "dry-run",
+      "type": "image",
+      "status": "dry_run",
+      "env_keys": [],
+      "notes": "Demo only. No external calls."
+    }
+  ],
+  "notes": "Demo intentionally blocks provider production."
+}

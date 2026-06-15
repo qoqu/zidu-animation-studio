@@ -1,0 +1,118 @@
+# QUICKSTART
+
+## 交互合约快速参考
+
+每个 Stage 启动时，按统一的交互格式执行：
+
+| 环节 | 你会看到什么 | 你需要做什么 |
+|------|------------|------------|
+| 我呈现 | 输出内容 + 相关文件 | 检查内容是否合理 |
+| 你决策 | 一组选项或确认请求 | 选择 + 确认 |
+| 写入 | 决策写入项目文件 | — |
+| 门禁 | 决策通过后自动继续 | 卡住时决定方向 |
+
+详情参见 WORKFLOW.md 每个 Stage 的「交互合约」表格。
+
+## 方式一：从小说自动改编（推荐）
+
+```powershell
+# 一条命令：分析题材→匹配赛道→分集规划→首集模板→视觉化评分
+python scripts\script_module.py --novel "我的小说.txt" --output my_project --episodes 80 --check
+```
+
+产出：
+- `analysis_report.md` — 题材分析 + 市场潜力评分
+- `character_profiles.md` — 角色提取
+- `episode_plan.md` — 分集规划 + 情绪曲线
+- `episodes/第01集.md` — 首集剧本模板
+
+视觉化评分 ≥ 80 可直接投稿。
+
+### 剧本阶段必做检查
+1. 逐镜标注动作难度等级 ✅/⚠️/❌
+2. 通过可生产性审查（无 ❌ 等级动作）
+3. 确认台词数量和场景数量符合当前标准
+4. **频段+调性已走 C 通道确认**（`genre.freq.reviewed=true` + `genre.narrative_tone.user_confirmed=true`，0.1→0.2 门禁硬要求）
+
+## 方式二：从已有剧本开始
+
+### 1. 新建项目
+
+```powershell
+python scripts\init_project.py --slug demo_ep01 --title "Demo Episode 01"
+```
+
+项目创建在 `projects/demo_ep01/`。
+
+### 2. 填写剧本
+
+编辑 `projects/demo_ep01/source/source.md`，至少写入：
+- 一句话故事
+- 主要角色
+- 主要场景
+- 分镜或剧情段落
+- 视觉风格要求
+
+### 3. 填写项目规格
+
+编辑 `projects/demo_ep01/ctl/project_spec.json`，然后验证：
+
+```powershell
+python scripts\validate_project.py projects\demo_ep01
+```
+
+### 4. 写 Prompt
+
+参考模板：`prompts/character_identity_sheet.md`、`prompts/storyboard_6panel.md`、`prompts/video_prompt_100char.md`
+
+编译前先检查动作等级（参见 `references/script-format-standard.md` 镜头动作难度分级）。
+
+生成前先执行 Gate：
+
+```powershell
+python scripts\prompt_gate_check.py projects\demo_ep01
+```
+
+### 5. Provider Gate
+
+默认不调用任何外部服务。先配置 `projects/demo_ep01/ctl/provider_gate.json`，然后验证：
+
+```powershell
+python scripts\provider_gate_check.py projects\demo_ep01
+```
+
+### 6. 资产登记
+
+生成或导入资产后登记：
+
+```powershell
+python scripts\asset_version_register.py projects\demo_ep01 --asset-id C01 --file assets/characters/C01_identity_v001.png --type character_image --status needs_user_review
+```
+
+用户确认后再改为 `approved`。
+
+### 7. 视频/图像生成（分阶段流程）
+
+```powershell
+# 1. 先过 Provider Gate：确认模型可用
+python scripts\provider_gate_check.py projects\demo_ep01
+# 2. 试生成：先出1-2镜做 review（通过项目级脚本调用模型 API）
+# 3. review 通过后，分批批量生成（每批≤5镜，逐批 review）
+```
+
+### 8. 打包交付
+
+```powershell
+python scripts\package_project.py projects\demo_ep01
+```
+
+### 9. 后期剪辑（Stage 10）
+
+包交付后进入后期阶段，包括：
+
+1. **筛选粗剪**：按故事板顺序排列镜头，剔除瑕疵片段，保留每镜最优版
+2. **精剪转场**：根据镜头衔接方式选择转场——闪黑（场景切换/情绪转折）、叠化（卡顿柔化）、硬切（连贯动作）
+3. **配乐音效**：确认 BGM 方向和氛围
+4. **终版导出**：9:16 竖屏/16:9 横屏，中文文字后期合成（不依赖模型生成），输出可发布格式
+
+导出前确保 `edit_cutlist.json` 已完成，所有镜头有明确的转场方案。

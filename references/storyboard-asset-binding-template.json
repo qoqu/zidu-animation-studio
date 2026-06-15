@@ -1,0 +1,58 @@
+{
+  "schema_version": "1.0.0",
+  "sequence_id": "SB01",
+  "storyboard_status": "draft_layout",
+  "reference_images_required": true,
+  "reference_images_used": false,
+  "actual_payload_type": "text_to_image_only",
+  "approved_source_assets": [
+    {
+      "asset_id": "C01",
+      "version_id": "v003",
+      "type": "character_design",
+      "file": "assets/characters/C01_character_design_v001.png",
+      "status": "approved",
+      "usage": "character continuity reference"
+    }
+  ],
+  "text_only_constraints": [
+    {
+      "asset_id": "S01",
+      "type": "scene",
+      "reason": "No approved scene image exists yet; use scene prompt only until a scene image is generated and approved."
+    }
+  ],
+  "panels": [
+    {
+      "panel_id": "P01",
+      "timecode": "00:00-00:03",
+      "story_function": "Opening beat",
+      "required_assets": ["C01"],
+      "reference_images": [
+        "assets/characters/C01_character_design_v001.png"
+      ],
+      "framing": "wide shot",
+      "action": "short action description",
+      "camera": "static / pan / push-in",
+      "lighting": "short lighting note",
+      "props_vfx": "short props or VFX note",
+      "audio_text": "post-production text or audio note"
+    }
+  ],
+  "generation_plan": {
+    "provider": "dashscope",
+    "endpoint": "/v1/images/generation",
+    "model": "wan2.7-image",
+    "size": "1280x720",
+    "output": "assets/storyboard/SB01_storyboard_v001.png"
+  },
+  "failure_impact": {
+    "if_reference_images_used_false": "Keep as draft_layout only; do not enter video downstream.",
+    "if_character_mismatch": "Reject and regenerate with real input images or a composited reference board.",
+    "if_scene_reference_missing": "Scene continuity remains at risk until an approved scene key visual exists."
+  },
+  "review_gate": {
+    "required_status_for_downstream": "approved",
+    "required_type_for_downstream": "ref_bound_storyboard"
+  }
+}

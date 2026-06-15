@@ -1,0 +1,56 @@
+{
+  "schema_version": "1.0.0",
+  "assets": [
+    {
+      "asset_id": "C01",
+      "type": "character",
+      "name": "林岚",
+      "status": "approved",
+      "source_ref": "source/source.md#主要角色",
+      "versions": [
+        {
+          "version_id": "v001",
+          "file": "prompts/formal_prompts/C01_identity_sheet.md",
+          "type": "prompt",
+          "status": "approved",
+          "created_at": "2026-06-08T00:00:00Z",
+          "notes": "Demo approved text prompt."
+        }
+      ]
+    },
+    {
+      "asset_id": "S01",
+      "type": "scene",
+      "name": "雨夜快递站",
+      "status": "approved",
+      "source_ref": "source/source.md#主要场景",
+      "versions": [
+        {
+          "version_id": "v001",
+          "file": "prompts/formal_prompts/S01_key_visual.md",
+          "type": "prompt",
+          "status": "approved",
+          "created_at": "2026-06-08T00:00:00Z",
+          "notes": "Demo approved scene prompt."
+        }
+      ]
+    },
+    {
+      "asset_id": "SB01",
+      "type": "storyboard",
+      "name": "六格故事板",
+      "status": "needs_user_review",
+      "source_ref": "source/source.md#剧情段落",
+      "versions": [
+        {
+          "version_id": "v001",
+          "file": "prompts/formal_prompts/SB01_6panel.md",
+          "type": "prompt",
+          "status": "needs_user_review",
+          "created_at": "2026-06-08T00:00:00Z",
+          "notes": "Demo storyboard prompt awaiting final review."
+        }
+      ]
+    }
+  ]
+}

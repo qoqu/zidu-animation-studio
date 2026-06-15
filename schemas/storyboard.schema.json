@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Zidu Animation Studio Storyboard",
+  "type": "object",
+  "required": ["schema_version", "panels"],
+  "properties": {
+    "schema_version": { "type": "string" },
+    "panels": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["panel_id", "scene", "characters", "action", "camera", "status"],
+        "properties": {
+          "panel_id": { "type": "string" },
+          "scene": { "type": "string" },
+          "characters": { "type": "array", "items": { "type": "string" } },
+          "action": { "type": "string" },
+          "camera": { "type": "string" },
+          "reference_assets": { "type": "array", "items": { "type": "string" } },
+          "status": { "type": "string", "enum": ["draft", "needs_user_review", "approved", "rejected", "deprecated"] }
+        }
+      }
+    }
+  }
+}

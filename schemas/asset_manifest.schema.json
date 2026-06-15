@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Zidu Animation Studio Asset Manifest",
+  "type": "object",
+  "required": ["schema_version", "assets"],
+  "properties": {
+    "schema_version": { "type": "string" },
+    "assets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["asset_id", "type", "name", "status", "versions"],
+        "properties": {
+          "asset_id": { "type": "string" },
+          "type": { "type": "string", "enum": ["character", "scene", "prop", "storyboard", "image", "video", "prompt"] },
+          "name": { "type": "string" },
+          "status": { "type": "string", "enum": ["draft", "needs_user_review", "approved", "rejected", "deprecated"] },
+          "source_ref": { "type": "string" },
+          "versions": { "type": "array" }
+        }
+      }
+    }
+  }
+}

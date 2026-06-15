@@ -1,0 +1,76 @@
+# AGENTS.md
+
+本文件是 Agent 的执行规则。处理本目录内任何项目时，优先遵守本文件。
+
+## 工作边界
+
+- 本包不依赖 Hermes、本机 Obsidian、个人资料库路径或私有环境。
+- 不要硬编码 `E:\MyBrain`、`C:\Users\Administrator`、API key、token、cookie、连接字符串。
+- 不要默认调用付费 API。任何出图、出视频、上传、发布、计费动作前必须先得到用户确认。
+- 默认使用 dry-run、schema 验证、文件检查和人工 Gate。
+
+## 项目位置
+
+- 新项目默认创建在 `projects/<slug>/`。
+- 示例项目在 `examples/`。
+- `PROJECT_TEMPLATE/` 只作为模板，不直接写入具体项目内容。
+- 参考资料写入 `references/`，不要和项目交付物混放。
+
+## 执行顺序
+
+按 `WORKFLOW.md` 的 Stage 执行：
+
+1. **Stage -1 立项评估**（四项门禁：成本估算 → 模型审计 → 风格锚点锁定 → 原有评估）
+2. **Stage 0 故事与剧本整理**（剧本写作 → 视觉化检查 → 可生产性审查）
+3. **Stage 1 项目初始化**
+4. **Stage 2 资产清单**
+5. **Stage 3 角色母图 / 身份板 Gate**
+6. **Stage 3.5 场景母图 / 关键视觉 Gate**
+7. **Stage 4 故事板 Gate**（含资产绑定检查）
+8. **Stage 5 Prompt 编译**（含动作难度等级复查）
+9. **Stage 6 Provider Gate**
+10. **Stage 7 图像 / 视频生成**（试生成 → review → 批量分批，区分镜头类型选择首帧/首尾帧/两图拼接策略）
+11. **Stage 8 Review / Asset Version Gate**
+12. **Stage 9 交付打包**
+13. **Stage 10 后期剪辑**（筛选粗剪 → 精剪转场 → 配乐 → 终版导出）
+
+不要跳过 Gate。没有通过 Gate，不进入下游。
+
+## Prompt 规则
+
+- 不凭空写 prompt。
+- 写 prompt 前必须读取项目 `source/source.md`、`ctl/project_spec.json` 和相关模板。
+- 角色、道具、场景只能使用剧本或资产表中明确存在的元素。
+- 视频 prompt 默认短句，优先控制在 100 字以内。第一字段固定为景别（远景/全景/中景/近景/特写）。
+- 中文题字、印章、字幕默认后期合成，不要求图像模型准确生成中文。
+
+## 资产规则
+
+- 所有进入下游的图片、视频、故事板、prompt 都必须登记 asset version。
+- `approved` 资产才能进入下游。
+- `needs_user_review` 必须等待用户确认。
+- `rejected` / `deprecated` 资产不能进入下游。
+- 自动质检通过不等于人工审批通过。
+
+## 验证规则
+
+- 写完 JSON 立即运行 `python scripts/validate_json.py <file>` 或 `python scripts/validate_project.py <project>`。
+- 修改脚本后运行 `python -m py_compile scripts\*.py`。
+- 修改 schema 后用 demo 项目跑验证。
+- 如果无法验证，必须说明原因和应该运行的命令。
+
+## 文件修改规则
+
+- 改动聚焦当前任务。
+- 不删除用户已有项目文件，除非用户明确要求。
+- 不把历史资料塞进主流程。稳定规则进 `WORKFLOW.md`。
+
+## 最终汇报
+
+完成任务时说明：
+
+- 改了什么
+- 验证了什么
+- 未验证内容和原因
+- 触及的重要文件
+- 后续风险或建议
