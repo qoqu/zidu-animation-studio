@@ -11,7 +11,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Create an Animation Studio project from PROJECT_TEMPLATE.")
     parser.add_argument("--slug", required=True)
     parser.add_argument("--title", required=True)
-    parser.add_argument("--output-root", default=str(ROOT.parent.parent / "projects"))
+    parser.add_argument("--output-root", default=r"C:\Users\qoqu\zidu-animation")
     args = parser.parse_args()
 
     slug = require_slug(args.slug)

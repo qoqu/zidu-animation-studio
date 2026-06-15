@@ -11,7 +11,7 @@
 
 ## 项目位置
 
-- 新项目默认创建在 `projects/<slug>/`。
+- 新项目默认创建在 `C:\Users\qoqu\zidu-animation/<slug>/`。
 - 示例项目在 `examples/`。
 - `PROJECT_TEMPLATE/` 只作为模板，不直接写入具体项目内容。
 - 参考资料写入 `references/`，不要和项目交付物混放。
