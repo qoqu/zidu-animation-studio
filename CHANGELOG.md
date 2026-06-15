@@ -1,5 +1,22 @@
 # CHANGELOG
 
+## 1.1.1 — 2026-06-15
+
+### [修复] 剧本生成管线 BUG
+- script_module.py: run_plan_episodes 参数从 --analysis/--characters 改为 --project-root（匹配 plan_episodes.py 实际接口）
+- script_module.py: episode_plan.md 返回路径从 source/ 改为项目根目录（匹配 plan_episodes.py 实际输出位置）
+- script_module.py: 默认输出根目录改为 C:\\Users\\qoqu\\zidu-animation（与 init_project.py 一致）
+
+### [维护清理]
+- 删除 3 个临时调试脚本（_check2.py, _check_report.py, _fix_trunc.py）
+- batch_fix.py: 消除硬编码路径和项目数据，改为参数化 + 外部 JSON 配置
+- 统一命名：Animation-Studio → 自渡动画工作室 (zidu-animation-studio)
+
+### [配置]
+- Provider Gate: 新增 dashscope provider（qwen-image-plus-2026-01-09）
+- provider_gate.schema.json: 扩展 model/endpoint 字段
+- 默认项目路径: C:\\Users\\qoqu\\zidu-animation
+
 ## 1.1.0 — 2026-06-11
 
 ### [重大变更] 全流程交互合约标准化

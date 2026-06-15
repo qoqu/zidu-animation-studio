@@ -69,16 +69,15 @@ def run_adapt_novel(novel_path: str, source_dir: Path) -> Path:
     return source_dir / "analysis_report.md"
 
 
-def run_plan_episodes(analysis_path: Path, characters_path: Path, source_dir: Path, episodes: int = 80) -> Path:
+def run_plan_episodes(project_dir: Path, episodes: int = 80) -> Path:
     """分集规划 → source/episode_plan.md"""
     script = Path(__file__).parent / "plan_episodes.py"
+    source_dir = project_dir / "source"
     source_dir.mkdir(parents=True, exist_ok=True)
     cmd = [
         sys.executable, str(script),
-        "--analysis", str(analysis_path),
-        "--characters", str(characters_path),
+        "--project-root", str(project_dir),
         "--episodes", str(episodes),
-        "--output-dir", str(source_dir)
     ]
     print("[运行] 分集规划...")
     r = _run(cmd)
@@ -86,7 +85,7 @@ def run_plan_episodes(analysis_path: Path, characters_path: Path, source_dir: Pa
     if r.returncode != 0:
         print(f"[FAIL] {r.stderr}")
         raise SystemExit(1)
-    return source_dir / "episode_plan.md"
+    return project_dir / "episode_plan.md"
 
 
 def run_write_episode(plan_path: Path, characters_path: Path, episode: int, episodes_dir: Path):
@@ -136,8 +135,8 @@ def main():
     if args.output_root:
         output_root = Path(args.output_root)
     else:
-        # 默认统一到 workspace 根目录下的 projects/
-        output_root = ROOT.parent.parent / "projects"
+        # 默认统一到 C:\Users\qoqu\zidu-animation
+        output_root = Path(r"C:\Users\qoqu\zidu-animation")
 
     output_root.mkdir(parents=True, exist_ok=True)
 
@@ -157,10 +156,10 @@ def main():
     analysis_path = run_adapt_novel(args.novel, source_dir)
 
     # Step 2: 分集规划
-    characters_path = source_dir / "character_profiles.md"
-    plan_path = run_plan_episodes(analysis_path, characters_path, source_dir, args.episodes)
+    plan_path = run_plan_episodes(project_dir, args.episodes)
 
     # Step 3: 首集模板
+    characters_path = source_dir / "character_profiles.md"
     run_write_episode(plan_path, characters_path, 1, episodes_dir)
 
     # Step 4: 统一校验（可选）
