@@ -18,6 +18,23 @@ python scripts\script_module.py --novel "我的小说.txt" --output my_project -
 python scripts\init_project.py --slug my_drama_ep01 --title "我的漫剧第一集"
 ```
 
+### 一键跑全链 (v1.1.4+)
+
+```powershell
+python scripts\orchestrator.py C:\path\to\my_project
+```
+
+9 步顺序: validate → inherit → manifest → 5类prompt → gate → unlock → 生成图 → 复检 → 报告。
+支持 `--only-steps 1,2,3` / `--start-step 4` / `--keep-going` / `--no-generate` / `--dry-run`。
+
+### 从已有剧集继承资产 (v1.1.4+)
+
+```powershell
+python scripts\spec_generator.py --from demo_ep01 --slug my_drama_ep02
+```
+
+复制参考资产 + 调整 spec 字段，避免从零开始。
+
 先读：
 - `QUICKSTART.md`：两种方式快速启动
 - `WORKFLOW.md`：完整阶段说明（含每个Stage的交互合约——我呈现/你决策/写入/门禁）
@@ -60,11 +77,27 @@ zidu-animation-studio/
 
 ## 版本
 
-当前版本：1.1.1
+当前版本：1.1.5
 
-本版本新增：
-- Stage -1 四项门禁（成本估算/模型审计/风格锚点锁定/原有评估）
-- 全流程交互合约标准化（WORKFLOW.md）
-- project_spec schema 扩展（style_anchor/budget/model_selection 校验）
-- SKILL.md/AGENTS.md/QUICKSTART.md 全量同步
-- 可生产性审查、动作难度分级、分阶段生成列入主流程
+### v1.1.2 (Phase 1/2 完整 + 角色一致性修复)
+- Phase 1 编译层：6 个核心脚本（compile_common / compile_asset_manifest / compile_character / compile_scene / compile_storyboard / compile_shot / compile_prop / prompt_gate_check）
+- Phase 2 执行层：image_provider + stage7_breaker + stage7_batch_run + review_dashboard
+- 角色一致性：A+B 治本修复（source.md 结构化 + 4 维度独立变量抽取 + prompt 注入）
+- 三重熔断：连续失败 / 单批失败率 / 绝对成本上限
+
+### v1.1.3 (Phase 3 治理层起步)
+- `scripts/spec_generator.py`：从已有项目复制 + 调整 spec，支持 `--from` / `--inherit`
+- `schemas/project_spec.schema.json` 1.3.0：新增 `inherited_assets` 数组字段
+
+### v1.1.4 (Phase 3 治理层 + 跨集继承)
+- `scripts/orchestrator.py`：9 步端到端 runner（validate → inherit → manifest → 5类prompt → gate → unlock → 生成图 → 复检 → 报告）
+- `scripts/inherit_assets.py`：跨集资产继承器（复制 image + prompt + 写 manifest entry）
+- 修 4 个 bug（manifest 覆盖 inherit / spec_generator 找不到源项目 / schema 不认 'shot' / GBK 控制台崩）
+- Windows GBK 控制台 UTF-8 stdout 保护（`sys.stdout.reconfigure(encoding="utf-8")` + `errors="replace"`）
+
+### v1.1.5 (端到端闭环验证 + 编码修复)
+- 4 个脚本 `¥` 字符 → `RMB`（stage7_batch_run / image_provider / stage7_breaker / stage7_trial_character）
+- demo_ep05 端到端：9 步全跑含 Step 7 实际生成 8 张图，exit=0
+- Phase 3 100% 完成（spec_generator + orchestrator + 跨集继承 + 端到端回归）
+
+详细历史见 `CHANGELOG.md`。
