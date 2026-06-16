@@ -7,20 +7,17 @@
 """
 
 import argparse
-import json
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+from init_project import create_project
 
 try:
     sys.stdout.reconfigure(encoding='utf-8')
 except Exception:
     pass
-
-ROOT = Path(__file__).resolve().parent.parent
-TEMPLATE = ROOT / "PROJECT_TEMPLATE"
 
 
 def _child_env():
@@ -29,30 +26,6 @@ def _child_env():
 
 def _run(cmd):
     return subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', env=_child_env())
-
-
-def create_project(slug: str, title: str, output_root: Path) -> Path:
-    """拷贝项目骨架 + 写入 project_spec.json"""
-    project_dir = output_root / slug
-    if project_dir.exists():
-        print(f"[警告] 项目目录已存在，将复用: {project_dir}")
-    else:
-        shutil.copytree(TEMPLATE, project_dir)
-        print(f"[创建] 项目骨架: {project_dir}")
-
-    spec_path = project_dir / "ctl" / "project_spec.json"
-    if spec_path.exists():
-        with open(spec_path, "r", encoding="utf-8") as f:
-            spec = json.load(f)
-    else:
-        spec = {}
-    spec["project_id"] = slug
-    spec["title"] = title
-    with open(spec_path, "w", encoding="utf-8") as f:
-        json.dump(spec, f, ensure_ascii=False, indent=2)
-    print(f"[写入] project_spec.json: {spec_path}")
-
-    return project_dir
 
 
 def run_adapt_novel(novel_path: str, source_dir: Path) -> Path:
@@ -135,7 +108,6 @@ def main():
     if args.output_root:
         output_root = Path(args.output_root)
     else:
-        # 默认统一到 C:\Users\qoqu\zidu-animation
         output_root = Path(r"C:\Users\qoqu\zidu-animation")
 
     output_root.mkdir(parents=True, exist_ok=True)
@@ -147,8 +119,8 @@ def main():
     print(f"[数据] 计划集数: {args.episodes}")
     print()
 
-    # Step 0: 创建项目骨架
-    project_dir = create_project(args.slug, args.title, output_root)
+    # Step 0: 创建项目骨架（复用已存在的项目目录）
+    project_dir = create_project(args.slug, args.title, str(output_root), reuse_ok=True)
     source_dir = project_dir / "source"
     episodes_dir = project_dir / "episodes"
 
@@ -205,4 +177,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

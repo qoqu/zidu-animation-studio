@@ -7,6 +7,44 @@ from pathlib import Path
 from common import ROOT, require_slug, read_json, write_json
 
 
+def create_project(slug: str, title: str, output_root: str | Path, reuse_ok: bool = False) -> Path:
+    """从 PROJECT_TEMPLATE 创建项目骨架并写入 project_id/title。
+
+    参数:
+        slug: 项目短名（字母+连字符）
+        title: 项目中文标题
+        output_root: 输出根目录
+        reuse_ok: 若 True，项目已存在时复用（仅更新 project_spec.json）；
+                  若 False（默认），已存在则报错退出。
+
+    返回: 项目目录路径 (Path)
+    """
+    slug = require_slug(slug)
+    template = ROOT / "PROJECT_TEMPLATE"
+    target = Path(output_root) / slug
+
+    if target.exists():
+        if reuse_ok:
+            print(f"[警告] 项目目录已存在，将复用: {target}")
+        else:
+            raise SystemExit(f"目标项目已存在：{target}")
+    else:
+        shutil.copytree(template, target)
+        print(f"[创建] 项目骨架: {target}")
+
+    spec_path = target / "ctl" / "project_spec.json"
+    if spec_path.exists():
+        spec = read_json(spec_path)
+    else:
+        spec = {}
+    spec["project_id"] = slug
+    spec["title"] = title
+    write_json(spec_path, spec)
+    print(f"[写入] project_spec.json: {spec_path}")
+
+    return target
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Create an Animation Studio project from PROJECT_TEMPLATE.")
     parser.add_argument("--slug", required=True)
@@ -14,20 +52,7 @@ def main() -> int:
     parser.add_argument("--output-root", default=r"C:\Users\qoqu\zidu-animation")
     args = parser.parse_args()
 
-    slug = require_slug(args.slug)
-    template = ROOT / "PROJECT_TEMPLATE"
-    target = Path(args.output_root) / slug
-    if target.exists():
-        raise SystemExit(f"目标项目已存在：{target}")
-
-    shutil.copytree(template, target)
-    spec_path = target / "ctl" / "project_spec.json"
-    spec = read_json(spec_path)
-    spec["project_id"] = slug
-    spec["title"] = args.title
-    write_json(spec_path, spec)
-
-    print(f"CREATED {target}")
+    create_project(args.slug, args.title, args.output_root)
     return 0
 
 
