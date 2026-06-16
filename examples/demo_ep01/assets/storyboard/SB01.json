@@ -1,0 +1,126 @@
+{
+  "schema_version": "1.0.0",
+  "storyboard_id": "SB01",
+  "source_file": "examples\\demo_ep01\\source\\source.md",
+  "plot_count": 4,
+  "panel_count": 6,
+  "emotion_peaks": [],
+  "distribution_strategy": "B",
+  "panels": [
+    {
+      "panel_id": "P01",
+      "scene": "S01",
+      "characters": [
+        "C01"
+      ],
+      "action": "林岚在雨夜整理退件，发现旧木盒没有寄件人。",
+      "camera": "MS",
+      "camera_source": "fallback",
+      "camera_constrained": false,
+      "reference_assets": [
+        "C01",
+        "S01"
+      ],
+      "shot_ids": [
+        "SH01_01"
+      ],
+      "status": "draft"
+    },
+    {
+      "panel_id": "P02",
+      "scene": "S01",
+      "characters": [
+        "C02"
+      ],
+      "action": "周叔提醒她不要碰十年前的退件。",
+      "camera": "CU",
+      "camera_source": "fallback",
+      "camera_constrained": false,
+      "reference_assets": [
+        "C02",
+        "S01"
+      ],
+      "shot_ids": [
+        "SH02_01"
+      ],
+      "status": "draft"
+    },
+    {
+      "panel_id": "P03",
+      "scene": "S01",
+      "characters": [
+        "C02"
+      ],
+      "action": "木盒打开，旧照片滑落。",
+      "camera": "CU",
+      "camera_source": "fallback",
+      "camera_constrained": false,
+      "reference_assets": [
+        "C02",
+        "S01"
+      ],
+      "shot_ids": [
+        "SH03_01"
+      ],
+      "status": "draft"
+    },
+    {
+      "panel_id": "P04",
+      "scene": "S01",
+      "characters": [
+        "C02"
+      ],
+      "action": "木盒打开，旧照片滑落。",
+      "camera": "CU",
+      "camera_source": "fallback",
+      "camera_constrained": false,
+      "reference_assets": [
+        "C02",
+        "S01"
+      ],
+      "shot_ids": [
+        "SH04_01"
+      ],
+      "status": "draft"
+    },
+    {
+      "panel_id": "P05",
+      "scene": "S01",
+      "characters": [
+        "C01"
+      ],
+      "action": "林岚看到照片中的黑绳手链，认出那是哥哥失踪前戴的东西。",
+      "camera": "CU",
+      "camera_source": "keyword",
+      "camera_constrained": false,
+      "reference_assets": [
+        "C01",
+        "S01"
+      ],
+      "shot_ids": [
+        "SH05_01"
+      ],
+      "status": "draft"
+    },
+    {
+      "panel_id": "P06",
+      "scene": "S01",
+      "characters": [
+        "C01"
+      ],
+      "action": "林岚看到照片中的黑绳手链，认出那是哥哥失踪前戴的东西。",
+      "camera": "CU",
+      "camera_source": "keyword",
+      "camera_constrained": false,
+      "reference_assets": [
+        "C01",
+        "S01"
+      ],
+      "shot_ids": [
+        "SH06_01"
+      ],
+      "status": "draft"
+    }
+  ],
+  "generated_at": "2026-06-16T15:16:04Z"
+}

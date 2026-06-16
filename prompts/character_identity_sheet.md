@@ -8,10 +8,10 @@
 为角色 {asset_id} / {name} 生成一张艺术性的 16:9 人物角色设定图 / 角色身份板。最终画幅必须是 16:9，不要生成 1:1。
 
 身份信息：
-- 年龄/身份：{from_source}
-- 性格关键词：{from_source}
-- 服装：{from_asset_manifest}
-- 视觉锚点：{from_asset_manifest}
+- 年龄/身份：{age_and_identity}
+- 性格关键词：{personality}
+- 服装：{clothing}
+- 视觉锚点：{visual_anchor}
 
 背景：
 - 纯白色或柔和米白色背景。

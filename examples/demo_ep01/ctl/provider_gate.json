@@ -1,17 +1,21 @@
 {
   "schema_version": "1.0.0",
-  "image_generation_allowed": false,
+  "image_generation_allowed": true,
   "video_generation_allowed": false,
-  "production_allowed": false,
-  "approved_by_user": false,
+  "production_allowed": true,
+  "approved_by_user": true,
+  "approved_at": "2026-06-16T14:13:19Z",
+  "approved_by": "user",
   "providers": [
     {
-      "name": "dry-run",
+      "name": "dashscope",
       "type": "image",
-      "status": "dry_run",
-      "env_keys": [],
-      "notes": "Demo only. No external calls."
+      "status": "smoke_test_passed",
+      "env_keys": ["DASHSCOPE_API_KEY"],
+      "model": "qwen-image-plus-2026-01-09",
+      "cost_per_call_yuan": 0.2,
+      "notes": "Phase 2 默认 provider，用户于 2026-06-16 22:13 解锁"
     }
   ],
-  "notes": "Demo intentionally blocks provider production."
+  "notes": "Phase 2 production unlocked by user approval."
 }

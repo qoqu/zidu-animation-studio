@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0.0",
+  "review_id": "rev_P02_v003_20260616T141319",
+  "asset_id": "P02",
+  "asset_version": "v003",
+  "status": "approved",
+  "checked_items": [
+    "门禁自检",
+    "视觉一致性",
+    "剧本一致性"
+  ],
+  "issues": [],
+  "reviewer": "user",
+  "reviewed_at": "2026-06-16T14:13:19Z"
+}
