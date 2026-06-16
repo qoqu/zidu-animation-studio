@@ -162,7 +162,7 @@ def main() -> int:
         if not ok:
             print(f"BLOCKED provider_gate：{reason}")
             return 1
-    print(f"INFO Provider: {provider.name} ({provider.model}) cost=¥{provider.cost_per_call}/张")
+    print(f"INFO Provider: {provider.name} ({provider.model}) cost=RMB{provider.cost_per_call}/张")
 
     # Breaker
     cb = CircuitBreaker.load(project) or CircuitBreaker()
@@ -209,7 +209,7 @@ def main() -> int:
             print(
                 f"  {tag} {result.asset_id} "
                 f"duration={result.duration_seconds:.1f}s "
-                f"cost=¥{result.cost_yuan:.2f}{i2i_tag}"
+                f"cost=RMB{result.cost_yuan:.2f}{i2i_tag}"
             )
             if not result.success:
                 print(f"    错误：{result.error}")
@@ -239,7 +239,7 @@ def main() -> int:
             status = cb.check_batch(results)
             print(
                 f"  Breaker: {status.decision.value.upper()} | "
-                f"reject={status.reject_rate:.1%} cost=¥{status.cost_yuan:.2f} | "
+                f"reject={status.reject_rate:.1%} cost=RMB{status.cost_yuan:.2f} | "
                 f"{status.reason}"
             )
             if status.decision.value == "trip":

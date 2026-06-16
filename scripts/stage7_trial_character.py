@@ -276,7 +276,7 @@ def main() -> int:
     )
     print(
         f"{'OK' if result.success else 'FAIL'} {result.asset_id} "
-        f"duration={result.duration_seconds:.1f}s cost=¥{result.cost_yuan:.2f}"
+        f"duration={result.duration_seconds:.1f}s cost=RMB{result.cost_yuan:.2f}"
     )
     if not result.success:
         print(f"  错误：{result.error}")

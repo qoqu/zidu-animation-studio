@@ -174,7 +174,7 @@ class CircuitBreaker:
         if self.cumulative_cost > self.config.trial_cost_limit:
             return BreakerStatus(
                 BreakerDecision.TRIP,
-                f"累计成本 ¥{self.cumulative_cost:.2f} 超过 trial 上限 ¥{self.config.trial_cost_limit:.0f}",
+                f"累计成本 RMB{self.cumulative_cost:.2f} 超过 trial 上限 RMB{self.config.trial_cost_limit:.0f}",
                 cost_yuan=self.cumulative_cost,
                 reject_rate=reject_rate,
                 details={"limit_type": "trial"},
@@ -182,7 +182,7 @@ class CircuitBreaker:
 
         return BreakerStatus(
             BreakerDecision.PASS,
-            f"OK（{len(batch_results)} 个，本批 ¥{batch_cost:.2f}，累计 ¥{self.cumulative_cost:.2f}）",
+            f"OK（{len(batch_results)} 个，本批 RMB{batch_cost:.2f}，累计 RMB{self.cumulative_cost:.2f}）",
             cost_yuan=self.cumulative_cost,
             reject_rate=reject_rate,
         )
@@ -229,7 +229,7 @@ class CircuitBreaker:
         return (
             f"Breaker: {n_batches} batches, "
             f"成功 {n_success}, 失败 {n_fail}, "
-            f"累计成本 ¥{self.cumulative_cost:.2f}"
+            f"累计成本 RMB{self.cumulative_cost:.2f}"
         )
 
 

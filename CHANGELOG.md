@@ -455,3 +455,54 @@
 
 **tag**：v1.1.4
 
+
+
+---
+
+## 2026-06-17 — 第七轮：v1.1.5 端到端回归 + 编码修复 (v1.1.5)
+
+### 00:55-01:05 全链闭环验证
+
+**测试项目**：demo_ep05（从 spec_generator 创建，3 inherit + 9 资产）
+
+**端到端验证**（orchestrator 跑 9 步全跑含 Step 7 实际生成图）：
+- Step 1 validate_project OK
+- Step 2 inherit_assets 3 成功（C01/C02/S01 来自 demo_ep01）
+- Step 3 compile_asset_manifest 6 资产
+- Step 4 compile 5 类 prompt → 12 个 prompt 文件
+- Step 5 prompt_gate_check OK
+- Step 6 unlock_provider_gate OK（production_allowed=True）
+- **Step 7 stage7_batch_run 54.9s 实际生成 8 张图**（P01/P02 v003 + SH01-06 v002）
+- Step 8 validate_project 复检 OK
+- Step 9 report：8 通过, 0 警告, 0 失败
+- **端到端 exit=0**
+
+**修的 bug**：
+- `scripts/stage7_batch_run.py` print 用 `¥` 字符，PowerShell GBK 编码崩 → 替换为 `RMB`
+- `scripts/image_provider.py` 2 处 `¥` 字符 → `RMB`
+- `scripts/stage7_breaker.py` 5 处 `¥` 字符 → `RMB`
+- `scripts/stage7_trial_character.py` 1 处 `¥` 字符 → `RMB`
+- 共 10 处 `¥` → `RMB` 替换（避免 Windows GBK 控制台崩）
+
+**v1.1.5 收益**：
+- 全 9 步（含 Step 7 实际 API 调用）端到端跑通
+- 闭环验证：spec_generator → orchestrator → stage7 → 实际图生成 → manifest 更新
+- 编码问题彻底解决（v1.1.4 推的 UTF-8 stdout 保护是治本；¥ → RMB 是治标）
+
+**修改文件**：
+- `scripts/stage7_batch_run.py`（¥ → RMB ×2）
+- `scripts/image_provider.py`（¥ → RMB ×2）
+- `scripts/stage7_breaker.py`（¥ → RMB ×5）
+- `scripts/stage7_trial_character.py`（¥ → RMB ×1）
+
+**未完成**：
+- 临时脚本清理：`_append_v114.py` / `_fix_yen.py` / `_check_demo_ep05.py` / `asset_manifest.json.bak`，被安全策略拦删未清
+
+**Phase 3 进度**：
+- [x] spec_generator.py（v1.1.3）
+- [x] orchestrator.py（v1.1.4）
+- [x] 跨集 references 继承逻辑（v1.1.4）
+- [x] 端到端回归测试（v1.1.5 完成）
+
+**tag**：v1.1.5
+

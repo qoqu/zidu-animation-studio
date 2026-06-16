@@ -357,7 +357,7 @@ def get_provider(name: str = "auto") -> ImageProvider:
 if __name__ == "__main__":
     # 自检
     p = get_provider("auto")
-    print(f"Provider: {p.name}, model={p.model}, cost=¥{p.cost_per_call}")
+    print(f"Provider: {p.name}, model={p.model}, cost=RMB{p.cost_per_call}")
     r = p.generate("test prompt", "C01_TEST")
-    print(f"Result: success={r.success}, cost=¥{r.cost_yuan:.2f}, "
+    print(f"Result: success={r.success}, cost=RMB{r.cost_yuan:.2f}, "
           f"duration={r.duration_seconds:.2f}s, local={r.local_path}")
