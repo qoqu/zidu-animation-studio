@@ -126,7 +126,7 @@ def main():
     parser.add_argument("--slug", required=True, help="项目短名（字母+连字符，如 rebirth-stepmom）")
     parser.add_argument("--title", required=True, help="项目中文标题（如 重生后我成了前夫的后妈）")
     parser.add_argument("--episodes", type=int, default=80, help="总集数 (默认80)")
-    parser.add_argument("--output-root", default=None, help="项目根目录 (默认: workspace/projects)")
+    parser.add_argument("--output-root", default=None, help="项目根目录 (默认: C:\\Users\\qoqu\\zidu-animation)")
     parser.add_argument("--check", action="store_true", help="生成后运行统一校验（仅首集）")
 
     args = parser.parse_args()

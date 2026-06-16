@@ -390,14 +390,18 @@ def main():
                     print(f"分析报告不存在: {root}")
                     sys.exit(1)
 
-    # 查找角色资料
-    char_file = root / 'characters.md'
+    # 查找角色资料（支持 character_profiles.md / characters.md 两种命名）
+    char_file = root / 'character_profiles.md'
+    if not char_file.exists():
+        char_file = root / 'characters.md'
     if not char_file.exists():
         char_file = root / 'characters.json'
-        if not char_file.exists():
-            char_file = root / 'source' / 'characters.md'
-            if not char_file.exists():
-                char_file = root / 'source' / 'characters.json'
+    if not char_file.exists():
+        char_file = root / 'source' / 'character_profiles.md'
+    if not char_file.exists():
+        char_file = root / 'source' / 'characters.md'
+    if not char_file.exists():
+        char_file = root / 'source' / 'characters.json'
 
     # 加载数据（传入 project_root 以便从 spec.json 读取权威频段）
     analysis = load_analysis(str(analysis_file), str(root))
