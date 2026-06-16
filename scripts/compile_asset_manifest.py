@@ -109,7 +109,12 @@ def build_manifest_from_source(
 
 
 def merge_with_existing(new_manifest: dict, existing: dict | None) -> dict:
-    """保留现有 manifest 中已 approved 资产的状态和版本"""
+    """保留现有 manifest 中已 approved 资产的状态和版本
+
+    Phase 3 增强：保留 existing 中 status=approved 但 new 中没有的资产。
+    动机：inherit_assets 跨集继承写入的资产（如 demo_ep04 继承 demo_ep01 的 C01），
+    如果 source.md 重建时不包含该资产，不能被覆盖丢失。
+    """
     if not existing:
         return new_manifest
 
@@ -117,6 +122,7 @@ def merge_with_existing(new_manifest: dict, existing: dict | None) -> dict:
         a["asset_id"]: a for a in existing.get("assets", [])
         if a.get("asset_id")
     }
+    new_ids = {a["asset_id"] for a in new_manifest["assets"]}
 
     for asset in new_manifest["assets"]:
         aid = asset["asset_id"]
@@ -129,6 +135,15 @@ def merge_with_existing(new_manifest: dict, existing: dict | None) -> dict:
             # 保留 source_ref 覆盖
             if ea.get("source_ref"):
                 asset["source_ref"] = ea["source_ref"]
+
+    # 追加 existing 中 approved 但 new 没有的资产（inherit 保护）
+    for aid, ea in existing_by_id.items():
+        if aid in new_ids:
+            continue
+        if ea.get("status") != "approved":
+            continue
+        # 保留 inherit / approved 资产
+        new_manifest["assets"].append(ea)
 
     return new_manifest
 

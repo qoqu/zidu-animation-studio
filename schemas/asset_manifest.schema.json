@@ -12,7 +12,7 @@
         "required": ["asset_id", "type", "name", "status", "versions"],
         "properties": {
           "asset_id": { "type": "string" },
-          "type": { "type": "string", "enum": ["character", "scene", "prop", "storyboard", "image", "video", "prompt"] },
+          "type": { "type": "string", "enum": ["character", "scene", "prop", "storyboard", "shot", "image", "video", "prompt"] },
           "name": { "type": "string" },
           "status": { "type": "string", "enum": ["draft", "needs_user_review", "approved", "rejected", "deprecated"] },
           "source_ref": { "type": "string" },

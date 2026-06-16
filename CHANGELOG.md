@@ -387,3 +387,71 @@
 **遗留决策**：
 - CHANGELOG 编码误判事件：PowerShell Get-Content 按 GBK 读 UTF-8 文件显示乱码，曾误判为文件编码损坏。已 git checkout HEAD -- CHANGELOG.md 恢复。后续写中文一律用 read 工具 / Python，绕开 PowerShell 控制台编码
 - demo_ep03 测试项目保留在 `C:\Users\qoqu\zidu-animation\demo_ep03\`（不污染 git 仓库）
+
+
+---
+
+## 2026-06-17 — 第六轮：Phase 3 orchestrator + 跨集继承落地 (v1.1.4)
+
+### 00:10-00:35 治理层端到端 runner
+
+**新增文件**：
+- `scripts/inherit_assets.py`（10.8KB）— 跨集资产继承器
+  - 读 project_spec.json 的 inherited_assets 字段
+  - 对每个 inherit 条目：复制 image 文件 + prompt 文件 + 写 manifest entry
+  - auto_approved 标志控制是否直接 approved
+  - 文件名智能重命名：源 `<from_id>_<basename>` → 目标 `<to_id>_<basename>`
+  - 源项目路径 fallback：`<output_root>/<slug>` → `<STUDIO_ROOT>/examples/<slug>`（跨环境）
+  - 可单独调用：`python inherit_assets.py <project>`
+- `scripts/orchestrator.py`（13KB）— 9 步端到端 runner
+  - Step 1: validate_project（验证项目结构）
+  - Step 2: inherit_assets（跨集继承）
+  - Step 3: compile_asset_manifest（生成 manifest）
+  - Step 4: compile_*_prompts（5 个 compile 脚本）
+  - Step 5: prompt_gate_check（prompt 合法性检查）
+  - Step 6: unlock_provider_gate（解锁 provider）
+  - Step 7: stage7_batch_run（批量生成图）
+  - Step 8: validate_project（复检）
+  - Step 9: report（汇总）
+  - 灵活控制：`--only-steps 1,2,3` / `--start-step 4` / `--keep-going` / `--no-inherit` / `--no-generate` / `--dry-run` 等
+  - 错误处理：默认遇错即停，可选 --keep-going 继续
+
+**修改文件**：
+- `scripts/compile_asset_manifest.py`：merge_with_existing 加 inherit 保护
+  - 修复 Step 3 覆盖 Step 2 inherit 写入的 bug
+  - 保留 existing 中 status=approved 但 new 中没有的资产
+- `scripts/spec_generator.py`：
+  - COPY_FROM_EXISTING 移除 ctl/asset_manifest.json（路径是 git root 相对，复制后路径错位）
+  - copy_from_existing 改用 inherit_assets._resolve_source_project fallback
+- `schemas/asset_manifest.schema.json`：type enum 加 'shot'
+- `scripts/orchestrator.py` / `scripts/inherit_assets.py`：UTF-8 stdout 强制（避免 Windows GBK 控制台崩）
+
+**测试验证（demo_ep04 端到端）**：
+- spec_generator --from demo_ep01 复制 source.md（599 字符），3 个 inherit（C01/C02/S01）声明成功
+- orchestrator --only-steps 1,2,3,4,5,6,8 全通过：
+  - Step 1 OK
+  - Step 2 inherit 3 成功（C01/C02/S01 复制完成 + manifest 写入）
+  - Step 3 manifest 6 资产（3 inherit + P01/P02 + SB01）
+  - Step 4 12 个 prompt 文件全部生成
+  - Step 5 prompt_gate_check OK
+  - Step 6 provider_gate 解锁（production_allowed=True, smoke_test_passed）
+  - Step 8 复检通过
+
+**端到端成果**：
+- 从空 spec 到 12 个 prompt 齐备，**只用一条命令**：`python orchestrator.py <project> --only-steps 1,2,3,4,5,6,8`
+- demo_ep04 demo 验证：3 inherit 资产 + 2 prop + 1 storyboard + 6 shot = 12 资产，状态机正常流转
+
+**遗留**：
+- Step 7 stage7_batch_run 未在 demo_ep04 实际跑（避免意外 API 成本）；端到端生成图的能力已通过 demo_ep01/ep02 验证
+- 跨集继承支持 character/scene（已验证），prop/storyboard/shot 类型 inherit 走相同代码路径，理论可用，待真实需求验证
+- demo_ep04 测试项目保留在 `C:\Users\qoqu\zidu-animation\demo_ep04\`
+- 修脚本的 GBK stdout 问题只在 orchestrator/inherit_assets 端；其他脚本（compile_*_prompts 等）若用户从 PowerShell 调用仍会有乱码，建议在父层 orchestrator 包一层保护
+
+**Phase 3 进度**：
+- [x] spec_generator.py（v1.1.3）
+- [x] orchestrator.py（v1.1.4）
+- [x] 跨集 references 继承逻辑（v1.1.4）
+- [ ] 端到端回归测试（v1.1.5 计划）
+
+**tag**：v1.1.4
+

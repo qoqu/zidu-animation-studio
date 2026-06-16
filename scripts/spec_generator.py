@@ -51,7 +51,9 @@ SCHEMA_VERSION = "1.3.0"
 # --from <slug> 模式下要复制的文件（相对项目根）
 COPY_FROM_EXISTING = [
     "source/source.md",
-    "ctl/asset_manifest.json",  # 可选：用户可手动删除重生成
+    # ctl/asset_manifest.json 不复制（路径是 git root 相对，复制后路径错位）
+    # 跨集继承走 --inherit 参数 + inherit_assets.py
+    # prompts/ 不复制（新项目从 source.md 重新生成）
 ]
 
 
@@ -182,9 +184,10 @@ def copy_from_existing(target: Path, from_slug: str, output_root: str) -> None:
     复制清单见 COPY_FROM_EXISTING。
     失败的文件（如 asset_manifest.json 不存在）跳过，不报错。
     """
-    source_project = Path(output_root) / from_slug
-    if not source_project.exists():
-        print(f"[警告] 源项目不存在: {source_project}，跳过 --from 复制")
+    from inherit_assets import _resolve_source_project
+    source_project = _resolve_source_project(from_slug, output_root)
+    if source_project is None:
+        print(f"[警告] 源项目不存在: {output_root}/{from_slug} 或 git repo examples/{from_slug}，跳过 --from 复制")
         return
 
     for rel in COPY_FROM_EXISTING:
@@ -194,7 +197,7 @@ def copy_from_existing(target: Path, from_slug: str, output_root: str) -> None:
             continue
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
-        print(f"[复制] {rel}  <-  {from_slug}")
+        print(f"[复制] {rel}  <-  {from_slug}/{rel}")
 
 
 # ════════════════════════════════════════════════════════════════
