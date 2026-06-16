@@ -348,3 +348,42 @@
 3. **bug 必标**：所有修过的 bug 在"改动"里说明
 4. **未解决问题必标**：在"待办"或"遗留"里说清楚
 5. **用户决策点必标**：哪些决策是用户拍板的
+
+
+---
+
+## 2026-06-17 — 第五轮：Phase 3 spec_generator + schema 修复 (v1.1.3)
+
+### 00:00-00:10 Phase 3 治理层起步
+
+**新增文件**：
+- `scripts/spec_generator.py`（11KB）— 治理层 spec 生成器
+  - 复用 init_project.create_project 建骨架
+  - 自身负责：填充 episode/aspect_ratio/style/model_selection 字段
+  - 声明跨集资产继承（--inherit KEY=SLUG:ID）
+  - 写回前用 jsonschema 校验
+  - bump schema_version 1.2.0 → 1.3.0
+  - 支持 --dry-run / --no-validate / --reuse 调试
+- `schemas/project_spec.schema.json` — schema_version 1.2.0 → 1.3.0
+  - 新增 `inherited_assets` 数组字段（跨集继承清单）
+  - 4 个 enum 字段（intensity/color/freq/technique_default）加 `""` 作为"未填写"合法值
+
+**修改文件**：
+- 无（init_project.py 不变，新文件独立）
+
+**测试验证**：
+- demo_ep03 一次性生成完整 spec（schema_version 1.3.0，含 inherited_assets 3 项）
+- jsonschema 4.26.0 校验通过
+- 暴露并修复 4 个 schema/模板不一致 bug（4 个 enum 字段不接受空字符串）
+
+**新依赖**：
+- `jsonschema>=4.0`（已安装 4.26.0）
+
+**Phase 3 进度**：
+- [x] spec_generator.py 完成
+- [ ] orchestrator.py 待 v1.1.4（端到端 runner，读 inherited_assets 自动注入 manifest）
+- [ ] 跨集 references 继承逻辑（spec_generator 已生成字段定义，orchestrator 负责读+注入）
+
+**遗留决策**：
+- CHANGELOG 编码误判事件：PowerShell Get-Content 按 GBK 读 UTF-8 文件显示乱码，曾误判为文件编码损坏。已 git checkout HEAD -- CHANGELOG.md 恢复。后续写中文一律用 read 工具 / Python，绕开 PowerShell 控制台编码
+- demo_ep03 测试项目保留在 `C:\Users\qoqu\zidu-animation\demo_ep03\`（不污染 git 仓库）
