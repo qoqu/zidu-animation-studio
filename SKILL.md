@@ -1,6 +1,6 @@
 ---
 name: zidu-animation-studio
-description: 漫剧制作· AI动画生产· 动漫短剧工业化流程。涵盖立项评估（成本估算/模型审计/风格锚点锁定）、小说改编剧本、角色身份板、场景母图、故事板、Prompt 编译（含动作难度分级）、可生产性审查、Provider Gate、分阶段图像视频生成（试生成+批量反馈闭环）、资产版本管理、Review 审查、交付打包。当用户要求制作漫剧、做AI动画、开动画项目、跑漫剧流程、生产动画内容或启动动画项目时使用。支持从网文小说自动改编为漫剧剧本，含男女频节奏适配方案。项目原名 zidu-animation-studio（自渡动画工作室）。
+description: 漫剧制作· AI动画生产· 动漫短剧工业化流程。涵盖立项评估（成本估算/模型审计/风格锚点锁定）、小说改编剧本、角色身份板、场景母图、故事板、Prompt 编译（含动作难度分级）、可生产性审查、Provider Gate、分阶段图像视频生成（试生成+批量反馈闭环）、资产版本管理、Review 审查、交付打包、跨集资产继承、一键跑全链（orchestrator 9 步流程）。当用户要求制作漫剧、做AI动画、开动画项目、跑漫剧流程、生产动画内容、启动动画项目、复制已有剧集、或用 orchestrator 跑全流程时使用。支持从网文小说自动改编为漫剧剧本，含男女频节奏适配方案。项目原名 zidu-animation-studio（自渡动画工作室）。
 ---
 
 # 自渡动画工作室 (Zidu Animation Studio)
@@ -66,6 +66,31 @@ Validate with:
 python scripts\validate_project.py projects\<slug>
 ```
 
+### 跨集继承 (v1.1.4+)
+
+如果需要从一个已有剧集复制参考资产到新剧集（推荐用于系列剧/多集项目）：
+
+```powershell
+python scripts\spec_generator.py --from <源项目> --slug <新项目> --inherit C01 --inherit S01
+```
+
+会复制源项目的指定资产 + 调整 spec 字段到新项目，inherit 资产自动设为 `auto_approved=true`。
+
+### 一键跑全链 (v1.1.4+ 推荐)
+
+项目结构齐全后，可一条命令跑全链（validate → inherit → manifest → 5类prompt → gate → unlock → 生成图 → 复检 → 报告）：
+
+```powershell
+python scripts\orchestrator.py projects\<slug>
+```
+
+可选参数：
+- `--only-steps 1,2,3` 只跑前 3 步
+- `--start-step 4` 从第 4 步开始
+- `--keep-going` 遇错继续（默认停）
+- `--no-generate` 跳过 Step 7（不出图）
+- `--dry-run` 只看不会改
+
 ## Core Rules
 
 - Do not invent characters, scenes, props, symbols, text, weapons, or effects outside `source/source.md` and `ctl/asset_manifest.json`.
@@ -79,10 +104,13 @@ python scripts\validate_project.py projects\<slug>
 - **Stage 7 分阶段生产**：先试生成（1镜）→ review → 批量（每批≤5镜）→ review，不跳过。
 - **Stage -1 四项门禁**：成本估算、模型审计、风格锚点锁定、原有评估，缺一不可。
 - **可生产性审查**：剧本完成后逐镜检查动作难度等级（✅/⚠️/❌），❌等级动作必须改剧本，不通过不进故事板。
+- **跨集继承 (v1.1.4+)**：用 `spec_generator --from <源> --inherit KEY` 复制参考资产到新剧集，inherit 资产自动 `auto_approved=true`，避免从零开始。
+- **一键跑全链 (v1.1.4+)**：项目齐全后用 `orchestrator <项目>` 一条命令跑 9 步，验证 + 资产生成一次完成，错误熔断默认 `stop on first failure`。
+- **子流程选择**：完整项目走 Stage 0-10；只有 spec/asset 调整走 spec_generator；全链自动化走 orchestrator；单步调试走单脚本。
 
 ## Resources
 
 - `schemas/`: JSON schemas for project state, provider gate, reviews, storyboard, and assets.
-- `scripts/`: local dry-run scripts for initialization, validation, asset registration, prompt checking, provider checking, and package manifests.
+- `scripts/`: local dry-run scripts for initialization, validation, asset registration, prompt checking, provider checking, package manifests, **spec generation (spec_generator)**, **asset inheritance (inherit_assets)**, **end-to-end orchestration (orchestrator)**.
 - `references/`: concise reusable production notes (script format standard, market rules, industrial gates, common pitfalls, frequency adaptation guide).
 - `examples/demo_ep01/`: minimal working demo.

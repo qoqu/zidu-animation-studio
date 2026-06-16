@@ -520,3 +520,81 @@ LLM 根据小说内容和用户设定的 `style_anchor`，产出叙事调性标�
 - `output/package_manifest.json`
 - `output/edit_cutlist.json`（剪辑方案文件）
 - `output/final.mp4` 或等效格式的最终导出视频
+
+---
+
+## Stage 11：Phase 3 治理层 (v1.1.3+)
+
+目标：把 Stage 0-10 的手动跳作打包成可重复、可验证的端到端流程。
+
+### 11.1 跨集资产继承 (v1.1.3+)
+
+适用于系列剧 / 多集项目，避免从零开始重出资产。
+
+**工具**：`scripts/spec_generator.py`
+
+```powershell
+# 从已有项目复制 + 调整 spec
+python scripts\spec_generator.py --from <源项目slug> --slug <新项目slug> --inherit C01 --inherit C02 --inherit S01
+```
+
+**处理流程**：
+1. 读源项目 `ctl/project_spec.json` 复制骨架
+2. 读源项目 `ctl/asset_manifest.json` 取指定 asset_id 的最新 approved version
+3. 复制 image / prompt 文件到新项目
+4. 写 manifest entry 标 `auto_approved=true`
+5. 写 `ctl/project_spec.json` 字段加 `inherited_assets` 数组记录来源
+
+| 环节 | 说明 |
+|------|------|
+| 我呈现 | 列出复制了哪些资产、状态变更为 auto_approved、文件路径 |
+| 你决策 | 确认 inherit 清单；调整 spec 字段（title/aspect_ratio/style） |
+| 写入 | 新项目 ctl/project_spec.json + ctl/asset_manifest.json + assets/ 复制的 image / prompt |
+| 门禁 | spec 验证通过 + manifest 完整性检查 |
+
+### 11.2 一键跑全链 (v1.1.4+)
+
+**工具**：`scripts/orchestrator.py`
+
+```powershell
+python scripts\orchestrator.py <项目路径>
+```
+
+**9 步顺序**：
+1. **validate_project** — 验证项目结构 + spec schema
+2. **inherit_assets** — 按 spec.inherited_assets 复制资产到本项目
+3. **compile_asset_manifest** — 从 source.md 抽资产清单
+4. **compile_*_prompts** — 5 类 prompt 编译 (character/scene/prop/storyboard/shot)
+5. **prompt_gate_check** — prompt 合法性检查
+6. **unlock_provider_gate** — 解锁 provider_gate
+7. **stage7_batch_run** — 批量生成图（出 API 成本）
+8. **validate_project** — 复检
+9. **report** — 汇总报告
+
+**可选参数**：
+- `--only-steps 1,2,3` 只跑前 3 步
+- `--start-step 4` 从第 4 步开始
+- `--keep-going` 遇错继续（默认停）
+- `--no-inherit` 跳过 Step 2
+- `--no-generate` 跳过 Step 7
+- `--dry-run` 只看不会改
+
+| 环节 | 说明 |
+|------|------|
+| 我呈现 | 每步输出 exit code / 耗时 / 产出统计 |
+| 你决策 | 决定是否调参数重跑某个步骤 |
+| 写入 | pipeline_state.json 记录 current_stage |
+| 门禁 | 每步 exit=0 才进下一步；非 Step 7 的步骤错误是硬门禁 |
+
+**适用场景**：
+- 从零开始的新项目：跳过 Step 2（无 inherit）
+- 系列剧新一集：Step 2 inherit 角色/场景，Step 3-7 处理本集特有资产
+- 重出某个资产：--start-step 4 + --keep-going 手动控制
+
+### 11.3 错误熔断 + 降级 (v1.1.5+)
+
+orchestrator 默认 `stop on first failure`。连续失败走备选路径：
+
+- **API 编码错**：`¥` / 中文等 GBK 不友好字符 → 已统一替换为 `RMB` / ASCII (v1.1.5)
+- **i2i 不可用**：DashScope 全部端点不可用 → B 计划 prompt 注入
+- **Step 7 出图失败**：使用 `--no-generate` 跳过，先验证 manifest/prompt/gate 正确

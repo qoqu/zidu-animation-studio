@@ -13,6 +13,33 @@
 
 详情参见 WORKFLOW.md 每个 Stage 的「交互合约」表格。
 
+## 一键跑全链 (v1.1.4+ 推荐)
+
+如果项目已初始化且 source.md 已填好，可用 orchestrator 一条命令跑全链：
+
+```powershell
+python scripts\orchestrator.py <项目路径>
+```
+
+9 步顺序: validate → inherit → manifest → 5类prompt → gate → unlock → 生成图 → 复检 → 报告。
+
+常用选项：
+- `--only-steps 1,2,3` 只跑前 3 步
+- `--start-step 4` 从第 4 步开始
+- `--keep-going` 遇错继续（默认停）
+- `--no-generate` 跳过 Step 7（不出图）
+- `--dry-run` 只看不会改
+
+## 跨集继承 (v1.1.4+)
+
+从已有剧集复制参考资产创建新剧集，避免从零开始：
+
+```powershell
+python scripts\spec_generator.py --from <源项目> --slug <新项目> --inherit C01 --inherit S01
+```
+
+会复制源项目的 C01/S01 资产 + 调整 spec 字段到新项目。
+
 ## 方式一：从小说自动改编（推荐）
 
 ```powershell
@@ -38,8 +65,16 @@ python scripts\script_module.py --novel "我的小说.txt" --output my_project -
 
 ### 1. 新建项目
 
+**选项 A — 从零开始**：
+
 ```powershell
 python scripts\init_project.py --slug demo_ep01 --title "Demo Episode 01"
+```
+
+**选项 B — 从已有剧集复制**（v1.1.4+，推荐用于系列剧）：
+
+```powershell
+python scripts\spec_generator.py --from demo_ep01 --slug demo_ep02 --inherit C01 --inherit C02
 ```
 
 项目创建在 `projects/demo_ep01/`。

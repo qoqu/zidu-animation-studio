@@ -33,6 +33,13 @@
 11. **Stage 8 Review / Asset Version Gate**
 12. **Stage 9 交付打包**
 13. **Stage 10 后期剪辑**（筛选粗剪 → 精剪转场 → 配乐 → 终版导出）
+14. **Stage 11 Phase 3 治理层 (v1.1.3+)**：跨集继承 (`spec_generator --from`) + 一键跑全链 (`orchestrator` 9 步流程)
+
+**子流程选择**：
+- 完整项目走 Stage 0-10
+- 只调整 spec/asset 复制走 `spec_generator`
+- 全链自动化走 `orchestrator`（validate → inherit → manifest → 5类prompt → gate → unlock → 生成图 → 复检 → 报告）
+- 单步调试走单脚本
 
 不要跳过 Gate。没有通过 Gate，不进入下游。
 
@@ -51,12 +58,15 @@
 - `needs_user_review` 必须等待用户确认。
 - `rejected` / `deprecated` 资产不能进入下游。
 - 自动质检通过不等于人工审批通过。
+- **跨集继承 (v1.1.4+)**：`spec_generator --from <源> --inherit KEY` 复制的资产 entry 标 `auto_approved=true`，可直接进下游；但仍应在 review_dashboard 复核。
+- **orchestrator (v1.1.4+)**：自动跑全链时，inherit_assets 是 Step 2 (在 compile_asset_manifest Step 3 之前)，避免 manifest 覆盖 inherit entry。
 
 ## 验证规则
 
 - 写完 JSON 立即运行 `python scripts/validate_json.py <file>` 或 `python scripts/validate_project.py <project>`。
 - 修改脚本后运行 `python -m py_compile scripts\*.py`。
 - 修改 schema 后用 demo 项目跑验证。
+- **spec_generator / inherit_assets / orchestrator 修改后必须跑 demo_ep04 端到端验证**（v1.1.5 验证基准）。
 - 如果无法验证，必须说明原因和应该运行的命令。
 
 ## 文件修改规则
