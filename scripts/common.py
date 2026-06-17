@@ -106,3 +106,17 @@ def utc_now() -> str:
     from datetime import datetime, timezone
 
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def find_git_root(start: Path) -> Path | None:
+    """从 start 向上找 .git 目录,返回 git root;找不到返回 None."""
+    cur = Path(start).resolve()
+    if cur.is_file():
+        cur = cur.parent
+    for _ in range(10):  # 最多 10 层,避免无限循环
+        if (cur / ".git").exists():
+            return cur
+        if cur.parent == cur:
+            return None
+        cur = cur.parent
+    return None

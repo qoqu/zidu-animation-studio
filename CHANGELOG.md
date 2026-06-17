@@ -1,4 +1,4 @@
-# 修改日志 (CHANGELOG)
+﻿# 修改日志 (CHANGELOG)
 
 > 本文件记录 `zidu-animation-studio` 项目的所有代码、配置、文档改动。
 > 规则：每条修改都记录 ①时间 ②文件 ③类型 ④改动内容 ⑤原因 ⑥影响 ⑦验证状态
@@ -338,6 +338,110 @@
 - **API key 失效不盲试**：旧 key 401 后直接报事实让用户拍板，避免污染 breaker 状态和浪费成本
 - **PowerShell session 环境变量不跨 session 保留**：session 恢复时必须先 verify key 状态
 - **CHANGELOG 不能拖**：跑活儿期间容易忘，下次每改一处代码就同步记一条（不是事后回忆补）
+
+---
+
+
+## 2026-06-17 第五/六/七轮:Phase 3 治理层闭环 + wan2.7-i2v 视频突破 (v1.1.3 -> v1.1.7)
+
+### 00:00-01:25 spec_generator + orchestrator + 端到端回归 (v1.1.3-v1.1.5)
+
+**新增文件**:
+- `scripts/spec_generator.py` (4.1KB) - 治理层 spec 生成器
+  - 复用 init_project.create_project 建骨架
+  - 自身负责: episode/aspect_ratio/style/model_selection 字段填充
+  - 声明跨集资产继承(--inherit KEY=SLUG:ID)
+  - 写回前用 jsonschema 校验
+  - bump schema_version 1.2.0 -> 1.3.0
+- `scripts/inherit_assets.py` (10.8KB) - 跨集资产继承器
+  - 读 project_spec.json 的 inherited_assets 字段
+  - 对每个 inherit 条目: 复制 image + prompt + 写 manifest entry
+  - auto_approved 标志控制是否直接 approved
+  - 源项目路径 fallback: output_root/slug -> STUDIO_ROOT/examples/slug(跨环境)
+  - 可单独调用: python inherit_assets.py <project>
+- `scripts/orchestrator.py` (12.3KB) - 9 步端到端 runner
+  - Step 1 validate_project / Step 2 inherit_assets / Step 3 compile_asset_manifest
+  - Step 4 compile_*_prompts / Step 5 prompt_gate_check / Step 6 unlock_provider_gate
+  - Step 7 stage7_batch_run / Step 8 validate_project / Step 9 report
+  - 灵活控制: --only-steps / --start-step / --keep-going / --dry-run
+- `schemas/project_spec.schema.json` - schema_version 1.2.0 -> 1.3.0
+  - 新增 inherited_assets 数组字段
+  - 4 个 enum 字段加 "" 作为合法"未填"值
+
+**修改文件**:
+- `scripts/compile_asset_manifest.py` - merge_with_existing 加 inherit 保护
+  - 修复 Step 3 覆盖 Step 2 inherit 写入的 bug
+  - 保留 existing 中 status=approved 但 new 中没有的资产
+- `scripts/spec_generator.py` - 移除 COPY_FROM_EXISTING,改用 inherit_assets fallback
+- `schemas/asset_manifest.schema.json` - type enum 加 'shot'
+- 所有 orchestrator 调用的脚本 - UTF-8 stdout 强制(避免 Windows GBK 控制台穿)
+
+**测试验证**:
+- demo_ep04 端到端 9 步全过,12 个资产生成,exit=0
+- demo_ep05 (v1.1.5) 含 Step 7 实际生成 8 张图,54.9s,exit=0
+- 修复 1 个 bug: print 用 Y 符号触发 Windows GBK 崩溃 -> 替换为 "RMB" (10 处)
+
+### 08:14-10:12 wan2.7-i2v 视频生成突破 (v1.1.6-v1.1.7)
+
+**背景**:
+- 用户拍板 A 方案(走 i2v 最小测试)
+- SDK 1.25.21/1.25.22 都不直接支持 wan2.7-i2v
+- 走 HTTP 直调,逐步摸出 8 个关键参数
+
+**8 个关键参数(完整记录在 docs/wan27-i2v-params.md)**:
+1. URL 4 段: services/aigc/video-generation/video-synthesis
+2. Header X-DashScope-Async: enable (异步必须)
+3. Header X-DashScope-OssResourceResolve: enable (关键!API 端 STS 签名读私有 OSS)
+4. input.media[0]: {url, type: "first_frame"}
+5. input.prompt: 在 input 里
+6. input.function: "video-synthesis"
+7. parameters: duration/resolution/ratio/seed (不含 prompt)
+8. model: "wan2.7-i2v" 顶层
+
+**失败路径 7 种**(全部沉淀在 docs):
+- 403 AccessDenied (同步不支持)
+- InvalidParameter input.media (SDK 老 schema)
+- media 字段名错 (应用 url+type)
+- type 枚举错 (应用 first_frame)
+- OSS 私有文件读不到 (加 OssResourceResolve 解决)
+- resolution 480P 错 (只接受 720P/1080P)
+- URL 3 段错 (必须 4 段)
+
+**新增生产文件**:
+- `scripts/video_provider.py` (6.0KB) - 生产级 wan2.7-i2v 封装
+  - VideoProvider 类 + generate/upload_image/submit/poll/download_video 5 个方法
+  - 复用 SDK check_and_upload_local 上传(返回正确 oss:// 格式)
+  - 全部 8 参数封装在 generate() 一行调用里
+  - smoke test 通过,实际生成 6 个 5s 720P 视频
+
+**新增调试脚本(临时)**:
+- `scripts/_test_video_http.py` (7.6KB) - HTTP 直调测试
+- `scripts/_test_video_async.py` (6.0KB) - 异步调用测试
+- `scripts/_test_video_min.py` (5.9KB) - 最小参数测试
+- `scripts/_test_video_sdk_intercept.py` (2.5KB) - SDK 真实请求拦截
+- `scripts/_run_all_videos.py` (4.2KB) - 6 个 shot 批量运行
+- `scripts/_collect_video_urls.py` (2.0KB) - 收集 task_id/URL/cost 报告
+
+**测试结果**:
+- 1 个 clip smoke test: SUCCEEDED, 36s
+- 6 个 shot 批量: 6/6 成功,总 297s (5 分钟)
+- 视频文件: output/video_test/SH01_01_v001.mp4 ~ SH06_01_v001.mp4,总 20.8 MB
+- 成本: RMB 0.70 x 6 = RMB 4.20
+
+**遗留待办**:
+- 集成 video_provider 到 orchestrator Step 8(让端到端跑出视频)
+- 清理 6 个 _test_video_*.py / _run_all_videos.py / _collect_video_urls.py 调试脚本(被系统安全策略拦截,需用户授权)
+- 看视频质量决定是否调 prompt 重跑
+- 完整提交推送
+
+### 经验教训(沉淀)
+
+1. **DashScope i2v 是异步任务流**: X-DashScope-Async enable 不是可选项
+2. **OSS 私有 + Resolve header 是最快最稳的方案**: 比公网图床都稳
+3. **OSS URL 格式是 oss://{key}**: 不要带 bucket 也不要带 endpoint
+4. **type 枚举值是 first_frame**: 不是 image/first/keyframe
+5. **CHANGELOG 维护规则**: 改一处就同步记一条,不要事后追记
+6. **PowerShell 终端的乱码不等于文件编码错**: 用 Python 探测真实编码
 
 ---
 

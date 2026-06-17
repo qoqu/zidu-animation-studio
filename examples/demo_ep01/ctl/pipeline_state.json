@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "current_stage": "stage_6_image_generated",
+  "current_stage": "stage_8_video_generated",
   "gates": {
     "project_spec": {
       "status": "passed",
@@ -28,5 +28,5 @@
       "notes": "Demo text assets reviewed."
     }
   },
-  "updated_at": "2026-06-16"
+  "updated_at": "2026-06-17"
 }

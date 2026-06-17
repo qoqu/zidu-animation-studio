@@ -5,7 +5,7 @@ orchestrator.py — Phase 3 治理层端到端 runner
 把 9 步流程串起来，从一个空项目骨架跑到全链资产/提示/图齐备。
 被 spec_generator 创建的项目通常只剩 project_spec.json，剩下 8 步全靠 orchestrator。
 
-9 步流程：
+10 步流程（v1.1.8+ 加 Step 8 视频生成）:
   Step 1: validate_project            验证项目结构（不缺关键文件）
   Step 2: inherit_assets              跨集继承（spec.inherited_assets → 文件 + manifest）
   Step 3: compile_asset_manifest      从 source.md 生成 manifest
@@ -13,14 +13,16 @@ orchestrator.py — Phase 3 治理层端到端 runner
   Step 5: prompt_gate_check           检查 prompt 合法性（占位符/景别/100字/资产引用）
   Step 6: unlock_provider_gate        解锁 provider（API key + smoke test）
   Step 7: stage7_batch_run            批量生成图（i2i/t2i + 三重熔断）
-  Step 8: validate_project            复检（生成后状态）
-  Step 9: report                      汇总输出
+  Step 8: stage8_video_batch          批量生成视频 (wan2.7-i2v, 需 Step 7 有 approved shot)
+  Step 9: validate_project            复检（生成后状态）
+  Step 10: report                     汇总输出
 
 设计：
   - 顺序执行，每步返回 exit code
   - 默认遇错即停（--keep-going 继续）
   - subprocess 调用现有脚本，不重写（保持脚本独立可调）
   - inherit_assets 走函数导入（这是新功能，没有现成脚本）
+  - Step 8 视频生成依赖 Step 7 有 approved shot 资产，否则会 SKIP
 
 用法：
   python orchestrator.py <project_dir>                跑全链（默认遇错即停）
@@ -187,17 +189,36 @@ def step7_batch_run(project: Path, args) -> tuple[int, str]:
     return code, msg
 
 
-# Step 8: validate_project 复检
-def step8_revalidate(project: Path, args) -> tuple[int, str]:
-    cmd = [sys.executable, str(SCRIPTS / "validate_project.py"), str(project)]
+# Step 8: stage8_video_batch (v1.1.8+)
+def step8_video_batch(project: Path, args) -> tuple[int, str]:
+    if args.no_video:
+        return 0, "[跳过] --no-video"
+    cmd = [sys.executable, str(SCRIPTS / "stage8_video_batch.py"), str(project)]
+    if args.video_only:
+        cmd.extend(["--only", args.video_only])
+    if args.video_duration:
+        cmd.extend(["--duration", str(args.video_duration)])
+    if args.video_resolution:
+        cmd.extend(["--resolution", args.video_resolution])
+    if args.dry_run_video:
+        cmd.append("--dry-run")
     code, out, err = _run_subprocess(cmd, dry_run=args.dry_run)
     msg = out.strip() or err.strip()
-    _update_pipeline_state(project, "stage_8_revalidated")
+    _update_pipeline_state(project, "stage_8_video_generated")
     return code, msg
 
 
-# Step 9: report
-def step9_report(project: Path, args, step_results: list[dict]) -> tuple[int, str]:
+# Step 9: validate_project 复检
+def step9_revalidate(project: Path, args) -> tuple[int, str]:
+    cmd = [sys.executable, str(SCRIPTS / "validate_project.py"), str(project)]
+    code, out, err = _run_subprocess(cmd, dry_run=args.dry_run)
+    msg = out.strip() or err.strip()
+    _update_pipeline_state(project, "stage_9_revalidated")
+    return code, msg
+
+
+# Step 10: report
+def step10_report(project: Path, args, step_results: list[dict]) -> tuple[int, str]:
     n_ok = sum(1 for r in step_results if r["code"] == 0)
     n_warn = sum(1 for r in step_results if r["code"] in (2,))
     n_fail = sum(1 for r in step_results if r["code"] not in (0, 2))
@@ -223,8 +244,9 @@ STEPS: list[dict] = [
     {"num": 5, "name": "prompt_gate_check", "fn": step5_prompt_gate, "desc": "prompt 合法性检查"},
     {"num": 6, "name": "unlock_provider_gate", "fn": step6_unlock_provider, "desc": "解锁 provider"},
     {"num": 7, "name": "stage7_batch_run", "fn": step7_batch_run, "desc": "批量生成图"},
-    {"num": 8, "name": "validate_project (复检)", "fn": step8_revalidate, "desc": "复检"},
-    {"num": 9, "name": "report", "fn": None, "desc": "汇总报告"},  # fn 单独处理
+    {"num": 8, "name": "stage8_video_batch", "fn": step8_video_batch, "desc": "批量生成视频 (wan2.7-i2v)"},
+    {"num": 9, "name": "validate_project (复检)", "fn": step9_revalidate, "desc": "复检"},
+    {"num": 10, "name": "report", "fn": None, "desc": "汇总报告"},  # fn 单独处理
 ]
 
 
@@ -267,9 +289,14 @@ def main() -> int:
     parser.add_argument("--no-inherit", action="store_true", help="跳过 Step 2 跨集继承")
     parser.add_argument("--no-unlock", action="store_true", help="跳过 Step 6 解锁 provider")
     parser.add_argument("--no-generate", action="store_true", help="跳过 Step 7 批量生成（跑到 Step 6 为止）")
+    parser.add_argument("--no-video", action="store_true", help="跳过 Step 8 视频生成（跑到 Step 7 为止）")
     parser.add_argument("--force-unlock", action="store_true", help="unlock provider 时跳过 API key 检查")
     parser.add_argument("--batch-size", type=int, help="stage7_batch_run 批大小")
     parser.add_argument("--gen-type", help="stage7_batch_run 类型过滤 (character/scene/prop/storyboard/shot)")
+    parser.add_argument("--video-only", help="stage8_video_batch 限定 shot (逗号分隔, 如 SH01_01,SH02_01)")
+    parser.add_argument("--video-duration", type=int, default=5, help="stage8_video_batch 视频时长 (5 或 10)")
+    parser.add_argument("--video-resolution", default="720P", help="stage8_video_batch 分辨率 (720P 或 1080P)")
+    parser.add_argument("--dry-run-video", action="store_true", help="stage8_video_batch dry-run 模式")
     parser.add_argument("--dry-run-gen", action="store_true", help="stage7_batch_run 用 dry_run 模式")
     parser.add_argument("--dry-run", action="store_true", help="只打印命令不执行")
 
@@ -292,6 +319,8 @@ def main() -> int:
         steps_to_run.discard(6)
     if args.no_generate:
         steps_to_run.discard(7)
+    if args.no_video:
+        steps_to_run.discard(8)
 
     print(f"[orchestrator] 项目: {rel_display(project)}")
     print(f"[orchestrator] 计划步骤: {sorted(steps_to_run)}")
@@ -312,9 +341,9 @@ def main() -> int:
         print(f"── Step {num}: {name} ({desc}) ──")
 
         t0 = time.time()
-        if num == 9:
+        if num == 10:
             # report 单独处理（需 step_results）
-            code, msg = step9_report(project, args, step_results)
+            code, msg = step10_report(project, args, step_results)
         else:
             code, msg = fn(project, args)
         elapsed = time.time() - t0

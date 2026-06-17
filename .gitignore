@@ -40,7 +40,12 @@ examples/*/assets/prop/*/*.png
 examples/*/assets/storyboard/*/*.png
 examples/*/assets/shot/*/*.png
 examples/*/assets/shot/*/*.mp4
+examples/*/assets/video/
 examples/*/output/*
+
+# ── 项目级日志/产物（不入库） ──
+memory/
+output/
 
 # ── 编辑器 / OS ──
 .vscode/
@@ -58,3 +63,5 @@ secrets/
 # ── Windows 系统隐藏目录（如有） ──
 System Volume Information/
 $RECYCLE.BIN/
+.env
+# Local API keys and secrets
