@@ -7,7 +7,7 @@
 """
 
 import argparse
-from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
+from common import setup_utf8_stdout  # scripts/ 同目录（v1.1.10 注入已修，v2.1.0）  # GBK 保护 (PowerShell)
 import os
 import subprocess
 import sys

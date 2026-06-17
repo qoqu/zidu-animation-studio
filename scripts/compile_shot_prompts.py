@@ -15,7 +15,7 @@ compile_shot_prompts.py — 从故事板 + source 生成逐镜视频 prompt
   python compile_shot_prompts.py <project_dir> [--storyboard-id SB01] [--out-dir PATH]
 """
 from __future__ import annotations
-from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
+from common import setup_utf8_stdout  # scripts/ 同目录（v1.1.10 注入已修，v2.1.0）  # GBK 保护 (PowerShell)
 
 import argparse
 import re

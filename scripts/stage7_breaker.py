@@ -18,7 +18,7 @@ stage7_breaker.py — 三重熔断器（决策 3 落地）
 状态可持久化到 ctl/breaker_state.json，支持断点续跑。
 """
 from __future__ import annotations
-from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
+from common import setup_utf8_stdout  # scripts/ 同目录（v1.1.10 注入已修，v2.1.0）  # GBK 保护 (PowerShell)
 
 import argparse
 import json

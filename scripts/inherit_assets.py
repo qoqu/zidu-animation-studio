@@ -13,7 +13,7 @@ inherit_assets.py — 跨集资产继承（Phase 3 治本）
   python inherit_assets.py <project_dir> [--dry-run]
 """
 from __future__ import annotations
-from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
+from common import setup_utf8_stdout  # GBK 保护 (PowerShell) — 脚本在 scripts/，sys.path 第一项即 scripts/，同目录 import
 
 import argparse
 import shutil

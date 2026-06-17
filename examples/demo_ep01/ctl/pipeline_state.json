@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "current_stage": "stage_8_video_generated",
+  "current_stage": "stage_9_qa_checked",
   "gates": {
     "project_spec": {
       "status": "passed",

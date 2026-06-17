@@ -14,7 +14,7 @@ stage7_batch_run.py — 批量生成 + 三重熔断（决策 3 + 4 集成）
   python stage7_batch_run.py <project> --dry-run  # 不真发请求
 """
 from __future__ import annotations
-from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
+from common import setup_utf8_stdout  # scripts/ 同目录（v1.1.10 注入已修，v2.1.0）  # GBK 保护 (PowerShell)
 
 import argparse
 import re

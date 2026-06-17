@@ -33,7 +33,11 @@ orchestrator.py — Phase 3 治理层端到端 runner
   python orchestrator.py <project_dir> --dry-run      只打印命令不执行
 """
 from __future__ import annotations
-from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
+import sys
+from pathlib import Path
+# 兼容 `python scripts/xxx.py` 模式：sys.path 第一项是脚本所在目录 scripts/，所以同目录 import 即可
+sys.path.insert(0, str(Path(__file__).parent))
+from common import setup_utf8_stdout  # GBK 保护 (PowerShell)
 
 import argparse
 import shlex
@@ -218,6 +222,36 @@ def step9_revalidate(project: Path, args) -> tuple[int, str]:
     return code, msg
 
 
+# Step 11: v3.0 视频拼接（6 段 → 30s 主视频）
+def step11_video_concat(project: Path, args) -> tuple[int, str]:
+    if args.no_video_concat:
+        return 0, "[跳过] --no-video-concat"
+    cmd = [sys.executable, str(SCRIPTS / "stage9_video_concat.py"), str(project)]
+    if args.transition:
+        cmd.extend(["--transition", str(args.transition)])
+    code, out, err = _run_subprocess(cmd, dry_run=args.dry_run)
+    msg = out.strip() or err.strip()
+    _update_pipeline_state(project, "stage_9_video_concatenated")
+    return code, msg
+
+
+# Step 12: v3.0 质检① 跨镜相似度（SSIM）
+def step12_clip_consistency(project: Path, args) -> tuple[int, str]:
+    if args.no_qa:
+        return 0, "[跳过] --no-qa"
+    cmd = [
+        sys.executable, str(SCRIPTS / "quality_check.py"),
+        "--project-dir", str(project),
+        "--check", "clip_consistency",
+    ]
+    if args.qa_threshold:
+        cmd.extend(["--threshold", str(args.qa_threshold)])
+    code, out, err = _run_subprocess(cmd, dry_run=args.dry_run)
+    msg = out.strip() or err.strip()
+    _update_pipeline_state(project, "stage_9_qa_checked")
+    return code, msg
+
+
 # Step 10: report
 def step10_report(project: Path, args, step_results: list[dict]) -> tuple[int, str]:
     n_ok = sum(1 for r in step_results if r["code"] == 0)
@@ -248,6 +282,8 @@ STEPS: list[dict] = [
     {"num": 8, "name": "stage8_video_batch", "fn": step8_video_batch, "desc": "批量生成视频 (wan2.7-i2v)"},
     {"num": 9, "name": "validate_project (复检)", "fn": step9_revalidate, "desc": "复检"},
     {"num": 10, "name": "report", "fn": None, "desc": "汇总报告"},  # fn 单独处理
+    {"num": 11, "name": "stage9_video_concat", "fn": step11_video_concat, "desc": "v3.0 视频拼接（6 段 → 30s 主视频）"},
+    {"num": 12, "name": "quality_check_clip_consistency", "fn": step12_clip_consistency, "desc": "v3.0 质检① 跨镜相似度"},
 ]
 
 
@@ -291,6 +327,10 @@ def main() -> int:
     parser.add_argument("--no-unlock", action="store_true", help="跳过 Step 6 解锁 provider")
     parser.add_argument("--no-generate", action="store_true", help="跳过 Step 7 批量生成（跑到 Step 6 为止）")
     parser.add_argument("--no-video", action="store_true", help="跳过 Step 8 视频生成（跑到 Step 7 为止）")
+    parser.add_argument("--no-video-concat", action="store_true", help="跳过 Step 11 视频拼接（v3.0）")
+    parser.add_argument("--no-qa", action="store_true", help="跳过 Step 12 质检（v3.0）")
+    parser.add_argument("--transition", type=float, default=0.0, help="Step 11 拼接转场秒数（默认 0）")
+    parser.add_argument("--qa-threshold", type=float, default=0.7, help="Step 12 跨镜相似度 WARN 阈值（默认 0.7）")
     parser.add_argument("--force-unlock", action="store_true", help="unlock provider 时跳过 API key 检查")
     parser.add_argument("--batch-size", type=int, help="stage7_batch_run 批大小")
     parser.add_argument("--gen-type", help="stage7_batch_run 类型过滤 (character/scene/prop/storyboard/shot)")
@@ -322,6 +362,10 @@ def main() -> int:
         steps_to_run.discard(7)
     if args.no_video:
         steps_to_run.discard(8)
+    if args.no_video_concat:
+        steps_to_run.discard(11)
+    if args.no_qa:
+        steps_to_run.discard(12)
 
     print(f"[orchestrator] 项目: {rel_display(project)}")
     print(f"[orchestrator] 计划步骤: {sorted(steps_to_run)}")

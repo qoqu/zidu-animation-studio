@@ -805,3 +805,117 @@ Approved  : 18/18
 - 13 个临时脚本待清理（_verify_*.py, _fix_*.py, _check_*.py, _show_*.py）
 
 ---
+
+## 2026-06-17 — 第八轮：v3.0 A.1 视频拼接 + 质检① SSIM (v2.1.0)
+
+### 19:25-19:35 A.1 阶段 1-5 完成
+
+**目标**：v3.0 主方向 A（后期工业化）首阶段落地——把 6 段视频拼成 30s 主视频，加 SSIM 跨镜相似度质检（嵌入 D 质量地基）。
+
+**纪律**：先 FFmpeg 手动验证可行 → 写正式脚本 → orchestrator 接入 → 跑 demo_ep01 验证 → commit + tag。
+
+### A.1 阶段 1: FFmpeg 手动拼接验证
+
+- **方法**：用 ffmpeg concat demuxer 跑 6 段视频 → master_30s.mp4
+- **发现**：
+  - ffmpeg concat demuxer 对 list 里的相对路径解析为**相对 list 文件所在目录**（不是 cwd），导致 examples/demo_ep01/output/examples/demo_ep01/... 双前缀
+  - **修复**：list 里用**绝对路径**（.absolute().as_posix()）
+- **结果**：6 段 → 30.19s / 1286x716 / 30fps / h264 / 15.24MB（-c copy 流复制，无重编码）
+- **临时脚本**：_verify_concat_v210.py（按 v2.0 纪律，gitignore 屏蔽，不进 commit）
+
+### A.1 阶段 2: 新增 scripts/stage9_video_concat.py (6.3KB)
+
+- **类型**：代码
+- **功能**：
+  - CLI 接受 <project_dir> + --transition（转场秒数，留 v2.1.x 后续迭代）
+  - **守门 1**：provider_gate 已解锁（读 ctl/*.json 多字段兼容）
+  - **守门 2**：视频数 == 6
+  - **守门 3**：分辨率一致（ffprobe 抓 1286x716 类模式）
+  - **写 concat list**（绝对路径，避双前缀）
+  - **ffmpeg -c copy** 流复制拼接
+  - **ffprobe 验证**：时长 + 分辨率
+  - **清理** 中间 concat list
+  - **写 qa 占位**：qa_stage9_concat.json
+- **影响**：A 阶段 9 视频拼接工业化路径落地
+
+### A.1 阶段 3: 新增 scripts/quality_check.py (5.4KB) — 质检① SSIM
+
+- **类型**：代码（D 质量地基嵌入 A）
+- **设计原则**：**零新依赖**（不装 torch/transformers/open_clip，违背"轻量嵌入"）
+- **方法**：ffmpeg ssim 滤镜（libavfilter 内置）
+  - 抽每段视频中间帧（5s 视频抽 2.5s 帧，jpg）
+  - 算相邻两帧 SSIM（结构相似度，0-1）
+  - 阈值 0.7 低于 WARN（不阻断）
+- **结果**：demo_ep01 5 对跨镜相似度
+  - avg_similarity = 0.467（不同 shot 天然差异大）
+  - 5 对全部 WARN
+  - **正常**：6 段是不同镜头，结构天然不同
+  - **0.7 阈值对 SSIM 偏严**（SSIM 标度 ≠ CLIP 余弦），文档标度差异留 v2.1.x 调校
+- **可扩展**：阶段 ② 字幕长度 / ③ BPM 对齐 / ④ 黑屏检测 / ⑤ 清单完整性 留 v2.1.1-4
+
+### A.1 阶段 4: orchestrator 接入 Step 11 + 12
+
+- **修改**：scripts/orchestrator.py
+  - **加 step11_video_concat**：调 stage9_video_concat.py，写 pipeline state stage_9_video_concatenated
+  - **加 step12_clip_consistency**：调 quality_check.py clip_consistency，写 stage_9_qa_checked
+  - **STEPS 注册表末尾**追加两项
+  - **CLI 加 4 个新参数**：--no-video-concat / --no-qa / --transition / --qa-threshold
+  - **steps_to_run.discard()** 加 11/12 跳过逻辑
+- **不动**：step1-10 已稳代码（v2.0 / v1.1.10 收尾状态保留）
+
+### A.1 阶段 4.5: 修复 v1.1.10 注入 import 的隐藏 bug
+
+- **症状**：v1.1.10 给 36 个 scripts/*.py 注入了 rom scripts.common import setup_utf8_stdout
+  - 在 python scripts/xxx.py 模式下失败：ModuleNotFoundError: No module named 'scripts.common'
+  - **根因**：脚本在 scripts/ 时 sys.path 第一项是 scripts/，找 scripts/scripts/common.py 找不到
+  - **v1.1.10 没暴露**：当时只跑 subprocess 模式（cwd = 项目根），rom scripts.common 能找到
+- **修法**（统一）：
+  - rom scripts.common import setup_utf8_stdout → rom common import setup_utf8_stdout  # scripts/ 同目录（v1.1.10 注入已修，v2.1.0）
+  - 脚本在 scripts/ 跑时 sys.path 第一项即 scripts/，同目录 import 即可
+- **范围**：
+  - 35 个 v1.1.10 注入脚本（3 个已有 inline 保护未注入：design_episode.py / verify_project_closure.py / video_provider.py）
+  - 实际改 34 个（orchestrator.py / stage9_video_concat.py / quality_check.py / inherit_assets.py 已是新写法，跳过）
+  - **总处理 42 个脚本**
+- **临时 patcher**：_patch_v210_imports.py（按 v2.0 纪律，gitignore 屏蔽）
+- **验证**：orchestrator 跑 step1-12 链路不再报 import 错误
+
+### A.1 阶段 5: 端到端验证 + v2.1.0 收口
+
+- **Step 11** (stage9_video_concat): 2.3s 通过
+- **Step 12** (clip_consistency): 1.8s 通过，5 对 WARN
+- **总耗时**：4.1s
+- **不动**：v2.0 已稳 demo_ep01 18 资产、provider_gate、pipeline state
+
+### 文件清单
+
+**新增** (3)：
+- scripts/stage9_video_concat.py (6.3KB)
+- scripts/quality_check.py (5.4KB)
+- examples/demo_ep01/output/master_30s.mp4 (15.24MB, 30.19s)
+
+**修改** (35)：
+- scripts/orchestrator.py（加 step11+12 函数 + 4 CLI 参数 + STEPS 末尾两项）
+- scripts/inherit_assets.py（v1.1.10 注入 import 修复）
+- 32 个 v1.1.10 注入脚本（from scripts.common → from common）
+- examples/demo_ep01/ctl/pipeline_state.json（state 字段为 v3.0 准备）
+- CHANGELOG.md（本条 v2.1.0 entry）
+
+### 已知债（v2.1.0 后）
+
+- SSIM 阈值 0.7 偏严（标度差异），待 v2.1.x 调校或换标度归一化
+- v3.0 4 个候选方向：字幕（v2.1.1）、BGM（v2.1.2）、导出（v2.1.3）、打包（v2.1.4）
+- 4 个 demo_ep* 测试项目清理（中期债）
+- i2i 恢复（长期债）
+- 文档深处子节（Stage 0 等）做细粒度同步（v2.1.4 收尾时一并做）
+- 13 个临时脚本清理（_verify_*.py, _fix_*.py, _check_*.py, _show_*.py）
+
+**tag**: v2.1.0
+
+### 经验沉淀
+
+- **小步快跑 > 攒大版本**：A.1 五个阶段（FFmpeg 手动验证 → 脚本 → 质检 → 接入 → 收口），每步跑通再走下一步
+- **先见森林再画树**：A.1 阶段 1 用 FFmpeg 手动跑出 30s 视频，看到再写 stage9 脚本——避免编码完才发现思路错
+- **零依赖是金**：SSIM 用 ffmpeg 滤镜，不装 500MB+ 的 torch/open_clip；A 阶段本质是"工程化已能跑的视频"，不是"研究新的视频理解模型"
+- **WARN 不阻断 = 灵活护栏**：SSIM 5 对全 WARN 但不阻断——质检是"提示人看"，不是"机器拍板"
+- **不要相信"已稳"**：v1.1.10 注入的 import 写法有隐藏 bug，只在 python scripts/xxx.py 直跑才暴露——v1.1.10 当时只跑 subprocess 模式没踩到
+- **scope 守得住**：v2.1.0 严格按 v2.0 方案 v3.0 决策执行，不偷加"顺便优化"——避免破坏 v2.0/v1.1.10 收尾状态

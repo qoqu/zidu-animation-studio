@@ -9,7 +9,7 @@ v1.1: 2026-06-12 — 规则合并完成，此文件仅作转发层。
 """
 
 import sys, subprocess
-from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
+from common import setup_utf8_stdout  # scripts/ 同目录（v1.1.10 注入已修，v2.1.0）  # GBK 保护 (PowerShell)
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent

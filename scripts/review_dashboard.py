@@ -13,7 +13,7 @@ review_dashboard.py — Review Gate 交互界面（决策 5 落地：手动确�
 review 记录写到 ctl/reviews/{review_id}.json（符合 review.schema.json）
 """
 from __future__ import annotations
-from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
+from common import setup_utf8_stdout  # scripts/ 同目录（v1.1.10 注入已修，v2.1.0）  # GBK 保护 (PowerShell)
 
 import argparse
 import json
