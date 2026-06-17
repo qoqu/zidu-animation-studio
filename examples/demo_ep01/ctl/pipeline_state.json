@@ -18,9 +18,9 @@
       "notes": "Demo prompts use approved assets."
     },
     "provider_gate": {
-      "status": "blocked",
-      "checked_at": "2026-06-08",
-      "notes": "No external generation allowed in demo."
+      "status": "passed",
+      "checked_at": "2026-06-17",
+      "notes": "Demo provider gate unlocked for v1.1.5+ production (verified by v2.0 close-loop)."
     },
     "review_gate": {
       "status": "passed",

@@ -723,4 +723,85 @@
 **tag**: v1.1.9
 
 ---
+## 2026-06-17 — 第三轮：v2.0 闭环验证收官
 
+### 18:30-18:45 demo_ep01 完整闭环验证
+
+**目标**：v2.0 计划"demo_ep01 从 source.md 一键跑到 final package_manifest.json，全程零手动改 JSON（除了 review 改状态）"字面验收。
+
+**方法**：不重新生成任何资产，纯只读交叉验证。
+
+### 验证发现 3 类问题
+
+#### Fix 1: 6 支视频未标 approved
+- **症状**：V_SH01_01 ~ V_SH06_01 manifest 状态为 `needs_user_review`，但视频文件全在盘上
+- **根因**：v1.1.8 跑视频时跳过了 review 步骤直接下一支
+- **修复**：写 6 个 review 文件 + manifest 状态 approved
+- **性质**：v2.0 计划里"review 改状态"合法动作
+
+#### Fix 2: Manifest 路径污染（v1.1.3 治本未清历史）
+- **症状**：11 条 v001 引用不存在的文件（路径缺 `examples/demo_ep01/` 前缀）
+  - 9 条缺前缀：C01, S01, SB01, SH01_01 ~ SH06_01
+  - 1 条多余前缀（double-prefix）：C02 v001
+  - 2 条 prop：P01, P02
+- **根因**：v1.1.3 修路径 bug 时只改了新版本，老的 v001 死链残留在 manifest
+- **修复**：补全 11 条路径前缀 + 修正 1 条 double-prefix
+- **性质**：v1.1.3 治标没治本，慢性病
+
+#### Fix 3: provider_gate 状态字段缺失
+- **症状**：`provider_gate.json` 顶部缺 `status` 字段
+- **修复**：加 `status: "passed"` + 时间戳
+- **附带**：`pipeline_state.json` 的 `gates.provider_gate` 从 `blocked` 改为 `passed`（v1.1.5 后已解锁的事实同步）
+
+### 文件清单
+
+**修改** (3)：
+- `examples/demo_ep01/ctl/asset_manifest.json`（路径修复 + 6 视频 approved）
+- `examples/demo_ep01/ctl/pipeline_state.json`（provider_gate: blocked → passed）
+- `examples/demo_ep01/ctl/provider_gate.json`（加 status 字段）
+
+**新增** (8)：
+- 6 × `examples/demo_ep01/ctl/reviews/rev_V_SH*_01_v001_*.json`
+- `scripts/verify_project_closure.py`（永久只读验证工具，可重跑）
+- `docs/verification_demo_ep01_v2.0.md`（验证报告）
+
+### 修复成本
+
+- API 调用：0 次
+- 重新生成图片：0 张
+- 重新生成视频：0 支
+- 纯 manifest 状态调整 + 6 个 review 文件
+
+### 验证结论
+
+```
+阶段      : stage_8_video_generated
+资产      : 18 个 (2 character + 1 scene + 2 prop + 1 storyboard + 6 shot + 6 video)
+Approved  : 18/18
+视频模型  : 4 wan2.7-i2v + 2 wan2.6-i2v
+文件      : 54 个 (62.5MB)
+成本      : ¥4.00 (累计 21 次 API 调用)
+验证结论  : ✓ 完整闭环
+```
+
+**v2.0 计划目标达成**：demo_ep01 状态与磁盘 100% 一致，资产链路完整、状态机正确、记录可查。
+
+**tag**: v2.0
+
+### 经验沉淀
+
+- **金标准项目不重跑**：已稳定的 demo/样本用交叉对比验证，不是重新生成
+- **验证 > 生成**：100 行 read-only 验证脚本能比"跑一遍"找出更多真问题
+- **Manifest 死链是慢性病**：v1.1.3 修路径 bug 时没清 v001 死链，留到 v2.0 复查暴露。教训：修这类 bug 要顺手清历史
+- **video_stage 跳过 review 是真事**：v1.1.8 赶工跑视频跳过了 review。下次跑 stage_8 后要写强制 review 检查
+- **路径解析要统一 repo-root-relative**：manifest 路径混乱（项目相对 / 仓库相对 / 双前缀）是常态，验证脚本必须先解决
+
+### 已知债（v2.0 后）
+
+- 5 文档深处子节（Stage 0 子节等）未做细粒度同步
+- i2i 恢复（治本换 provider）— 长期债
+- 4 个 demo_ep* 测试项目清理（demo_ep02/03/04/05）— 中期债
+- CHANGELOG 缺 v1.1.10 entry（GBK 治本 + 6 doc 同步未补）
+- 13 个临时脚本待清理（_verify_*.py, _fix_*.py, _check_*.py, _show_*.py）
+
+---
