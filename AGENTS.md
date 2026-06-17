@@ -75,7 +75,18 @@
 - 不删除用户已有项目文件，除非用户明确要求。
 - 不把历史资料塞进主流程。稳定规则进 `WORKFLOW.md`。
 
+## v1.1.8 视频链路（Stage 12 / Step 8）
+
+- **首选模型**：`wan2.6-i2v`（稳定），备用 `wan2.7-i2v`（限流时用）
+- **调用方式**：HTTP 直调（SDK schema 不匹配）
+- **必传 header**：`X-DashScope-Async: enable` + `X-DashScope-OssResourceResolve: enable`
+- **OSS URL 格式**：`oss://{key}`（不要含 bucket/endpoint）
+- **输出位置**：`examples/<slug>/assets/video/SH<NN>_<MM>/v001.mp4`
+- **6 shot 端到端**：从 stage 0 → stage 8 video 全跑通，~5min，~¥4.20
+- **完整参数**：见 `docs/wan26-2-7-i2v-params.md`
+
 ## 最终汇报
+
 
 完成任务时说明：
 

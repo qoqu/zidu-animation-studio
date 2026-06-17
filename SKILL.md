@@ -104,9 +104,11 @@ python scripts\orchestrator.py projects\<slug>
 - **Stage 7 分阶段生产**：先试生成（1镜）→ review → 批量（每批≤5镜）→ review，不跳过。
 - **Stage -1 四项门禁**：成本估算、模型审计、风格锚点锁定、原有评估，缺一不可。
 - **可生产性审查**：剧本完成后逐镜检查动作难度等级（✅/⚠️/❌），❌等级动作必须改剧本，不通过不进故事板。
+- **视频生成 (v1.1.8+)**：用 `video_provider` (wan2.6/2.7) + `stage8_video_batch` 跑 i2v，HTTP 直调 video-synthesis 端点，必传 OssResourceResolve header，6 视频约 ¥4.20 / 5min。
 - **跨集继承 (v1.1.4+)**：用 `spec_generator --from <源> --inherit KEY` 复制参考资产到新剧集，inherit 资产自动 `auto_approved=true`，避免从零开始。
-- **一键跑全链 (v1.1.4+)**：项目齐全后用 `orchestrator <项目>` 一条命令跑 9 步，验证 + 资产生成一次完成，错误熔断默认 `stop on first failure`。
-- **子流程选择**：完整项目走 Stage 0-10；只有 spec/asset 调整走 spec_generator；全链自动化走 orchestrator；单步调试走单脚本。
+- **一键跑全链 (v1.1.4+)**：项目齐全后用 `orchestrator <项目>` 一条命令跑 10 步（含 Step 8 视频），验证 + 资产生成一次完成，错误熔断默认 `stop on first failure`。
+- **子流程选择**：完整项目走 Stage 0-12；只有 spec/asset 调整走 spec_generator；全链自动化走 orchestrator；单步调试走单脚本。
+
 
 ## Resources
 

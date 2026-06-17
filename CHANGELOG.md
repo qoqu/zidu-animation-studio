@@ -610,3 +610,117 @@
 
 **tag**：v1.1.5
 
+
+## 2026-06-17 第五轮:文档收尾 v1.1.9
+
+### 13:25-13:40 文档升级 v1.1.9
+
+**核心任务**：把 5 文档从 v1.1.5 拉齐到 v1.1.8（仓库实际状态），补 v1.1.4-v1.1.8 缺失的 4 个版本说明。
+
+### 13:26 wan2.6 参数文档落地
+
+**新文件** `docs/wan26-2-7-i2v-params.md` (5.7KB)：
+- 模型决策矩阵（wan2.6 首选 + wan2.7 备用，限流切换）
+- wan2.6 完整参数（HTTP 同步 + Async header + OssResourceResolve header）
+- wan2.7 完整参数（HTTP 异步 + media[0] + function 字段）
+- 4 处关键参数差异（img_url vs media[] / function / ratio / prompt_extend）
+- 共享陷阱（OSS 私读 400 / 同步 403 / SDK schema 不匹配）
+- 9 种失败路径全记录
+- 性能成本（~50s/clip, RMB0.70/clip, 6 shot 5min RMB4.20）
+
+**迁移横幅** `docs/wan27-i2v-params.md` 顶部加 ⚠️ 已迁移提示，保留为 v1.1.7 摸底历史归档。
+
+### 13:28 5 文档升级到 v1.1.8
+
+**README.md** (3094 → 4.0KB)：
+- "当前版本：1.1.5" → "1.1.8"
+- 追加 v1.1.6 / v1.1.7 / v1.1.8 三条 changelog
+
+**AGENTS.md** (2353 → 2.7KB)：
+- 新增 "v1.1.8 视频链路（Stage 12 / Step 8）" 章节
+- 5 个关键点：首选 wan2.6 / HTTP 直调 / 2 个 header 必传 / oss:// 格式 / 完整参数文档
+
+**SKILL.md** (4540 → 4.8KB)：
+- "9 步" → "10 步（含 Step 8 视频）"
+- 加 "视频生成 (v1.1.8+)" 段
+- 子流程选择加 "Stage 0-12"
+
+**WORKFLOW.md** (14939 → 16.5KB)：
+- 11.4 视频生成 Stage 12 (v1.1.8+) 章节
+- 11.2 备注 9 步 → 10 步（Step 8 加视频）
+- 模型选择 / 调用方式 / 门禁 / 成本四栏
+
+**QUICKSTART.md** (3126 → 3.7KB)：
+- 加 "10. 视频生成（Stage 12，v1.1.8+）" 段
+- 调用 / 模型 / 路径 / 成本说明
+
+**用户手册.md** (17011 → 18.3KB)：
+- 加 "视频生成（Stage 12，v1.1.8+）" 大章节
+- 工具 / 调用 / 模型 / 参数 / 门禁 / 成本与时长 6 栏
+
+### 13:33 状态机文档落地 (Phase 3.4 验收)
+
+**新文件** `docs/STATE_MACHINE.md` (4.7KB)：
+- 状态总览图（Stage 0 → 9 + Step 8 视频）
+- orchestrator 10 步详解表
+- pipeline_state.json 字段示例
+- 9 个阻塞条件及解决
+- 可恢复性（中断恢复 / 状态回退 / 强制继续）
+- 并发与互斥规则
+- 审计日志说明
+
+**关闭 Phase 3.4 验收缺口**。
+
+### 13:38 命名对齐 v1.1.9
+
+**方案 v2.0 5.1 节要求** stage3_trial.py 和 stage7_trial.py 两个脚本，实际只有 stage7_trial_character.py。
+
+**新文件** `scripts/stage3_trial.py` (2.3KB)：
+- 薄壳包装 stage7_batch_run.py
+- 跑 character / scene / prop 资产试生成
+- batch_size=1 单资产跑
+
+**新文件** `scripts/stage7_trial.py` (2.3KB)：
+- 薄壳包装 stage7_batch_run.py
+- 跑 storyboard / shot 试生成
+- batch_size=1 单 shot 跑
+
+**逻辑等价**：实际功能已被 stage7_batch_run.py + stage7_trial_character.py 覆盖。新建的两个脚本是**命名层包装**，严格对齐方案 v2.0 验收清单。
+
+**保留** `stage7_trial_character.py`（字符处理被 stage3_trial.py / stage7_trial.py 引用）。
+
+### 文件清单
+
+**修改** (6)：
+- README.md
+- AGENTS.md
+- SKILL.md
+- WORKFLOW.md
+- 用户手册.md
+- docs/wan27-i2v-params.md (顶部加迁移横幅)
+
+**新增** (4)：
+- docs/wan26-2-7-i2v-params.md
+- docs/STATE_MACHINE.md
+- scripts/stage3_trial.py
+- scripts/stage7_trial.py
+
+**累计改动**：6 M + 4 ??，约 +500 行 / -10 行
+
+### 验证
+
+- 5 文档 grep 验证：每个文档都含 "v1.1.8" / "Stage 12" 标记
+- 2 脚本 ast.parse 验证：语法通过
+- 1 文档含 9 种失败路径：wan2.6 + wan2.7 全覆盖
+
+### 已知债（v1.1.9 后）
+
+- 14 个临时脚本待清理（_peek*.py / _dump*.py / _scan.py / _verify.py / _banner.py / _upgrade_v118.py / _check_state.py）
+- 5 文档深处章节（如 Stage 0 子节）未做细粒度同步（v1.1.5 后小改未追）
+- i2i 恢复（治本换 provider）— 长期债
+- demo 项目清理（5 个 demo_ep*）— 中期债
+
+**tag**: v1.1.9
+
+---
+

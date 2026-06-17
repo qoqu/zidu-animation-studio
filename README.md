@@ -77,7 +77,7 @@ zidu-animation-studio/
 
 ## 版本
 
-当前版本：1.1.5
+当前版本：1.1.8
 
 ### v1.1.2 (Phase 1/2 完整 + 角色一致性修复)
 - Phase 1 编译层：6 个核心脚本（compile_common / compile_asset_manifest / compile_character / compile_scene / compile_storyboard / compile_shot / compile_prop / prompt_gate_check）
@@ -100,4 +100,23 @@ zidu-animation-studio/
 - demo_ep05 端到端：9 步全跑含 Step 7 实际生成 8 张图，exit=0
 - Phase 3 100% 完成（spec_generator + orchestrator + 跨集继承 + 端到端回归）
 
+### v1.1.6 (docs 同步)
+- README.md 同步 v1.1.5 状态
+- 5 文档同步到 v1.1.5
+
+### v1.1.7 (Phase 3 验证 + 文档全面同步)
+- 端到端测试通过 (demo_ep01 跑 stage 0-8)
+- 5 文档（SKILL / AGENTS / WORKFLOW / QUICKSTART / 用户手册）同步到 v1.1.5
+- git commit 949fd35 + tag v1.1.7
+
+### v1.1.8 (视频链路落地)
+- 新增 `scripts/video_provider.py` + `scripts/stage8_video_batch.py`
+- 新增 `docs/wan26-2-7-i2v-params.md`（wan2.6 + wan2.7 参数完整记录）
+- orchestrator 加 Step 8 视频生成（9 步 → 10 步）
+- 修复 wan2.6-i2v `OssResourceResolve` header（视频产物落地）
+- `.gitignore` 拦 `examples/*/assets/video/` + `memory/` + `output/`
+- 6 视频资产（SH01-SH06，混用 wan2.6/2.7，5s 720P 16:9）
+- demo_ep01 端到端跑到 stage_8_video_generated
+
 详细历史见 `CHANGELOG.md`。
+

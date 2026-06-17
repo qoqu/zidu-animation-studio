@@ -598,3 +598,36 @@ orchestrator 默认 `stop on first failure`。连续失败走备选路径：
 - **API 编码错**：`¥` / 中文等 GBK 不友好字符 → 已统一替换为 `RMB` / ASCII (v1.1.5)
 - **i2i 不可用**：DashScope 全部端点不可用 → B 计划 prompt 注入
 - **Step 7 出图失败**：使用 `--no-generate` 跳过，先验证 manifest/prompt/gate 正确
+
+
+### 11.4 视频生成 Stage 12 (v1.1.8+)
+
+适用：所有 Stage 7 出的图都 approved 后，跑视频。
+
+**工具**：
+- `scripts/video_provider.py` — 视频 provider 封装（wan2.6 / wan2.7）
+- `scripts/stage8_video_batch.py` — orchestrator Step 8 调的视频批跑
+
+**调用**：
+
+```powershell
+# 独立跑（已 approved 6 镜图）
+python scripts\stage8_video_batch.py examples\demo_ep01
+
+# 端到端跑（orchestrator Step 8 自动调）
+python scripts\orchestrator.py examples\demo_ep01
+```
+
+**参数决策**：
+- 首选 `wan2.6-i2v`（稳定，未限流）
+- 限流时切 `wan2.7-i2v`（备用）
+- 同一项目视频可混用（同厂商，无一致性损失）
+
+**门禁**：
+- 每镜图必须 approved（status 校验）
+- 视频需 user_review 才能进 Stage 9 打包
+- 失败熔断：连续 3 失败 / 6/6 视频 403 限流
+
+**参数文档**：`docs/wan26-2-7-i2v-params.md`
+
+**11.2 9 步 → 10 步更新**：在 Step 7 之后加 Step 8 视频生成。
