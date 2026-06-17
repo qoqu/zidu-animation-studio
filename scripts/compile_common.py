@@ -14,6 +14,7 @@ compile_storyboard / compile_shot_prompts 提供共享的：
 所有 compile_* 脚本都从本模块导入，不直接重复实现。
 """
 from __future__ import annotations
+from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
 
 import re
 import sys

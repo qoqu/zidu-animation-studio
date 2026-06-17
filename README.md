@@ -77,7 +77,7 @@ zidu-animation-studio/
 
 ## 版本
 
-当前版本：1.1.8
+当前版本：1.1.9
 
 ### v1.1.2 (Phase 1/2 完整 + 角色一致性修复)
 - Phase 1 编译层：6 个核心脚本（compile_common / compile_asset_manifest / compile_character / compile_scene / compile_storyboard / compile_shot / compile_prop / prompt_gate_check）
@@ -118,5 +118,23 @@ zidu-animation-studio/
 - 6 视频资产（SH01-SH06，混用 wan2.6/2.7，5s 720P 16:9）
 - demo_ep01 端到端跑到 stage_8_video_generated
 
+### v1.1.9 (State Machine + 命名对齐 + 6 视频闭环)
+- 新增 `docs/STATE_MACHINE.md`（5943B，4 个状态 + 转换规则 + 失败重试路径）
+- 命名对齐薄壳：`scripts/stage3_trial.py` + `scripts/stage7_trial.py`（统一 stage* 命名）
+- A+C 选型：6 文档升级到 v1.1.8 状态（README/AGENTS/SKILL/WORKFLOW/QUICKSTART/用户手册）
+- i2i 不恢复（wan2.6/2.7 i2v 路径已满足，治本意义小）
+- 45 个临时脚本清理（GBK 审计 + 视频摸底）
+- git commit 0895dba + tag v1.1.9
+
+### v1.1.10 (GBK 治本)
+- `scripts/common.py` 加 `setup_utf8_stdout()` 模块级副作用（强制 UTF-8 stdout）
+- 36 个 `from scripts.common import` 脚本自动升级 UTF-8 保护
+- 5 个本次会话临时脚本清理
+
 详细历史见 `CHANGELOG.md`。
+
+## 参考文档
+
+- `docs/STATE_MACHINE.md` — 工作流状态机（4 状态 + 转换规则）
+- `docs/wan26-2-7-i2v-params.md` — 视频生成参数完整记录（wan2.6/2.7 双方案 + 9 失败路径）
 

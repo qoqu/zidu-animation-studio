@@ -33,6 +33,7 @@ orchestrator.py — Phase 3 治理层端到端 runner
   python orchestrator.py <project_dir> --dry-run      只打印命令不执行
 """
 from __future__ import annotations
+from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
 
 import argparse
 import shlex

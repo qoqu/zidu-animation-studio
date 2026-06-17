@@ -11,6 +11,7 @@ stage7_trial_character.py — 单角色试生成（决策 4 落地：单图 tria
   python stage7_trial_character.py <project> --asset C01 --reference-assets C01_v001
 """
 from __future__ import annotations
+from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
 
 import argparse
 import re

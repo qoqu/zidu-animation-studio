@@ -7,6 +7,7 @@ compile_prop_prompts.py — 从 source.md 生成道具 prompt
 例：python compile_prop_prompts.py examples/demo_ep01
 """
 from __future__ import annotations
+from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
 
 import sys
 from pathlib import Path

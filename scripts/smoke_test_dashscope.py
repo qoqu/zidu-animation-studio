@@ -1,5 +1,6 @@
 # smoke_test_dashscope.py — 测试百炼 API 是否可用（qwen-image-plus）
 import json
+from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
 import os
 import ssl
 import urllib.request

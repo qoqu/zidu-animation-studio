@@ -17,6 +17,7 @@ compile_storyboard.py — 从 source.md + asset_manifest 生成六格故事板
   python compile_storyboard.py <project_dir> [--storyboard-id SB01] [--panels 6]
 """
 from __future__ import annotations
+from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
 
 import argparse
 import json

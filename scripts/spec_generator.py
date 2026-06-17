@@ -28,6 +28,7 @@ spec_generator.py — 治理层 project_spec.json 生成器
       --inherit scene:S01=demo_ep01:S01
 """
 from __future__ import annotations
+from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
 
 import argparse
 import json

@@ -95,3 +95,20 @@
 - 未验证内容和原因
 - 触及的重要文件
 - 后续风险或建议
+
+
+---
+
+## 版本
+
+- **v1.1.10** — GBK 治本：`scripts/common.py` 加 `setup_utf8_stdout()` 模块级副作用，36 个 `from scripts.common import` 脚本自动升级 UTF-8 保护
+- **v1.1.9** — State Machine + 命名对齐薄壳：新增 `docs/STATE_MACHINE.md`，`scripts/stage3_trial.py` / `scripts/stage7_trial.py` 命名对齐，A+C 选型 6 文档升级
+- **v1.1.8** — 视频链路落地：`scripts/video_provider.py` + `scripts/stage8_video_batch.py`，wan2.6 + wan2.7 双方案，orchestrator 加 Step 8
+
+完整历史见 [README.md](./README.md#版本) `## 版本` 章节。
+
+## 参考文档
+
+- `docs/STATE_MACHINE.md` — 工作流状态机（4 状态 + 转换规则 + 失败重试路径）
+- `docs/wan26-2-7-i2v-params.md` — 视频生成参数（wan2.6/2.7 双方案 + 9 失败路径记录）
+- `docs/paywall-integration.md` — 付费墙集成参考

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
 
 import argparse
 from pathlib import Path

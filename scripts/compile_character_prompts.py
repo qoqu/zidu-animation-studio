@@ -9,6 +9,7 @@ compile_character_prompts.py — 从 source.md + asset_manifest 生成角色提�
   python compile_character_prompts.py <project_dir> [--asset-id C01] [--out-dir PATH]
 """
 from __future__ import annotations
+from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
 
 import argparse
 import sys

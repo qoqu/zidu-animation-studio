@@ -10,6 +10,7 @@ batch_fix.py — 批量修复+全面检查管线
 """
 
 import sys, subprocess, json, re, os
+from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding='utf-8')

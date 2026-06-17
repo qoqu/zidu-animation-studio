@@ -14,6 +14,7 @@ compile_asset_manifest.py — 从 source.md 生成 ctl/asset_manifest.json
   python compile_asset_manifest.py <project_dir> [--source PATH] [--out PATH] [--force]
 """
 from __future__ import annotations
+from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
 
 import argparse
 import sys

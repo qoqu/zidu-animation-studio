@@ -9,6 +9,7 @@
   python scripts\stage7_trial.py <project_dir> --dry-run
 """
 import sys
+from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
 import subprocess
 import argparse
 from pathlib import Path

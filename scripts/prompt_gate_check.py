@@ -17,6 +17,7 @@ prompt_gate_check.py — 检查编译层产出的所有 prompt 文件
   2 = 有 WARN
 """
 from __future__ import annotations
+from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
 
 import argparse
 import re

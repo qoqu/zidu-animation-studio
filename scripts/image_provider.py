@@ -10,6 +10,7 @@ image_provider.py — 图像生成 Provider 抽象层（决策 4 落地）
 所有 Provider 输出统一的 GenerateResult 供 Breaker 统计。
 """
 from __future__ import annotations
+from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
 
 import json
 import os

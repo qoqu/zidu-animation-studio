@@ -2,8 +2,31 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Any
+
+
+def setup_utf8_stdout() -> None:
+    """强制 stdout/stderr 用 UTF-8 编码。
+
+    PowerShell 默认 GBK 会让 print('中文') 报 UnicodeEncodeError。
+    在 Windows 上 sys.stdout.reconfigure() 是唯一可控的修法（环境变量 PYTHONIOENCODING 在某些场景不生效）。
+
+    用法（在其他脚本里）：
+        from scripts.common import setup_utf8_stdout
+        # 模块级 import 即触发，无需显式调用
+    """
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stderr.reconfigure(encoding="utf-8")
+    except Exception:
+        # Python < 3.7 / 非标准流 / 已被 subprocess 包装等情况
+        pass
+
+
+# 模块级副作用：import common 立即触发 UTF-8 stdout 保护
+setup_utf8_stdout()
 
 
 ROOT = Path(__file__).resolve().parents[1]

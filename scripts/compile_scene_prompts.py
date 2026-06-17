@@ -12,6 +12,7 @@ compile_scene_prompts.py — 从 source.md + asset_manifest 生成场景提示�
   python compile_scene_prompts.py <project_dir> [--asset-id S01] [--out-dir PATH]
 """
 from __future__ import annotations
+from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
 
 import argparse
 import sys

@@ -21,6 +21,7 @@ Phase 3 治本：orchestrator 应在 spec.status=approved 后自动解锁。
   python unlock_provider_gate.py <project_dir> --force  # 跳过 API key 检查
 """
 from __future__ import annotations
+from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
 
 import argparse
 import os

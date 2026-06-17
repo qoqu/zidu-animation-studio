@@ -7,6 +7,7 @@
 """
 
 import re
+from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
 import json
 import argparse
 import sys

@@ -12,6 +12,7 @@ write_episode_from_design.py — 从设计JSON生成剧本粗稿
 """
 
 import json
+from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
 import os
 import re
 import sys

@@ -7,6 +7,7 @@ plan_episodes.py — 分集规划脚本（v2.0）
 """
 
 import re
+from scripts.common import setup_utf8_stdout  # GBK 保护 (PowerShell)
 import json
 import os
 import argparse
