@@ -20,9 +20,11 @@ v3.1 Stage 0 治本改造产物
   - 调性确认
 
 警告项（WARN 不阻塞但记录）：
-  - 爽点密度
-  - 钩子数量
+  - 爽点密度（≥单集标准×总集数）
+  - 钩子数量（≥单集标准×总集数）
   - 高张力片段
+
+v3.2: 爽点/钩子阈值统一从 stage0_rules 查询（4 部爆款校准版）
 """
 import argparse
 import json
@@ -30,6 +32,18 @@ import re
 import sys
 from pathlib import Path
 from datetime import datetime
+
+# 引入集中规则
+from stage0_rules import (
+    shuang_density_min, hook_density_min,
+    readiness_threshold,
+    enabled_rules, STAGE0_RULES_VERSION, SHORT_30S,
+)
+
+# 让子进程 `python scripts/xxx.py` 也能找到 stage0_rules（cwd 不在 scripts/ 时）
+_HERE = Path(__file__).parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
 
 
 def extract_conflicts(analysis_path: Path) -> list:
@@ -121,10 +135,11 @@ def extract_tension_scenes(analysis_path: Path) -> list:
 def check_core_conflicts(project_dir: Path) -> dict:
     analysis = project_dir / 'source' / 'analysis_report.md'
     conflicts = extract_conflicts(analysis)
-    passed = len(conflicts) >= 2
+    limit = readiness_threshold('main_conflict') or 1
+    passed = len(conflicts) >= limit
     return {
         'name': '核心冲突',
-        'standard': '≥2 个明确冲突（主线+副线）',
+        'standard': f'≥{limit} 个明确冲突（stage0_rules.main_conflict, v{STAGE0_RULES_VERSION}）',
         'value': len(conflicts),
         'unit': '个',
         'passed': passed,
@@ -135,6 +150,11 @@ def check_core_conflicts(project_dir: Path) -> dict:
 
 
 def check_satisfying_density(project_dir: Path) -> dict:
+    """爽点密度（v3.2.1 素材阶段用'够拍总集数'标准，不按密铺×集数）
+
+    4 部爆款样本：单本素材总爽点 8-30。本阶段要求 ≥ 总集数（避免 8 素材拍 10 集）。
+    0.2→0.3 剧本阶段会按单集密铺标准（×3/集/30s）复查。
+    """
     analysis = project_dir / 'source' / 'analysis_report.md'
     points = extract_satisfying_points(analysis)
     spec_path = project_dir / 'ctl' / 'project_spec.json'
@@ -145,21 +165,27 @@ def check_satisfying_density(project_dir: Path) -> dict:
             total_eps = spec.get('episode', {}).get('total', 10)
         except json.JSONDecodeError:
             pass
-    required = max(1, int(total_eps * 0.3))
+    # 素材阶段：总爽点 ≥ 总集数
+    required = max(3, total_eps)
     passed = len(points) >= required
     return {
         'name': '爽点密度',
-        'standard': f'爽点数 ≥ 总集数×0.3（≥{required}）',
+        'standard': f'总爽点 ≥ 总集数（≥{required}）/ stage0_rules v{STAGE0_RULES_VERSION}（素材阶段不按密铺×集数）',
         'value': len(points),
         'unit': '个',
         'passed': passed,
         'severity': 'WARN' if not passed else 'INFO',
-        'detail': f'实际 {len(points)} 个，{required} 个达标' if passed else f'实际 {len(points)} 个，{required} 个不达标，建议合并集数或补充素材',
+        'detail': f'实际 {len(points)} 个，{required} 个达标' if passed else f'实际 {len(points)} 个，{required} 个不达标（素材阶段建议补充或减少集数）',
         'blocking': False
     }
 
 
 def check_hook_count(project_dir: Path) -> dict:
+    """钩子数量（v3.2.1 素材阶段用'够拍总集数'标准，不按密铺×集数）
+
+    4 部爆款样本：单本素材总钩子 8-30。本阶段要求 ≥ 总集数。
+    0.2→0.3 剧本阶段会按单集密铺标准（×7/集/30s）复查。
+    """
     analysis = project_dir / 'source' / 'analysis_report.md'
     hooks = extract_hooks(analysis)
     spec_path = project_dir / 'ctl' / 'project_spec.json'
@@ -170,11 +196,12 @@ def check_hook_count(project_dir: Path) -> dict:
             total_eps = spec.get('episode', {}).get('total', 10)
         except json.JSONDecodeError:
             pass
-    required = max(1, int(total_eps * 0.5))
+    # 素材阶段：总钩子 ≥ 总集数
+    required = max(3, total_eps)
     passed = len(hooks) >= required
     return {
         'name': '钩子数量',
-        'standard': f'钩子数 ≥ 总集数×0.5（≥{required}）',
+        'standard': f'总钩子 ≥ 总集数（≥{required}）/ stage0_rules v{STAGE0_RULES_VERSION}（素材阶段不按密铺×集数）',
         'value': len(hooks),
         'unit': '个',
         'passed': passed,
@@ -187,10 +214,11 @@ def check_hook_count(project_dir: Path) -> dict:
 def check_high_tension(project_dir: Path) -> dict:
     analysis = project_dir / 'source' / 'analysis_report.md'
     scenes = extract_tension_scenes(analysis)
-    passed = len(scenes) >= 3
+    limit = readiness_threshold('high_tension_scenes') or 3
+    passed = len(scenes) >= limit
     return {
         'name': '高张力片段',
-        'standard': '≥3 处可视觉化的高潮场景',
+        'standard': f'≥{limit} 处可视觉化的高潮场景（stage0_rules.high_tension_scenes, v{STAGE0_RULES_VERSION}）',
         'value': len(scenes),
         'unit': '处',
         'passed': passed,
@@ -235,10 +263,11 @@ def check_character_cast(project_dir: Path) -> dict:
             seen.add(n)
             deduped.append(n)
     names = deduped
-    passed = len(names) >= 3
+    limit = readiness_threshold('character_count') or 3
+    passed = len(names) >= limit
     return {
         'name': '角色阵容',
-        'standard': '主角+对手+配角 ≥3 人，且关系明确',
+        'standard': f'主角+对手+配角 ≥{limit} 人，且关系明确（stage0_rules.character_count, v{STAGE0_RULES_VERSION}）',
         'value': len(names),
         'unit': '人',
         'passed': passed,
@@ -364,6 +393,8 @@ def main():
         'warns': warns,
         'passed': fails == 0,
         'next_stage': '0.2 分集规划' if fails == 0 else '0.1 补充提取',
+        'rule_version': f'stage0_rules v{STAGE0_RULES_VERSION}',
+        'enabled_rules': enabled_rules('0.1_to_0.2'),
     }
 
     # 落盘

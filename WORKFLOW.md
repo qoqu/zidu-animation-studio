@@ -113,16 +113,25 @@
 python scripts\check_stage0_readiness.py <小说文件>
 ```
 
-**检查项**：
-| 项 | 标准 | 阻塞 |
-|---|---|---|
-| 小说字数 | ≥1万字（够拍 ≥3 集） | ✗ 阻塞 |
-| 章节数 | ≥3 章 | ✗ 阻塞 |
-| 文本编码 | UTF-8 干净 | ✗ 阻塞 |
-| 频段确认 | `genre.freq` 已填且 `freq_reviewed==true` | ✗ 阻塞 |
-| 调性确认 | `genre.narrative_tone.user_confirmed==true` | ✗ 阻塞 |
+**检查项**（**v3.2 升级：5 项 → 12 项**）：
+| # | 项 | 标准 | 阻塞 |
+|---|---|---|---|
+| 1 | 小说字数 | ≥1万字（够拍 ≥3 集） | ✗ 阻塞 |
+| 2 | 章节数 | ≥3 章 | ✗ 阻塞 |
+| 3 | 文本编码 | UTF-8 干净 | ✗ 阻塞 |
+| 4 | 频段确认 | `genre.freq` 已填且 `freq_reviewed==true` | ✗ 阻塞 |
+| 5 | 调性确认 | `genre.narrative_tone.user_confirmed==true` | ✗ 阻塞 |
+| 6 | 主要角色 | `character_profiles.md` 有 ≥3 主要角色 | ✗ 阻塞 |
+| 7 | 核心冲突 | `analysis_report.md` 含核心冲突 | ✗ 阻塞 |
+| 8 | 爽点清单 | `analysis_report.md` 有 ≥3 个爽点 | ✗ 阻塞 |
+| 9 | 钩子密度 | `analysis_report.md` 有 ≥2 个钩子 | ✗ 阻塞 |
+| 10 | 视觉化密度 | 素材报告含视觉化场景描述 | ⚠ 警告 |
+| 11 | 高张力场景 | 报告含 ≥3 处可视觉化场景 | ⚠ 警告 |
+| 12 | 主技法 | `narrative.technique` 已指定 | ⚠ 警告 |
 
-**门禁**：跑出 `source/_check_0_0.json` 且所有项 ✓ → 解锁 0.1。
+**门禁**：跑出 `source/_check_0_0.json` 且阻塞项全 ✓ → 解锁 0.1。警告项不阻塞但需用户拍板。
+
+**v3.2 集中规则**：所有阈值（字数阈值、视觉化密度、爽点密度、钩子密度、独白上限、旁白上限、角色上限、场景上限、Stage 0 12 项硬门禁）统一从 `scripts/stage0_rules.py` 读取，4 部爆款实战校准。
 
 ### 0.1 小说素材提取（v3.1 拆 0.1a + 0.1b）
 
@@ -744,6 +753,7 @@ python scripts\orchestrator.py examples\demo_ep01
 ## 版本
 
 - **v3.1** — Stage 0 治本：0.1 拆 0.1a 全文扫描 + 0.1b 素材提取；0.2 反馈门禁分设计规则/生产规则两栏；Stage 0.5 引入 check_producibility.py；orchestrator 加 `--stage0-strict` 模式；6 个 check_*.py 工具化（0.0 预检 / 0.1→0.2 / 0.2→0.3 / 0.3→0.4 / 0.4 视觉化 / 0.5 可生产性）
+- **v3.2** — **集中规则模块** `scripts/stage0_rules.py`：9 条规则（字数/视觉化/爽点/钩子/独白/旁白/角色/场景/Stage 0 12 项门禁）爆款实战标杆值集中声明，5 个 check 脚本 import 统一调用，避免各脚本阈值漂移。所有报告带 `rule_version: stage0_rules v3.2.0` + `enabled_rules` 阶段启用规则列表
 - **v1.1.10** — GBK 治本：`scripts/common.py` 加 `setup_utf8_stdout()` 模块级副作用，36 个 `from scripts.common import` 脚本自动升级 UTF-8 保护
 - **v1.1.9** — State Machine + 命名对齐薄壳：新增 `docs/STATE_MACHINE.md`，`scripts/stage3_trial.py` / `scripts/stage7_trial.py` 命名对齐，A+C 选型 6 文档升级
 - **v1.1.8** — 视频链路落地：`scripts/video_provider.py` + `scripts/stage8_video_batch.py`，wan2.6 + wan2.7 双方案，orchestrator 加 Step 8

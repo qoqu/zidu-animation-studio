@@ -9,8 +9,10 @@ v3.1 Stage 0 治本改造产物
   source/_check_0_2_to_0_3_epNN.json
   stdout: 检查报告
 
-设计规则（阻塞 0.2→0.3）：场景数/独角戏/台词数/核心冲突/钩子/design.json 完整/付费集判定
+设计规则（阻塞 0.2→0.3）：场景数/独角戏/台词数/核心冲突/钩子/design.json 完整/付费集判定/视觉化/爽点/钩子密度
 生产规则（标记不阻塞）：同镜角色数/❌动作/⚠️动作/运镜复杂度/物理交互/空镜率
+
+v3.2: 阈值统一从 stage0_rules 查询（4 部爆款校准版），避免各脚本阈值漂移
 """
 import argparse
 import json
@@ -18,6 +20,21 @@ import re
 import sys
 from pathlib import Path
 from datetime import datetime
+
+# 引入集中规则（9 条规则爆款实战标杆值）
+from stage0_rules import (
+    VISUAL_KEYWORDS, SHUANG_KEYWORDS, HOOK_KEYWORDS,
+    word_count_max, visual_density_min, shuang_density_min, hook_density_min,
+    solo_ratio_max, narration_ratio_max, char_count_max, scene_count_max,
+    dialogue_max,
+    fail_action_max, empty_shot_ratio_min,
+    enabled_rules, STAGE0_RULES_VERSION,
+)
+
+# 让子进程 `python scripts/xxx.py` 也能找到 stage0_rules（cwd 不在 scripts/ 时）
+_HERE = Path(__file__).parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
 
 
 def get_episode_duration(episode_path: Path) -> float:
@@ -97,20 +114,65 @@ def count_dialogue_duration(episode_path: Path) -> float:
     return total
 
 
+def count_total_chars(episode_path: Path) -> int:
+    """统计剧本总字符数（去空白）"""
+    text = episode_path.read_text(encoding='utf-8')
+    return len([c for c in text if c.strip()])
+
+
+def count_visual_density(episode_path: Path) -> dict:
+    """统计视觉化密度（v3.2 关键词从 stage0_rules.VISUAL_KEYWORDS 统一读取）
+
+    返回 4 维分类数 + 总数 + 详情
+    """
+    text = episode_path.read_text(encoding='utf-8')
+    details = {}
+    total = 0
+    for cat, pat in VISUAL_KEYWORDS.items():
+        hits = len(re.findall(pat, text))
+        details[cat] = hits
+        total += hits
+    return {"total": total, "details": details}
+
+
+def count_shuang_density(episode_path: Path) -> dict:
+    """统计爽点密度（v3.2 关键词从 stage0_rules.SHUANG_KEYWORDS 统一读取）
+
+    返回 5 维分类数 + 总数 + 详情
+    """
+    text = episode_path.read_text(encoding='utf-8')
+    details = {}
+    total = 0
+    for cat, pat in SHUANG_KEYWORDS.items():
+        hits = len(re.findall(pat, text))
+        details[cat] = hits
+        total += hits
+    return {"total": total, "details": details}
+
+
+def count_hook_density(episode_path: Path) -> dict:
+    """统计钩子密度（v3.2 关键词从 stage0_rules.HOOK_KEYWORDS 统一读取）
+
+    返回 4 维分类数 + 总数 + 详情
+    """
+    text = episode_path.read_text(encoding='utf-8')
+    details = {}
+    total = 0
+    for cat, pat in HOOK_KEYWORDS.items():
+        hits = len(re.findall(pat, text))
+        details[cat] = hits
+        total += hits
+    return {"total": total, "details": details}
+
+
 def check_design_scene_count(episode_path: Path, duration: float) -> dict:
-    """设计规则 1：场景数"""
+    """设计规则 1：场景数（v3.2 阈值从 stage0_rules.scene_count_max 查）"""
     count = count_scenes(episode_path)
-    # 30s 集 ≤4 场景；60s 集 ≤3；长集（≥3min）≤3
-    if duration <= 30:
-        limit = 4
-    elif duration <= 60:
-        limit = 3
-    else:
-        limit = 3
+    limit = scene_count_max(duration)
     passed = count <= limit
     return {
         'name': '场景数',
-        'standard': f'{duration}s 集 ≤{limit} 场景',
+        'standard': f'{int(duration)}s 集 ≤{limit} 场景（stage0_rules v{STAGE0_RULES_VERSION}）',
         'value': count,
         'unit': '个',
         'passed': passed,
@@ -131,34 +193,20 @@ def _detect_technique(episode_path: Path) -> str:
 
 
 def check_design_solo_ratio(episode_path: Path, duration: float) -> dict:
-    """设计规则 2：独角戏占比（v3.1 按主技法浮动阈值）
-    - 情绪段落化：≤50%（旁白驱动）
-    - 能力展示/反转堆叠：≤30%
-    - 场景递进/混合：≤40%
-    - 30s 集 ≤50%，60s 集 ≤40%，长集 ≤30%
+    """设计规则 2：独角戏占比（v3.2.1 阈值从 stage0_rules.solo_ratio_max 查）
+
+    阈值按主技法分档（v3.2.1 自渡拍板）：
+      内驱式≤100% / 对话式≤30% / 能力展示≤60% / 场景递进≤40%
+    未指定技法时按档位退化（30s 50% / 60s 40% / 长集 40%）
     """
     narration = count_narration_duration(episode_path)
     technique = _detect_technique(episode_path)
-    # 按技法设定阈值
-    if '情绪段落化' in technique:
-        tech_limit = 0.50
-    elif '能力展示' in technique or '反转堆叠' in technique:
-        tech_limit = 0.30
-    elif '场景递进' in technique or '混合' in technique:
-        tech_limit = 0.40
-    else:
-        # 按 duration 退化
-        if duration <= 30:
-            tech_limit = 0.30
-        elif duration <= 60:
-            tech_limit = 0.20
-        else:
-            tech_limit = 0.20
+    tech_limit = solo_ratio_max(technique, duration)
     ratio = narration / duration if duration > 0 else 0
     passed = ratio <= tech_limit
     return {
         'name': '独角戏占比',
-        'standard': f'{technique} 技法 ≤{int(tech_limit*100)}%',
+        'standard': f'{technique} 技法 ≤{int(tech_limit*100)}%（stage0_rules）',
         'value': f'{ratio*100:.1f}%',
         'unit': '',
         'passed': passed,
@@ -169,19 +217,99 @@ def check_design_solo_ratio(episode_path: Path, duration: float) -> dict:
     }
 
 
+def check_design_word_count(episode_path: Path, duration: float) -> dict:
+    """设计规则 0：字数（v3.2.1 阈值从 stage0_rules.word_count_max 查）
+
+    30s 集 ≤700 字 / 60s 集 ≤1500 字 / 长集 ≤1500 字
+    """
+    count = count_total_chars(episode_path)
+    limit = word_count_max(duration)
+    passed = count <= limit
+    return {
+        'name': '字数',
+        'standard': f'{int(duration)}s 集 ≤{limit} 字（stage0_rules v{STAGE0_RULES_VERSION}）',
+        'value': count,
+        'unit': '字',
+        'passed': passed,
+        'severity': 'FAIL' if not passed else 'INFO',
+        'detail': f'{count} 字（限 {limit}）' if passed else f'{count} 字，超出 {limit}',
+        'category': 'design',
+        'blocking': True
+    }
+
+
+def check_design_visual_density(episode_path: Path, duration: float) -> dict:
+    """设计规则 8：视觉化密度（v3.2 阈值从 stage0_rules.visual_density_min 查）"""
+    vis = count_visual_density(episode_path)
+    total = vis['total']
+    limit = visual_density_min(duration)
+    passed = total >= limit
+    return {
+        'name': '视觉化密度',
+        'standard': f'{int(duration)}s 集 ≥{limit} 关键词命中（stage0_rules）',
+        'value': total,
+        'unit': '关键词',
+        'passed': passed,
+        'severity': 'FAIL' if not passed else 'INFO',
+        'detail': f'{total} 个关键词（{vis["details"]}）≥{limit}' if passed else f'{total} 个关键词（{vis["details"]}），不足 {limit}',
+        'category': 'design',
+        'blocking': True
+    }
+
+
+def check_design_shuang_density(episode_path: Path, duration: float) -> dict:
+    """设计规则 9：爽点密度（v3.2.1 阈值从 stage0_rules.shuang_density_min 查，跨档统一 ≥3）"""
+    shuang = count_shuang_density(episode_path)
+    total = shuang['total']
+    limit = shuang_density_min(duration)  # v3.2.1 跨档统一
+    passed = total >= limit
+    # 顺手读 act 只为 detail 标注
+    text = episode_path.read_text(encoding='utf-8')
+    act_m = re.search(r'\|\s*act\s*\|\s*([^\n|]+)\s*\|', text)
+    act = act_m.group(1).strip() if act_m else 'setup'
+    return {
+        'name': '爽点密度',
+        'standard': f'{int(duration)}s 集 ≥{limit} 关键词（stage0_rules v{STAGE0_RULES_VERSION}，跨档统一）',
+        'value': total,
+        'unit': '关键词',
+        'passed': passed,
+        'severity': 'FAIL' if not passed else 'INFO',
+        'detail': f'{total} 个爽点（{shuang["details"]}）≥{limit}（{act} 幕）' if passed else f'{total} 个爽点（{shuang["details"]}），不足 {limit}（{act} 幕）',
+        'category': 'design',
+        'blocking': True
+    }
+
+
+def check_design_hook_density(episode_path: Path, duration: float) -> dict:
+    """设计规则 10：钩子密度（v3.2 阈值从 stage0_rules.hook_density_min 查）"""
+    hook = count_hook_density(episode_path)
+    total = hook['total']
+    limit = hook_density_min(duration)
+    passed = total >= limit
+    return {
+        'name': '钩子密度',
+        'standard': f'{int(duration)}s 集 ≥{limit} 关键词命中（stage0_rules）',
+        'value': total,
+        'unit': '关键词',
+        'passed': passed,
+        'severity': 'FAIL' if not passed else 'INFO',
+        'detail': f'{total} 个钩子（{hook["details"]}）≥{limit}' if passed else f'{total} 个钩子（{hook["details"]}），不足 {limit}',
+        'category': 'design',
+        'blocking': True
+    }
+
+
 def check_design_dialogue_count(episode_path: Path, duration: float) -> dict:
-    """设计规则 3：台词数"""
+    """设计规则 3：台词数（v3.2.1 阈值从 stage0_rules.dialogue_max 查）
+
+    30s 集 ≤50 句 / 60s 集 ≤30 句 / 长集 ≤30 句
+    """
     count = count_dialogue_lines(episode_path)
-    if duration <= 30:
-        limit = 8
-    elif duration <= 60:
-        limit = 5
-    else:
-        limit = 5
+    limit = dialogue_max(duration)
     passed = count <= limit
     return {
         'name': '台词数',
-        'standard': f'{duration}s 集 ≤{limit} 句',
+        'standard': f'{int(duration)}s 集 ≤{limit} 句（stage0_rules v{STAGE0_RULES_VERSION}）',
         'value': count,
         'unit': '句',
         'passed': passed,
@@ -336,16 +464,17 @@ def check_production_chars_per_shot(episode_path: Path) -> dict:
 
 
 def check_production_fail_actions(episode_path: Path) -> dict:
-    """生产规则 2：❌ 等级动作（必改写）"""
+    """生产规则 2：❌ 等级动作（必改写，v3.2.2 阈值从 stage0_rules.fail_action_max 查）"""
     diff = find_difficulty_levels(episode_path)
+    limit = fail_action_max()
     return {
         'name': '❌ 等级动作',
-        'standard': '必改写',
+        'standard': f'必改写（<= {limit} 个，stage0_rules v{STAGE0_RULES_VERSION}）',
         'value': diff['fail'],
         'unit': '个',
-        'passed': diff['fail'] == 0,
-        'severity': 'WARN' if diff['fail'] > 0 else 'INFO',
-        'detail': f'无 ❌ 动作' if diff['fail'] == 0 else f'{diff["fail"]} 个 ❌ 动作待改写',
+        'passed': diff['fail'] <= limit,
+        'severity': 'WARN' if diff['fail'] > limit else 'INFO',
+        'detail': f'无 ❌ 动作' if diff['fail'] == 0 else f'{diff["fail"]} 个 ❌ 动作待改写（限 {limit}）',
         'category': 'production',
         'blocking': False
     }
@@ -406,24 +535,26 @@ def check_production_physical_interactions(episode_path: Path) -> dict:
     }
 
 
-def check_production_empty_shot_ratio(episode_path: Path) -> dict:
-    """生产规则 6：空镜率（按主技法阈值）"""
+def check_production_empty_shot_ratio(episode_path: Path, duration: float = 30.0) -> dict:
+    """生产规则 6：空镜率（v3.2.2 阈值从 stage0_rules.empty_shot_ratio_min 查，按主技法分档）"""
     text = episode_path.read_text(encoding='utf-8')
     # 找空镜相关
     empty_count = len(re.findall(r'空镜', text))
     # 找段数（#### SHxx_xx 标题）
     shot_count = len(re.findall(r'^###\s+SH\d+_\d+', text, re.M))
     ratio = empty_count / shot_count if shot_count > 0 else 0
-    # 30s 集情绪段落化主技法：空镜率 ≥20%
-    passed = ratio >= 0.20
+    # 按主技法查下限
+    technique = _detect_technique(episode_path)
+    tech_min = empty_shot_ratio_min(technique, duration)
+    passed = ratio >= tech_min
     return {
         'name': '空镜率',
-        'standard': '情绪段落化主技法 ≥20%',
+        'standard': f'{technique} 技法 ≥{int(tech_min*100)}%（stage0_rules v{STAGE0_RULES_VERSION}）',
         'value': f'{ratio*100:.1f}%',
         'unit': '',
         'passed': passed,
         'severity': 'WARN' if not passed else 'INFO',
-        'detail': f'空镜 {empty_count} / 总段数 {shot_count} = {ratio*100:.1f}%' if passed else f'空镜率 {ratio*100:.1f}%，不足 20%',
+        'detail': f'空镜 {empty_count} / 总段数 {shot_count} = {ratio*100:.1f}% ≥{int(tech_min*100)}%' if passed else f'空镜率 {ratio*100:.1f}%，不足 {technique} ≥{int(tech_min*100)}%',
         'category': 'production',
         'blocking': False
     }
@@ -451,6 +582,7 @@ def main():
 
     # 设计规则（阻塞）
     design_checks = [
+        check_design_word_count(episode_path, duration),
         check_design_scene_count(episode_path, duration),
         check_design_solo_ratio(episode_path, duration),
         check_design_dialogue_count(episode_path, duration),
@@ -458,6 +590,9 @@ def main():
         check_design_hook(episode_path),
         check_design_metadata(episode_path),
         check_design_paywall(episode_path),
+        check_design_visual_density(episode_path, duration),
+        check_design_shuang_density(episode_path, duration),
+        check_design_hook_density(episode_path, duration),
     ]
     # 生产规则（标记）
     production_checks = [
@@ -466,7 +601,7 @@ def main():
         check_production_warn_actions(episode_path),
         check_production_camera_complexity(episode_path),
         check_production_physical_interactions(episode_path),
-        check_production_empty_shot_ratio(episode_path),
+        check_production_empty_shot_ratio(episode_path, duration),
     ]
 
     design_fails = sum(1 for c in design_checks if not c['passed'] and c['severity'] == 'FAIL')
@@ -486,6 +621,8 @@ def main():
         'production_warns': production_warns,
         'passed': design_fails == 0,
         'next_stage': '0.3 剧本编写' if design_fails == 0 else '0.2 分集规划修改',
+        'rule_version': f'stage0_rules v{STAGE0_RULES_VERSION}',
+        'enabled_rules': enabled_rules('0.2_to_0.3'),
     }
 
     # 落盘

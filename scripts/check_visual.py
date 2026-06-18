@@ -10,6 +10,8 @@ v3.1 Stage 0 治本改造产物
   stdout: 审查报告
 
 视觉化维度（5 项）：角色可视化 / 场景可视化 / 道具可视化 / 镜头语言 / 动作可视化
+
+v3.2: 9 条规则中本阶段启用：visual / char_count / scene_count（其他规则见 stage0_rules.ENABLED_RULES）
 """
 import argparse
 import json
@@ -17,6 +19,16 @@ import re
 import sys
 from pathlib import Path
 from datetime import datetime
+
+# 引入集中规则（本阶段启用：visual / char_count / scene_count）
+from stage0_rules import (
+    enabled_rules, STAGE0_RULES_VERSION,
+)
+
+# 让子进程 `python scripts/xxx.py` 也能找到 stage0_rules（cwd 不在 scripts/ 时）
+_HERE = Path(__file__).parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
 
 
 def find_episode_file(project_dir: Path, episode: str) -> Path:
@@ -226,6 +238,8 @@ def main():
         'warns': warns,
         'passed': warns == 0,
         'next_stage': '0.5 可生产性审查' if warns == 0 else '回 0.3 补剧本细节',
+        'rule_version': f'stage0_rules v{STAGE0_RULES_VERSION}',
+        'enabled_rules': enabled_rules('0.4_visual'),
     }
 
     source_dir = project_dir / 'source'

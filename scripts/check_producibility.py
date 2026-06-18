@@ -13,6 +13,8 @@ v3.1 Stage 0 治本改造产物
   2. prompt 可达性：design.json 字段齐全 + 模板无未定义变量
   3. 字幕时间对齐：字幕总时长 ≈ 集时长（±10%）
   4. provider_gate：image_generation_allowed + video_generation_allowed 都为 true
+
+v3.2: 9 条规则中本阶段启用：narration / char_count / scene_count（其他规则见 stage0_rules.ENABLED_RULES）
 """
 import argparse
 import json
@@ -20,6 +22,16 @@ import re
 import sys
 from pathlib import Path
 from datetime import datetime
+
+# 引入集中规则（本阶段启用：narration / char_count / scene_count）
+from stage0_rules import (
+    enabled_rules, STAGE0_RULES_VERSION,
+)
+
+# 让子进程 `python scripts/xxx.py` 也能找到 stage0_rules（cwd 不在 scripts/ 时）
+_HERE = Path(__file__).parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
 
 
 def find_episode_file(project_dir: Path, episode: str) -> Path:
@@ -300,6 +312,8 @@ def main():
         'warns': warns,
         'passed': blocking_fails == 0,
         'next_stage': '进 Stage 1 立项 / Stage 3 资产生产' if blocking_fails == 0 else '阻塞：必须先修 FAIL',
+        'rule_version': f'stage0_rules v{STAGE0_RULES_VERSION}',
+        'enabled_rules': enabled_rules('0.5_producibility'),
     }
 
     source_dir = project_dir / 'source'
