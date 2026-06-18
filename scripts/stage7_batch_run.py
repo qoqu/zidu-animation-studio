@@ -54,15 +54,24 @@ def _is_real_image_version(v: dict) -> bool:
 
 
 def collect_pending_assets(
-    manifest: dict, asset_type: str | None, include_review: bool
+    manifest: dict, asset_type: str | list[str] | None, include_review: bool
 ) -> list[dict]:
     """
     收集需要生成的资产列表。
     优先级：needs_user_review（有 prompt 但没图） > approved
+
+    asset_type 接受：None（全部）/ str（单类型）/ list[str]（多类型）
     """
+    if isinstance(asset_type, str):
+        type_filter = {asset_type}
+    elif asset_type:
+        type_filter = set(asset_type)
+    else:
+        type_filter = None
+
     pending = []
     for asset in manifest.get("assets", []):
-        if asset_type and asset["type"] != asset_type:
+        if type_filter and asset["type"] not in type_filter:
             continue
 
         # 是否有 image version（用 _is_real_image_version 过滤 JSON 等伪图）
@@ -114,8 +123,9 @@ def main() -> int:
     )
     parser.add_argument(
         "--type",
+        nargs="+",
         choices=["character", "scene", "prop", "storyboard", "shot"],
-        help="限定资产类型",
+        help="限定资产类型（可多选：--type character scene prop）",
     )
     parser.add_argument(
         "--include-review",

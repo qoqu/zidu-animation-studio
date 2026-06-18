@@ -292,6 +292,14 @@ def main() -> int:
         "--out-dir",
         help="输出目录（默认 prompts/formal_prompts/）",
     )
+    parser.add_argument(
+        "--update-manifest", action="store_true", default=True,
+        help="在 asset_manifest.json 中登记生成的 shot prompt（默认 True）",
+    )
+    parser.add_argument(
+        "--no-update-manifest", dest="update_manifest", action="store_false",
+        help="不写 asset_manifest.json（仅生成 prompt 文件）",
+    )
     args = parser.parse_args()
 
     project = Path(args.project).resolve()
@@ -355,7 +363,11 @@ def main() -> int:
                 manifest, shot_id, panel, out_path, project,
             )
 
-    write_json(project / "ctl" / "asset_manifest.json", manifest)
+    if args.update_manifest:
+        write_json(project / "ctl" / "asset_manifest.json", manifest)
+        print(f"OK 更新 asset_manifest.json")
+    else:
+        print(f"[跳过] 不写 manifest（--no-update-manifest）")
     print(f"完成：生成 {generated_count} 个 shot prompt")
     if over_limit_count:
         print(f"WARN {over_limit_count} 个 shot prompt 超过 100 字（已自动截断）")

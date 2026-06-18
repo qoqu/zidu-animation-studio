@@ -144,7 +144,9 @@ def step4_compile_prompts(project: Path, args) -> tuple[int, str]:
     ]
     all_output = []
     for script in scripts:
-        cmd = [sys.executable, str(SCRIPTS / script), str(project)]
+        # 默认开 --update-manifest，让 manifest versions 随 prompt 生成更新
+        # （v2.1.0 隐藏 bug 修复：之前默认不开，导致 manifest versions 字段不更新）
+        cmd = [sys.executable, str(SCRIPTS / script), str(project), "--update-manifest"]
         code, out, err = _run_subprocess(cmd, dry_run=args.dry_run)
         all_output.append(f"  [{script}] exit={code}")
         if out.strip():

@@ -919,3 +919,73 @@ Approved  : 18/18
 - **WARN 不阻断 = 灵活护栏**：SSIM 5 对全 WARN 但不阻断——质检是"提示人看"，不是"机器拍板"
 - **不要相信"已稳"**：v1.1.10 注入的 import 写法有隐藏 bug，只在 python scripts/xxx.py 直跑才暴露——v1.1.10 当时只跑 subprocess 模式没踩到
 - **scope 守得住**：v2.1.0 严格按 v2.0 方案 v3.0 决策执行，不偷加"顺便优化"——避免破坏 v2.0/v1.1.10 收尾状态
+
+
+---
+
+## 2026-06-18 — 第九轮: v3.0.1 4 个隐藏 bug 治本
+
+### 17:55-18:03 4 个 bug 修复 + dry-run 验证
+
+**背景**：v2.1.0 收官后补出的 4 个隐藏 bug（一路在 GitHub issue 清单中），v3.0 yujian_yihuafei 项目启动时挂起。自渡拍板"一起修"后一次性修复。
+
+**Bug 1 修复 — orchestrator Step 4 默认开 --update-manifest**：
+- `scripts/orchestrator.py` Step 4 默认给 5 个 compile_*_prompts 传 `--update-manifest`
+- 5 个 compile_*_prompts 脚本中 2 个（prop/shot）原本不支持 --update-manifest——同时补齐
+- 影响：之前 manifest 的 versions 字段仅手工跑时更新，全链 orchestrator 重跑不更新——会被认为是 v2.1.0 hidden bug 复发
+
+**Bug 2 修复 — manifest 顶层加 provider_gate 块**：
+- `examples/yujian_yihuafei/ctl/asset_manifest.json` 加 provider_gate 块
+- 含 `image_generation_allowed=true` / `video_generation_allowed=false` / `image_provider=qwen-image` / `video_provider=wan2.2-i2v-flash`
+- 影响：6 张镜头图重做走 image 流程，gate 验证通过；video=false 保留（stage8 门禁未接，本次不涉及视频生成）
+
+**Bug 3 修复 — stage7_batch_run --type 支持多值**：
+- `scripts/stage7_batch_run.py` argparse `--type` 改 nargs="+"
+- 同步修改 collect_pending_assets 签名接受 str / list / None
+- 影响：以后 `python stage7_batch_run.py <project> --type character scene prop` 一条命令跑多类型
+
+**Bug 4 修复 — init_project 加 --force / --reuse**：
+- `scripts/init_project.py` main() 加 --force（自动备份旧目录为 .bak-<时间戳>）和 --reuse（仅刷新 spec）
+- 影响：之前已存在目录直接 raise SystemExit，调试时很烦
+
+**新增文件**：无
+
+**修改** (5 个脚本)：
+- `scripts/compile_prop_prompts.py`（argparse 化 + --update-manifest 默认开，+34/-8）
+- `scripts/compile_shot_prompts.py`（--update-manifest 默认开 + 注释日志细化，+13/-1）
+- `scripts/orchestrator.py`（Step 4 默认开 --update-manifest，+3/-1）
+- `scripts/stage7_batch_run.py`（--type nargs="+" + collect_pending_assets 签名扩展，+13/-3）
+- `scripts/init_project.py`（--force / --reuse 互斥开关，+23/-1）
+
+**修改** (1 个 manifest)：
+- `examples/yujian_yihuafei/ctl/asset_manifest.json`（provider_gate 块新增）
+
+**修改** (1 个文档)：
+- `CHANGELOG.md`（本条 v3.0.1 entry）
+
+### 验证
+
+- 5 个脚本 `py_compile` 语法全 OK
+- 5 个脚本 import 全 OK
+- `stage7_batch_run.py --help` `--type` 显示多值语法
+- `init_project.py --help` 显示 --force / --reuse
+- `stage7_batch_run.py examples/yujian_yihuafei --type shot --provider dry-run --include-review` dry-run 跑出 6 张 shot 都能进批处理，Breaker PASS
+
+### 已知债（v3.0.1 后）
+
+- 文档深处子节（Stage 0/0.3 等）做细粒度同步（下次 commit 一并做）
+- 13 个临时脚本清理（_verify_*.py, _fix_*.py, _check_*.py, _show_*.py）—— 硬卡安全策略
+- 4 个 demo_ep* 测试项目清理（中期债）
+- i2i 恢复（长期债）
+- SSIM 阈值 0.7 偏严（v2.1.x 调校）
+- provider_gate video_generation_allowed=false 故意保留——stage8 门禁未接校验，下次启动视频链路时同步接
+
+**tag**: v3.0.1（未推送，待自渡拍板后推）
+
+### 经验沉淀
+
+- **隐藏 bug 列表就是"债务账本"**：v2.1.0 收官时记下的 4 个 bug，到 v3.0 真派上用场——不记账等于丢
+- **--update-manifest 应该是默认行为**：5 个 compile_*_prompts 脚本中 3 个支持 / 2 个不支持，行为不一致是设计漏洞——这次统一为默认开
+- **argparse nargs="+"** 是多值开关的最干净写法，避免手动解析 sys.argv
+- **provider_gate 是双字段设计**：image 和 video 独立门禁，6 张图重做不触发 video gate——分字段比单门禁灵活
+- **--force 配合自动备份**：避免 "rm -rf" 这种危险操作，但又不阻塞开发

@@ -51,9 +51,31 @@ def main() -> int:
     parser.add_argument("--slug", required=True)
     parser.add_argument("--title", required=True)
     parser.add_argument("--output-root", default=r"C:\Users\qoqu\zidu-animation")
+    parser.add_argument(
+        "--force", action="store_true",
+        help="目标已存在时，先备份为 <slug>.bak-<时间戳> 再创建新项目",
+    )
+    parser.add_argument(
+        "--reuse", action="store_true",
+        help="目标已存在时复用（仅刷新 project_spec.json）",
+    )
     args = parser.parse_args()
 
-    create_project(args.slug, args.title, args.output_root)
+    if args.force and args.reuse:
+        print("FAIL --force 和 --reuse 互斥")
+        return 1
+
+    # 传 --force 时调 create_project 前先备份
+    if args.force:
+        target = Path(args.output_root) / args.slug
+        if target.exists():
+            import datetime as _dt
+            stamp = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+            backup = target.with_name(f"{target.name}.bak-{stamp}")
+            print(f"[备份] 移动 {target} -> {backup}")
+            shutil.move(str(target), str(backup))
+
+    create_project(args.slug, args.title, args.output_root, reuse_ok=args.reuse)
     return 0
 
 

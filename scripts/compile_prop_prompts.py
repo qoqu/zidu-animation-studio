@@ -193,33 +193,53 @@ def compile_props(project_path: Path, source: dict, manifest: dict) -> list[dict
 
 
 def main():
-    if len(sys.argv) < 2:
-        print("用法: python compile_prop_prompts.py <project_path>")
-        sys.exit(1)
+    import argparse
+    parser = argparse.ArgumentParser(
+        description="从 source.md + asset_manifest 生成道具提示词"
+    )
+    parser.add_argument("project", help="项目目录路径")
+    parser.add_argument(
+        "--update-manifest", action="store_true", default=True,
+        help="在 asset_manifest.json 中登记生成的 prompt（默认 True）",
+    )
+    parser.add_argument(
+        "--no-update-manifest", dest="update_manifest", action="store_false",
+        help="不写 asset_manifest.json（仅生成 prompt 文件）",
+    )
+    args = parser.parse_args()
 
-    project_path = Path(sys.argv[1])
+    project_path = Path(args.project).resolve()
+    if not project_path.exists():
+        print(f"FAIL 项目目录不存在：{project_path}")
+        return 1
+
     source_file = project_path / "source" / "source.md"
     manifest_file = project_path / "ctl" / "asset_manifest.json"
 
     if not source_file.exists():
-        print(f"❌ 找不到 {source_file}")
-        sys.exit(1)
+        print(f"FAIL 找不到 {source_file}")
+        return 1
     if not manifest_file.exists():
-        print(f"❌ 找不到 {manifest_file}")
-        sys.exit(1)
+        print(f"FAIL 找不到 {manifest_file}")
+        return 1
 
     source = parse_source_md(source_file)
     manifest = read_json(manifest_file)
 
     print(f"[解析] {source_file} 完成")
     new_versions = compile_props(project_path, source, manifest)
-    write_json(manifest_file, manifest)
 
-    print(f"[写入] {manifest_file}")
+    if args.update_manifest:
+        write_json(manifest_file, manifest)
+        print(f"[写入] {manifest_file}")
+    else:
+        print(f"[跳过] 不写 manifest（--no-update-manifest）")
+
     print(f"   新增 {len(new_versions)} 个道具 prompt:")
     for v in new_versions:
         print(f"   - {v['asset_id']} {v['version_id']} → {v['file']}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
