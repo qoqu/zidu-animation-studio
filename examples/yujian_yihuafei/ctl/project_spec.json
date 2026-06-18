@@ -1,0 +1,57 @@
+{
+  "schema_version": "1.2.0",
+  "project_id": "yujian_yihuafei",
+  "title": "玉简已毁·萧珩归宗 ep01",
+  "status": "draft",
+  "aspect_ratio": "16:9",
+  "language": "zh-CN",
+  "platform": "unspecified",
+  "genre": {
+    "freq": "男频",
+    "freq_reviewed": false,
+    "freq_review_note": "",
+    "narrative_tone": {
+      "color": "冷调",
+      "atmosphere": "平静",
+      "intensity": "中",
+      "label": "冷调-平静-中强度",
+      "user_confirmed": false,
+      "low_confidence": false,
+      "source": "adapt_novel.py:infer_narrative_tone"
+    },
+    "technique_default": "情绪段落化"
+  },
+  "episode": {
+    "total": 10,
+    "default_duration": 90,
+    "premium_duration": 120,
+    "duration_soft": true
+  },
+  "style": {
+    "visual": "cinematic comic drama",
+    "color": "project-specific",
+    "text_policy": "Chinese text, seals and subtitles should be added in post-production."
+  },
+  "style_anchor": {
+    "locked": false,
+    "description": "",
+    "keywords": [],
+    "test_shot_files": [],
+    "user_approved": false,
+    "lock_date": null
+  },
+  "budget": {
+    "total_budget_yuan": 0,
+    "cost_per_video": 2.5,
+    "cost_per_image": 0.2,
+    "retry_budget": 0,
+    "user_approved": false
+  },
+  "model_selection": {
+    "image_model": "",
+    "video_model": "",
+    "benchmark_notes": ""
+  },
+  "risks": [],
+  "notes": ""
+}

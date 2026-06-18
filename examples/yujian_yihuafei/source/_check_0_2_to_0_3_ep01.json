@@ -1,0 +1,160 @@
+{
+  "stage": "0.2→0.3",
+  "name": "设计/生产双层反馈门禁",
+  "timestamp": "2026-06-18T20:38:12.790308",
+  "project": "examples\\yujian_yihuafei",
+  "episode": "01",
+  "episode_file": "examples\\yujian_yihuafei\\source\\episodes\\第01集_海外归宗_山门异常.md",
+  "duration": 30.0,
+  "design_checks": [
+    {
+      "name": "场景数",
+      "standard": "30.0s 集 ≤4 场景",
+      "value": 2,
+      "unit": "个",
+      "passed": true,
+      "severity": "INFO",
+      "detail": "2 个场景（限 4）",
+      "category": "design",
+      "blocking": true
+    },
+    {
+      "name": "独角戏占比",
+      "standard": "情绪段落化（主）+ 场景递进（备） 技法 ≤50%",
+      "value": "48.3%",
+      "unit": "",
+      "passed": true,
+      "severity": "INFO",
+      "detail": "旁白 14.5s / 总 30.0s = 48.3%（情绪段落化（主）+ 场景递进（备） ≤50%）",
+      "category": "design",
+      "blocking": true
+    },
+    {
+      "name": "台词数",
+      "standard": "30.0s 集 ≤8 句",
+      "value": 4,
+      "unit": "句",
+      "passed": true,
+      "severity": "INFO",
+      "detail": "4 句（限 8）",
+      "category": "design",
+      "blocking": true
+    },
+    {
+      "name": "核心冲突",
+      "standard": "每集 1 个核心冲突（兼容 satisfying_point / 故事梗概）",
+      "value": "present",
+      "unit": "",
+      "passed": true,
+      "severity": "INFO",
+      "detail": "剧本已设计核心冲突",
+      "category": "design",
+      "blocking": true
+    },
+    {
+      "name": "钩子",
+      "standard": "每集末尾有钩子",
+      "value": "present",
+      "unit": "",
+      "passed": true,
+      "severity": "INFO",
+      "detail": "剧本已设钩子",
+      "category": "design",
+      "blocking": true
+    },
+    {
+      "name": "design.json 完整",
+      "standard": "act/has_paywall/title + (core_conflict 或 satisfying_point) 字段齐全",
+      "value": "present",
+      "unit": "",
+      "passed": true,
+      "severity": "INFO",
+      "detail": "必填字段齐全",
+      "category": "design",
+      "blocking": true
+    },
+    {
+      "name": "付费集判定",
+      "standard": "has_paywall 显式 true/false",
+      "value": "false",
+      "unit": "",
+      "passed": true,
+      "severity": "INFO",
+      "detail": "has_paywall=false",
+      "category": "design",
+      "blocking": true
+    }
+  ],
+  "production_checks": [
+    {
+      "name": "同镜角色数",
+      "standard": "≤2 角色/镜",
+      "value": "max 2",
+      "unit": "",
+      "passed": true,
+      "severity": "INFO",
+      "detail": "共 6 段，每段角色数 [2, 2, 2, 2, 2, 2]",
+      "category": "production",
+      "blocking": false
+    },
+    {
+      "name": "❌ 等级动作",
+      "standard": "必改写",
+      "value": 0,
+      "unit": "个",
+      "passed": true,
+      "severity": "INFO",
+      "detail": "无 ❌ 动作",
+      "category": "production",
+      "blocking": false
+    },
+    {
+      "name": "⚠️ 等级动作",
+      "standard": "必拆解",
+      "value": 0,
+      "unit": "个",
+      "passed": true,
+      "severity": "INFO",
+      "detail": "无 ⚠️ 动作",
+      "category": "production",
+      "blocking": false
+    },
+    {
+      "name": "运镜复杂度",
+      "standard": "中等（避免高复杂度镜头）",
+      "value": "0 个高复杂度关键词",
+      "unit": "",
+      "passed": true,
+      "severity": "INFO",
+      "detail": "未检出高复杂度运镜",
+      "category": "production",
+      "blocking": false
+    },
+    {
+      "name": "关键物理交互",
+      "standard": "必规避（流体/多人同步）",
+      "value": "0 个",
+      "unit": "",
+      "passed": true,
+      "severity": "INFO",
+      "detail": "未检出关键物理交互",
+      "category": "production",
+      "blocking": false
+    },
+    {
+      "name": "空镜率",
+      "standard": "情绪段落化主技法 ≥20%",
+      "value": "50.0%",
+      "unit": "",
+      "passed": true,
+      "severity": "INFO",
+      "detail": "空镜 3 / 总段数 6 = 50.0%",
+      "category": "production",
+      "blocking": false
+    }
+  ],
+  "design_fails": 0,
+  "production_warns": 0,
+  "passed": true,
+  "next_stage": "0.3 剧本编写"
+}

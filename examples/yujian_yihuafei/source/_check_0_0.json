@@ -1,0 +1,57 @@
+{
+  "stage": "0.0",
+  "name": "Stage 0 预检",
+  "timestamp": "2026-06-18T20:28:36.702864",
+  "novel": "examples\\yujian_yihuafei\\source\\source.md",
+  "project": "examples\\yujian_yihuafei",
+  "checks": [
+    {
+      "name": "小说字数",
+      "standard": "≥1万字（够拍 ≥3 集）",
+      "value": 2634,
+      "unit": "字",
+      "passed": false,
+      "severity": "FAIL",
+      "detail": "仅 2634 字，不足 1 万字"
+    },
+    {
+      "name": "章节数",
+      "standard": "≥3 章",
+      "value": 0,
+      "unit": "章",
+      "passed": false,
+      "severity": "FAIL",
+      "detail": "仅 0 章"
+    },
+    {
+      "name": "文本编码",
+      "standard": "UTF-8 干净",
+      "value": "utf-8",
+      "unit": "",
+      "passed": true,
+      "severity": "INFO",
+      "detail": "UTF-8 干净"
+    },
+    {
+      "name": "频段确认",
+      "standard": "genre.freq 已填且 freq_reviewed==true",
+      "value": "男频 (reviewed=False)",
+      "unit": "",
+      "passed": false,
+      "severity": "FAIL",
+      "detail": "freq=男频, freq_reviewed=False"
+    },
+    {
+      "name": "调性确认",
+      "standard": "genre.narrative_tone.user_confirmed==true",
+      "value": "未填",
+      "unit": "",
+      "passed": false,
+      "severity": "FAIL",
+      "detail": "genre.narrative_tone 未确认"
+    }
+  ],
+  "fails": 4,
+  "warns": 0,
+  "passed": false
+}

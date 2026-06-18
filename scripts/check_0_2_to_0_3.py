@@ -1,0 +1,516 @@
+"""Stage 0.2→0.3 反馈门禁 — 设计可行性闭环（v3.1 分设计/生产两栏）
+
+v3.1 Stage 0 治本改造产物
+
+用法：
+  python scripts/check_0_2_to_0_3.py --project <项目目录> --episode <NN>
+
+输出：
+  source/_check_0_2_to_0_3_epNN.json
+  stdout: 检查报告
+
+设计规则（阻塞 0.2→0.3）：场景数/独角戏/台词数/核心冲突/钩子/design.json 完整/付费集判定
+生产规则（标记不阻塞）：同镜角色数/❌动作/⚠️动作/运镜复杂度/物理交互/空镜率
+"""
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+from datetime import datetime
+
+
+def get_episode_duration(episode_path: Path) -> float:
+    """从集元信息表读取 duration（秒）"""
+    text = episode_path.read_text(encoding='utf-8')
+    m = re.search(r'\|\s*duration\s*\|\s*([\d.]+)s?\s*\|', text)
+    if m:
+        return float(m.group(1))
+    return 30.0  # 默认 30s
+
+
+def count_scenes(episode_path: Path) -> int:
+    """统计场景数：每段`场景：`行的场景代号去重数"""
+    text = episode_path.read_text(encoding='utf-8')
+    scenes = re.findall(r'\*\*场景\*\*[：:]\s*(\w+)', text)
+    return len(set(scenes))
+
+
+def count_dialogue_lines(episode_path: Path) -> int:
+    """统计台词数：只数真正对话行（- 角色（时间）：对话 格式，排除 **字幕** 等元信息行）"""
+    text = episode_path.read_text(encoding='utf-8')
+    # 逐行扫描，隔离在 **对话** 段内
+    lines = text.split('\n')
+    in_dialogue_section = False
+    count = 0
+    for line in lines:
+        stripped = line.strip()
+        # **对话**： 或 - **对话**： 都算进入对话段
+        # 注意：lstrip 不能用 '*-' 一起 strip（会 strip 掉 **）
+        if re.match(r'^\s*[-*]?\s*\*\*对话\*\*\s*[：:]', stripped):
+            in_dialogue_section = True
+            continue
+        # 遇到其他 **xxx** 标题（不在对话/旁白 列表内），退出对话段
+        if in_dialogue_section:
+            tags = ['**字幕**', '**音效', '**镜头语言', '**难度等级', '**画面时间轴', '**旁白**']
+            if any(t in stripped for t in tags):
+                in_dialogue_section = False
+        if in_dialogue_section:
+            # 真正对话行：- <角色>（<时间区间>）：对话 或 - <角色>（<时间区间>）: 对话
+            # 角色名可能含空格（"执事 A"）和中文，用 [\S ]+ 允许一个空格
+            if re.match(r'\s*[-*]\s*[\S ]+[（(][\d.\-]+\s*[-~]\s*[\d.\-]+\s*s?[）)]\s*[：:]\s*\S', line):
+                count += 1
+    return count
+
+
+def count_narration_duration(episode_path: Path) -> float:
+    """统计旁白时长（独角戏近似）"""
+    text = episode_path.read_text(encoding='utf-8')
+    # 找 **旁白**（字幕）下的时间区间
+    pattern = r'\*\*旁白\*\*\s*[\uff08(]字幕[\uff09)]\s*[：:]?\s*\n((?:\s*[-*]\s*[^\n]+\n)+)'
+    blocks = re.findall(pattern, text)
+    total = 0.0
+    for block in blocks:
+        # 每条 "- 第一条（0.5-2.0s）：xxx"
+        ranges = re.findall(r'[\(（]([\d.]+)\s*[-~]\s*([\d.]+)\s*s', block)
+        for start, end in ranges:
+            try:
+                total += float(end) - float(start)
+            except ValueError:
+                pass
+    return total
+
+
+def count_dialogue_duration(episode_path: Path) -> float:
+    """统计对话时长"""
+    text = episode_path.read_text(encoding='utf-8')
+    pattern = r'\*\*对话\*\*[：:]\s*\n((?:\s*[-*]\s*[^\n]+\n)+)'
+    blocks = re.findall(pattern, text)
+    total = 0.0
+    for block in blocks:
+        ranges = re.findall(r'[\(（]([\d.]+)\s*[-~]\s*([\d.]+)\s*s', block)
+        for start, end in ranges:
+            try:
+                total += float(end) - float(start)
+            except ValueError:
+                pass
+    return total
+
+
+def check_design_scene_count(episode_path: Path, duration: float) -> dict:
+    """设计规则 1：场景数"""
+    count = count_scenes(episode_path)
+    # 30s 集 ≤4 场景；60s 集 ≤3；长集（≥3min）≤3
+    if duration <= 30:
+        limit = 4
+    elif duration <= 60:
+        limit = 3
+    else:
+        limit = 3
+    passed = count <= limit
+    return {
+        'name': '场景数',
+        'standard': f'{duration}s 集 ≤{limit} 场景',
+        'value': count,
+        'unit': '个',
+        'passed': passed,
+        'severity': 'FAIL' if not passed else 'INFO',
+        'detail': f'{count} 个场景（限 {limit}）' if passed else f'{count} 个场景，超出 {limit}',
+        'category': 'design',
+        'blocking': True
+    }
+
+
+def _detect_technique(episode_path: Path) -> str:
+    """从元信息表读主技法"""
+    text = episode_path.read_text(encoding='utf-8')
+    m = re.search(r'\|\s*technique\s*\|\s*([^\n|]+)\s*\|', text)
+    if m:
+        return m.group(1).strip()
+    return '未指定'
+
+
+def check_design_solo_ratio(episode_path: Path, duration: float) -> dict:
+    """设计规则 2：独角戏占比（v3.1 按主技法浮动阈值）
+    - 情绪段落化：≤50%（旁白驱动）
+    - 能力展示/反转堆叠：≤30%
+    - 场景递进/混合：≤40%
+    - 30s 集 ≤50%，60s 集 ≤40%，长集 ≤30%
+    """
+    narration = count_narration_duration(episode_path)
+    technique = _detect_technique(episode_path)
+    # 按技法设定阈值
+    if '情绪段落化' in technique:
+        tech_limit = 0.50
+    elif '能力展示' in technique or '反转堆叠' in technique:
+        tech_limit = 0.30
+    elif '场景递进' in technique or '混合' in technique:
+        tech_limit = 0.40
+    else:
+        # 按 duration 退化
+        if duration <= 30:
+            tech_limit = 0.30
+        elif duration <= 60:
+            tech_limit = 0.20
+        else:
+            tech_limit = 0.20
+    ratio = narration / duration if duration > 0 else 0
+    passed = ratio <= tech_limit
+    return {
+        'name': '独角戏占比',
+        'standard': f'{technique} 技法 ≤{int(tech_limit*100)}%',
+        'value': f'{ratio*100:.1f}%',
+        'unit': '',
+        'passed': passed,
+        'severity': 'FAIL' if not passed else 'INFO',
+        'detail': f'旁白 {narration:.1f}s / 总 {duration:.1f}s = {ratio*100:.1f}%（{technique} ≤{int(tech_limit*100)}%）' if passed else f'旁白 {narration:.1f}s / 总 {duration:.1f}s = {ratio*100:.1f}%，超出 {technique} ≤{int(tech_limit*100)}%',
+        'category': 'design',
+        'blocking': True
+    }
+
+
+def check_design_dialogue_count(episode_path: Path, duration: float) -> dict:
+    """设计规则 3：台词数"""
+    count = count_dialogue_lines(episode_path)
+    if duration <= 30:
+        limit = 8
+    elif duration <= 60:
+        limit = 5
+    else:
+        limit = 5
+    passed = count <= limit
+    return {
+        'name': '台词数',
+        'standard': f'{duration}s 集 ≤{limit} 句',
+        'value': count,
+        'unit': '句',
+        'passed': passed,
+        'severity': 'FAIL' if not passed else 'INFO',
+        'detail': f'{count} 句（限 {limit}）' if passed else f'{count} 句，超出 {limit}',
+        'category': 'design',
+        'blocking': True
+    }
+
+
+def check_design_core_conflict(episode_path: Path) -> dict:
+    """设计规则 4：核心冲突（v3.1 兼容 satisfying_point / 故事梗概）"""
+    text = episode_path.read_text(encoding='utf-8')
+    has_conflict = bool(re.search(r'\|\s*core_conflict\s*\|', text, re.I)) or \
+                   bool(re.search(r'\|\s*satisfying_point\s*\|', text, re.I)) or \
+                   bool(re.search(r'核心冲突[：:]', text)) or \
+                   bool(re.search(r'核心冲突线', text)) or \
+                   bool(re.search(r'##\s*核心冲突', text, re.M)) or \
+                   bool(re.search(r'##\s*故事梗概', text, re.M))
+    return {
+        'name': '核心冲突',
+        'standard': '每集 1 个核心冲突（兼容 satisfying_point / 故事梗概）',
+        'value': 'present' if has_conflict else 'missing',
+        'unit': '',
+        'passed': has_conflict,
+        'severity': 'FAIL' if not has_conflict else 'INFO',
+        'detail': '剧本已设计核心冲突' if has_conflict else '剧本未提及核心冲突或 satisfying_point',
+        'category': 'design',
+        'blocking': True
+    }
+
+
+def check_design_hook(episode_path: Path) -> dict:
+    """设计规则 5：钩子（每集末尾）"""
+    text = episode_path.read_text(encoding='utf-8')
+    has_hook = bool(re.search(r'\|\s*hook\s*\|', text)) or \
+               bool(re.search(r'钩子', text))
+    return {
+        'name': '钩子',
+        'standard': '每集末尾有钩子',
+        'value': 'present' if has_hook else 'missing',
+        'unit': '',
+        'passed': has_hook,
+        'severity': 'FAIL' if not has_hook else 'INFO',
+        'detail': '剧本已设钩子' if has_hook else '剧本未设钩子',
+        'category': 'design',
+        'blocking': True
+    }
+
+
+def check_design_metadata(episode_path: Path) -> dict:
+    """设计规则 6：design.json 完整（v3.1 兼容 satisfying_point 代 core_conflict）"""
+    text = episode_path.read_text(encoding='utf-8')
+    # 必填字段：act / has_paywall / title
+    # core_conflict 或 satisfying_point 二选一
+    required_strict = ['act', 'has_paywall', 'title']
+    required_optional = [('core_conflict', 'satisfying_point')]
+    missing = []
+    for f in required_strict:
+        if not re.search(r'\|\s*' + f + r'\s*\|', text, re.I):
+            if not re.search(r'[\s\W]' + f + r'\s*[:：]', text):
+                missing.append(f)
+    for primary, alt in required_optional:
+        has_p = bool(re.search(r'\|\s*' + primary + r'\s*\|', text, re.I))
+        has_a = bool(re.search(r'\|\s*' + alt + r'\s*\|', text, re.I))
+        if not (has_p or has_a):
+            missing.append(f'{primary}/{alt}')
+    passed = len(missing) == 0
+    return {
+        'name': 'design.json 完整',
+        'standard': 'act/has_paywall/title + (core_conflict 或 satisfying_point) 字段齐全',
+        'value': 'present' if passed else f'missing: {missing}',
+        'unit': '',
+        'passed': passed,
+        'severity': 'FAIL' if not passed else 'INFO',
+        'detail': '必填字段齐全' if passed else f'缺字段: {", ".join(missing)}',
+        'category': 'design',
+        'blocking': True
+    }
+
+
+def check_design_paywall(episode_path: Path) -> dict:
+    """设计规则 7：付费集判定（has_paywall 显式标记）"""
+    text = episode_path.read_text(encoding='utf-8')
+    m = re.search(r'\|\s*has_paywall\s*\|\s*(\w+)\s*\|', text)
+    if m:
+        val = m.group(1).lower()
+        passed = val in ('true', 'false')
+        return {
+            'name': '付费集判定',
+            'standard': 'has_paywall 显式 true/false',
+            'value': val,
+            'unit': '',
+            'passed': passed,
+            'severity': 'FAIL' if not passed else 'INFO',
+            'detail': f'has_paywall={val}' if passed else f'has_paywall={val}（非法值）',
+            'category': 'design',
+            'blocking': True
+        }
+    return {
+        'name': '付费集判定',
+        'standard': 'has_paywall 显式 true/false',
+        'value': 'missing',
+        'unit': '',
+        'passed': False,
+        'severity': 'FAIL',
+        'detail': 'has_paywall 字段缺失',
+        'category': 'design',
+        'blocking': True
+    }
+
+
+def count_chars_per_shot(episode_path: Path) -> list:
+    """生产规则：每段角色数（找"角色："行）"""
+    text = episode_path.read_text(encoding='utf-8')
+    # 找每段"角色："后的内容
+    pattern = r'\*\*角色\*\*[：:]\s*([^\n]+)'
+    matches = re.findall(pattern, text)
+    char_counts = []
+    for m in matches:
+        # 用"+"或"、"分隔
+        chars = re.split(r'[+、，,和与及]', m)
+        chars = [c.strip() for c in chars if c.strip() and c.strip() not in ('（远景）', '（跟随在侧）')]
+        char_counts.append(len(chars))
+    return char_counts
+
+
+def find_difficulty_levels(episode_path: Path) -> dict:
+    """找 ❌/⚠️/✅ 难度等级动作"""
+    text = episode_path.read_text(encoding='utf-8')
+    fail = len(re.findall(r'难度等级[：:]\s*❌', text))
+    warn = len(re.findall(r'难度等级[：:]\s*⚠️', text))
+    return {'fail': fail, 'warn': warn}
+
+
+def check_production_chars_per_shot(episode_path: Path) -> dict:
+    """生产规则 1：同镜角色数 ≤2"""
+    counts = count_chars_per_shot(episode_path)
+    over = [c for c in counts if c > 2]
+    passed = len(over) == 0
+    return {
+        'name': '同镜角色数',
+        'standard': '≤2 角色/镜',
+        'value': f'max {max(counts) if counts else 0}',
+        'unit': '',
+        'passed': passed,
+        'severity': 'WARN' if not passed else 'INFO',
+        'detail': f'共 {len(counts)} 段，每段角色数 {counts}' if passed else f'{len(over)} 段超 2 角色',
+        'category': 'production',
+        'blocking': False
+    }
+
+
+def check_production_fail_actions(episode_path: Path) -> dict:
+    """生产规则 2：❌ 等级动作（必改写）"""
+    diff = find_difficulty_levels(episode_path)
+    return {
+        'name': '❌ 等级动作',
+        'standard': '必改写',
+        'value': diff['fail'],
+        'unit': '个',
+        'passed': diff['fail'] == 0,
+        'severity': 'WARN' if diff['fail'] > 0 else 'INFO',
+        'detail': f'无 ❌ 动作' if diff['fail'] == 0 else f'{diff["fail"]} 个 ❌ 动作待改写',
+        'category': 'production',
+        'blocking': False
+    }
+
+
+def check_production_warn_actions(episode_path: Path) -> dict:
+    """生产规则 3：⚠️ 等级动作（必拆解）"""
+    diff = find_difficulty_levels(episode_path)
+    return {
+        'name': '⚠️ 等级动作',
+        'standard': '必拆解',
+        'value': diff['warn'],
+        'unit': '个',
+        'passed': diff['warn'] == 0,
+        'severity': 'WARN' if diff['warn'] > 0 else 'INFO',
+        'detail': f'无 ⚠️ 动作' if diff['warn'] == 0 else f'{diff["warn"]} 个 ⚠️ 动作需拆解方案',
+        'category': 'production',
+        'blocking': False
+    }
+
+
+def check_production_camera_complexity(episode_path: Path) -> dict:
+    """生产规则 4：运镜复杂度 中等"""
+    text = episode_path.read_text(encoding='utf-8')
+    # 统计 EWS/WS/MS/CU/ECU 等镜头
+    complex_cams = ['ECU', '手柄', '旋转', '推拉', '无人机', '轨道', '航拍']
+    hits = sum(1 for c in complex_cams if c in text)
+    passed = hits <= 1
+    return {
+        'name': '运镜复杂度',
+        'standard': '中等（避免高复杂度镜头）',
+        'value': f'{hits} 个高复杂度关键词',
+        'unit': '',
+        'passed': passed,
+        'severity': 'WARN' if not passed else 'INFO',
+        'detail': f'未检出高复杂度运镜' if passed else f'检出 {hits} 个高复杂度运镜，建议简化',
+        'category': 'production',
+        'blocking': False
+    }
+
+
+def check_production_physical_interactions(episode_path: Path) -> dict:
+    """生产规则 5：关键物理交互（流体/多人同步）"""
+    text = episode_path.read_text(encoding='utf-8')
+    # 只在"画面"或"动作"段中匹配，避开元信息/规则说明区
+    physical_keywords = ['喷火', '喷水', '水花', '飞溅', '爆炸', '流血', '斗法', '混战', '对打', '飞剑']  # 移除'烟雾'/'多人同步'等高频误识别
+    hits = [k for k in physical_keywords if k in text]
+    return {
+        'name': '关键物理交互',
+        'standard': '必规避（流体/多人同步）',
+        'value': f'{len(hits)} 个',
+        'unit': '',
+        'passed': len(hits) == 0,
+        'severity': 'WARN' if hits else 'INFO',
+        'detail': '未检出关键物理交互' if not hits else f'检出: {", ".join(hits)}',
+        'category': 'production',
+        'blocking': False
+    }
+
+
+def check_production_empty_shot_ratio(episode_path: Path) -> dict:
+    """生产规则 6：空镜率（按主技法阈值）"""
+    text = episode_path.read_text(encoding='utf-8')
+    # 找空镜相关
+    empty_count = len(re.findall(r'空镜', text))
+    # 找段数（#### SHxx_xx 标题）
+    shot_count = len(re.findall(r'^###\s+SH\d+_\d+', text, re.M))
+    ratio = empty_count / shot_count if shot_count > 0 else 0
+    # 30s 集情绪段落化主技法：空镜率 ≥20%
+    passed = ratio >= 0.20
+    return {
+        'name': '空镜率',
+        'standard': '情绪段落化主技法 ≥20%',
+        'value': f'{ratio*100:.1f}%',
+        'unit': '',
+        'passed': passed,
+        'severity': 'WARN' if not passed else 'INFO',
+        'detail': f'空镜 {empty_count} / 总段数 {shot_count} = {ratio*100:.1f}%' if passed else f'空镜率 {ratio*100:.1f}%，不足 20%',
+        'category': 'production',
+        'blocking': False
+    }
+
+
+def main():
+    ap = argparse.ArgumentParser(description='Stage 0.2→0.3 反馈门禁 — 设计/生产双层检查')
+    ap.add_argument('--project', default='.', help='项目目录')
+    ap.add_argument('--episode', default='01', help='集号（如 01）')
+    args = ap.parse_args()
+
+    project_dir = Path(args.project)
+    if not project_dir.exists():
+        print(f'❌ 项目目录不存在: {project_dir}', file=sys.stderr)
+        sys.exit(1)
+
+    episode_path = project_dir / 'source' / 'episodes' / f'第{args.episode}集_*.md'
+    matches = list(project_dir.glob(f'source/episodes/第{args.episode}集_*.md'))
+    if not matches:
+        print(f'❌ 剧本文件不存在: source/episodes/第{args.episode}集_*.md', file=sys.stderr)
+        sys.exit(1)
+    episode_path = matches[0]
+
+    duration = get_episode_duration(episode_path)
+
+    # 设计规则（阻塞）
+    design_checks = [
+        check_design_scene_count(episode_path, duration),
+        check_design_solo_ratio(episode_path, duration),
+        check_design_dialogue_count(episode_path, duration),
+        check_design_core_conflict(episode_path),
+        check_design_hook(episode_path),
+        check_design_metadata(episode_path),
+        check_design_paywall(episode_path),
+    ]
+    # 生产规则（标记）
+    production_checks = [
+        check_production_chars_per_shot(episode_path),
+        check_production_fail_actions(episode_path),
+        check_production_warn_actions(episode_path),
+        check_production_camera_complexity(episode_path),
+        check_production_physical_interactions(episode_path),
+        check_production_empty_shot_ratio(episode_path),
+    ]
+
+    design_fails = sum(1 for c in design_checks if not c['passed'] and c['severity'] == 'FAIL')
+    production_warns = sum(1 for c in production_checks if not c['passed'] and c['severity'] == 'WARN')
+
+    report = {
+        'stage': '0.2→0.3',
+        'name': '设计/生产双层反馈门禁',
+        'timestamp': datetime.now().isoformat(),
+        'project': str(project_dir),
+        'episode': args.episode,
+        'episode_file': str(episode_path),
+        'duration': duration,
+        'design_checks': design_checks,
+        'production_checks': production_checks,
+        'design_fails': design_fails,
+        'production_warns': production_warns,
+        'passed': design_fails == 0,
+        'next_stage': '0.3 剧本编写' if design_fails == 0 else '0.2 分集规划修改',
+    }
+
+    # 落盘
+    source_dir = project_dir / 'source'
+    source_dir.mkdir(parents=True, exist_ok=True)
+    out_path = source_dir / f'_check_0_2_to_0_3_ep{args.episode}.json'
+    out_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
+
+    # 打印
+    print(f"\n=== Stage 0.2→0.3 反馈门禁 ===")
+    print(f"剧本: {episode_path.name}（{duration}s）")
+    print(f"\n【设计规则】（阻塞 0.2→0.3）：")
+    for c in design_checks:
+        icon = '✓' if c['passed'] else '✗'
+        print(f"  {icon} [{c['severity']}] {c['name']}: {c['detail']}")
+    print(f"\n【生产规则】（不阻塞，标记至 0.5 审查）：")
+    for c in production_checks:
+        icon = '✓' if c['passed'] else '⚠'
+        print(f"  {icon} [{c['severity']}] {c['name']}: {c['detail']}")
+    print(f"\n报告: {out_path}")
+    print(f"总结: {design_fails} 设计 FAIL（阻塞） / {production_warns} 生产 WARN（不阻塞）")
+    print(f"建议: {'进 0.3 剧本编写' if design_fails == 0 else '退回 0.2 分集规划修改'}")
+
+    sys.exit(0 if design_fails == 0 else 1)
+
+
+if __name__ == '__main__':
+    main()

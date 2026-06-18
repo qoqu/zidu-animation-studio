@@ -1,0 +1,69 @@
+{
+  "stage": "0.4",
+  "name": "视觉化审查（5 维度）",
+  "timestamp": "2026-06-18T20:39:38.149224",
+  "project": "examples\\yujian_yihuafei",
+  "episode": "01",
+  "episode_file": "examples\\yujian_yihuafei\\source\\episodes\\第01集_海外归宗_山门异常.md",
+  "manifest": "examples\\yujian_yihuafei\\ctl\\asset_manifest.json",
+  "checks": [
+    {
+      "name": "角色可视化",
+      "standard": "剧本涉及的角色在 manifest 中有 approved 母图",
+      "value": "剧本4人, manifest 3 approved",
+      "unit": "",
+      "passed": false,
+      "severity": "WARN",
+      "detail": "缺母图: 执事 A, 老管事（已声明但 manifest 无 approved 母图）",
+      "category": "visual",
+      "blocking": false
+    },
+    {
+      "name": "场景可视化",
+      "standard": "剧本涉及的场景在 manifest 中有 approved 母图",
+      "value": "剧本2场景, manifest 1 approved",
+      "unit": "",
+      "passed": false,
+      "severity": "WARN",
+      "detail": "缺母图: S02（manifest 仅有 S01）",
+      "category": "visual",
+      "blocking": false
+    },
+    {
+      "name": "道具可视化",
+      "standard": "关键道具关键词识别（玉简/佩剑/阵眼等）",
+      "value": "7 个",
+      "unit": "",
+      "passed": true,
+      "severity": "INFO",
+      "detail": "识别: 剑, 玉简, 佩剑, 符, 阵眼, 玄铁, 古籍",
+      "category": "visual",
+      "blocking": false
+    },
+    {
+      "name": "镜头语言",
+      "standard": "每段标注镜头景别（EWS/WS/MS/CU/ECU）",
+      "value": "6/6 段有标注",
+      "unit": "",
+      "passed": true,
+      "severity": "INFO",
+      "detail": "景别: WS, MS, CU",
+      "category": "visual",
+      "blocking": false
+    },
+    {
+      "name": "动作可视化",
+      "standard": "每段画面时间轴 ≥2 条具体动作",
+      "value": "5/5 段达标",
+      "unit": "",
+      "passed": true,
+      "severity": "INFO",
+      "detail": "5 段动作充足",
+      "category": "visual",
+      "blocking": false
+    }
+  ],
+  "warns": 2,
+  "passed": false,
+  "next_stage": "回 0.3 补剧本细节"
+}

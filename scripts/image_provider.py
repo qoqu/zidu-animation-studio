@@ -100,6 +100,10 @@ class DashScopeProvider(ImageProvider):
     def __init__(self, api_key: str | None = None, verify_ssl: bool = False):
         self.api_key = api_key or os.environ.get("DASHSCOPE_API_KEY", "")
         self.verify_ssl = verify_ssl
+        # v3.0: IMAGE_MODEL env var 覆盖 class default（测试闭环用 qwen-image）
+        env_model = os.environ.get("IMAGE_MODEL")
+        if env_model:
+            self.model = env_model
 
     def generate(
         self,

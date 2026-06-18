@@ -103,7 +103,73 @@
 
 目标：把故事（或小说原文）变成可生产输入 `source/source.md`。
 
-### 0.1 小说素材提取（不是「分析」，是「采素材」）
+### Stage 0.0 预检（启动 Stage 0 必跑）
+
+**目标**：检查小说素材就绪度，阻塞不通过则不进入 0.1。
+
+**工具**：`scripts/check_stage0_readiness.py`
+
+```powershell
+python scripts\check_stage0_readiness.py <小说文件>
+```
+
+**检查项**：
+| 项 | 标准 | 阻塞 |
+|---|---|---|
+| 小说字数 | ≥1万字（够拍 ≥3 集） | ✗ 阻塞 |
+| 章节数 | ≥3 章 | ✗ 阻塞 |
+| 文本编码 | UTF-8 干净 | ✗ 阻塞 |
+| 频段确认 | `genre.freq` 已填且 `freq_reviewed==true` | ✗ 阻塞 |
+| 调性确认 | `genre.narrative_tone.user_confirmed==true` | ✗ 阻塞 |
+
+**门禁**：跑出 `source/_check_0_0.json` 且所有项 ✓ → 解锁 0.1。
+
+### 0.1 小说素材提取（v3.1 拆 0.1a + 0.1b）
+
+**v3.1 重大改造**：0.1 拆分为 0.1a（全文扫描）+ 0.1b（素材提取）。**0.1a 不通过禁止进 0.1b**——手里没"全文地图"就开写等于盲人摸象（v3.0 R2 错位根因）。
+
+**改版前（v3.0）**：直接调 adapt_novel.py 一次，写 analysis_report.md → **R2 错位根因**（只用第 1 章印象）
+
+**改版后（v3.1）**：先扫全文章节结构 + 定位高潮段，再选点 → **手里有地图不迷路**
+
+#### 0.1a 全文扫描（**强制**）
+
+**目标**：扫完整小说，定位高潮段、冲突主线、节奏落点。
+
+**输入**：完整小说
+**输出**：
+- `source/_full_scan.md`（全文章节结构 + 3-5 个高潮段定位）
+- `source/_conflict_map.md`（核心冲突 1-2 个 + 副线 1-2 个）
+- `source/_pacing_plan.md`（每集要落在哪个高潮段）
+
+**工具**：
+```powershell
+python scripts\adapt_novel.py <小说文件> --phase full-scan
+  → 扫全文，输出 _full_scan.md / _conflict_map.md / _pacing_plan.md
+```
+
+**门禁**：必须列出 ≥3 个高潮段 + ≥2 个冲突 + 每集在 pacing_plan 中有对应高潮段 → 跑出 `source/_check_0_1a.json`
+
+#### 0.1b 素材提取（在 0.1a 基础上）
+
+**目标**：从 0.1a 定位的高潮段中**选点**——爽点、钩子、高张力片段。
+
+**输入**：0.1a 产出的 _full_scan.md / _conflict_map.md / _pacing_plan.md
+**输出**：
+- `source/analysis_report.md`（核心冲突/爽点/钩子/高张力 + 删除建议 + 素材价值判断）
+- `source/character_profiles.md`（角色设定）
+- `source/scene_tension_map`（高张力场景分布图）
+
+**工具**：
+```powershell
+python scripts\adapt_novel.py <小说文件> --phase extract
+  → 读 0.1a 产出，输出 analysis_report.md
+  → --validate-pacing 检查：爽点/钩子必须来自 0.1a 定位的高潮段
+```
+
+**门禁**：跑出 `source/_check_0_1b.json`（PASS/FAIL）
+
+#### 原"不是分析，是采素材"原则
 
 改编小说的第一步不是「打开第一章一句句翻译成剧本」，而是把整本小说当素材库来扫描——提取核心情节点、核心冲突、核心爽点、核心钩子。然后拿着这几个「点」，重新拼一个适合当前平台、当前时长的故事。
 
@@ -186,19 +252,43 @@ LLM 根据小说内容和用户设定的 `style_anchor`，产出叙事调性标�
 
 #### ⚡ 0.2→0.3 反馈门禁（设计可行性闭环）
 
-分集规划完成后，逐集检查设计可行性：
+**v3.1 重大改造**：规则**分两层**——设计规则（服务于故事质量）+ 生产规则（服务于 AI 可实现），**生产规则留到 Stage 0.5 再卡**（不在写作时压创作）。
 
-| 检查项 | 标准 | 结果 |
-|--------|------|------|
-| 场景数 | 每集 ≤3 场景 | ✓/✗ |
-| 独角戏占比 | 每集 ≤20%（女主角单独段落） | ✓/✗ |
-| 出场角色 | 同角色连续 ≤3 个场景 | ✓/✗ |
-| design.json 完整性 | 字段齐全：act, has_paywall, title, core_conflict, logline | ✓/✗ |
-| 付费集判定 | has_paywall 由设计文件显式标记，无自动位置逻辑 | ✓/✗ |
-| AI 可行性 | 镜头集中无流体/精细物理/快速姿态变化等不可行操作 | ✓/✗ |
-| 情绪曲线 | 无连续 3 集强度偏低（<5/10） | ✓/✗ |
+**工具**：`scripts/check_0_2_to_0_3.py`
 
-**门禁**：出现任何 ✗ 的设计，退回 0.2 修改分集规划。付费集遗漏或不正确的不进入写作。
+```powershell
+python scripts\check_0_2_to_0_3.py <项目>
+  → 输出 source/_check_0_2_to_0_3.json
+  → 设计规则 ✗ → 退回 0.2
+  → 生产规则 ✗ → 标记但不阻塞（Stage 0.5 再处理）
+```
+
+#### 设计规则（阻塞 0.2→0.3 门禁）
+
+| 检查项 | 30s 集阈值 | 60s 集阈值 | 长集阈值（≥3min） | 服务于 |
+|--------|-----------|-----------|-------------------|--------|
+| 场景数 | ≤4 场景/集 | ≤3 场景/集 | ≤3 场景/集 | 制作成本 |
+| 独角戏占比 | ≤30% | ≤20% | ≤20% | 故事节奏 |
+| 台词数 | ≤8 句/集 | ≤5 句/集 | ≤5 句/集 | 节奏控制 |
+| 核心冲突 | 每集 1 个 | 每集 1 个 | 每集 1-2 个 | 故事聚焦 |
+| 钩子 | 每集末尾 | 每集末尾 | 每集末尾 | 留存 |
+| design.json 完整 | act/has_paywall/title/core_conflict/logline 齐全 | 同左 | 同左 | 调度可追踪 |
+| 付费集判定 | has_paywall 显式标记 | 同左 | 同左 | 商业化清晰 |
+
+**门禁**：设计规则任一 ✗ → 退回 0.2 修改分集规划。
+
+#### 生产规则（不阻塞，标记至 0.5 审查）
+
+| 检查项 | 标准 | 服务于 |
+|--------|------|--------|
+| 同镜角色数 | ≤2 | 角色一致性 |
+| ❌ 等级动作 | 必改写 | AI 物理限制 |
+| ⚠️ 等级动作 | 必拆解 | 减少废片 |
+| 运镜复杂度 | 中等 | 控制变量 |
+| 关键物理交互 | 必规避 | 流体/多人同步 |
+| 空镜率 | 按主技法阈值 | 节奏调节 |
+
+**门禁**：生产规则 ✗ 不阻塞进 0.3，但**写 `source/_production_risks.json` 记录**，Stage 0.5 可生产性审查时**逐项复查**。
 
 ---
 
@@ -241,20 +331,36 @@ LLM 根据小说内容和用户设定的 `style_anchor`，产出叙事调性标�
 ### 0.4 视觉化检查（Show Don't Tell）
 
 | 环节 | 说明 |
-|------|------|
-| 我呈现 | 运行 check_episode.py，输出 13 维校验结果（代词/场景/钩子/结构/付费集/logline/调性/空镜率/段密度/道具文字/场景简化/AI可行性/非视觉内容），逐项通过/不通过 |
+|---|---|
+| 我呈现 | 运行 `scripts/check_visual.py`，输出 13 维校验结果（代词/场景/钩子/结构/付费集/logline/调性/空镜率/段密度/道具文字/场景简化/AI可行性/非视觉内容），逐项通过/不通过 |
 | 你决策 | 确认是否接受评分结果；<60分退回大改，60-79分小改后重检，≥80分通过 |
-| 写入 | 评分结果记入 review/ 或剧本备注 |
+| 写入 | 评分结果记入 `source/_visual_check_epNN.json` |
 | 门禁 | 评分 ≥80 或用户明确豁免 |
+
+**工具**：
+```powershell
+python scripts\check_visual.py --episode 01
+  → 输出 source/_visual_check_ep01.json
+  → 评分 <80 → 阻塞进 Stage 1
+```
 
 ### 0.5 可生产性审查
 
+**v3.1 重大改造**：把 0.2 标记的生产规则风险**逐镜审查**——这里卡的是**生产可行性**（不是设计可行性）。
+
 | 环节 | 说明 |
-|------|------|
-| 我呈现 | 逐镜检查项表格：每镜角色数≤2 / 无❌动作 / ⚠️有拆解方案 / 关键物理交互已规避 / 核心商业价值保留 |
-| 你决策 | 确认所有检查项通过；或被卡住的项决定是否改剧本 |
-| 写入 | 审查结果（PASS / FAIL），阻塞项写入风险清单 |
-| 门禁 | 全部检查项通过。不通过不进故事板阶段 |
+|---|---|
+| 我呈现 | 运行 `scripts/check_producibility.py`，输出逐镜 PASS/FAIL（角色≤2/无❌/⚠️有拆解/物理规避/商业价值保留） |
+| 你决策 | 逐镜确认；被卡住的项决定是否改剧本 |
+| 写入 | `source/_producibility_epNN.json`（PASS/FAIL/逐项） |
+| 门禁 | 全部 PASS → 进故事板阶段；FAIL → 退回 0.3 改写 |
+
+**工具**：
+```powershell
+python scripts\check_producibility.py --episode 01
+  → 输出 source/_producibility_ep01.json
+  → 任一 FAIL → 阻塞进 Stage 4
+```
 
 ### 0.6 最终输出
 
@@ -637,6 +743,7 @@ python scripts\orchestrator.py examples\demo_ep01
 
 ## 版本
 
+- **v3.1** — Stage 0 治本：0.1 拆 0.1a 全文扫描 + 0.1b 素材提取；0.2 反馈门禁分设计规则/生产规则两栏；Stage 0.5 引入 check_producibility.py；orchestrator 加 `--stage0-strict` 模式；6 个 check_*.py 工具化（0.0 预检 / 0.1→0.2 / 0.2→0.3 / 0.3→0.4 / 0.4 视觉化 / 0.5 可生产性）
 - **v1.1.10** — GBK 治本：`scripts/common.py` 加 `setup_utf8_stdout()` 模块级副作用，36 个 `from scripts.common import` 脚本自动升级 UTF-8 保护
 - **v1.1.9** — State Machine + 命名对齐薄壳：新增 `docs/STATE_MACHINE.md`，`scripts/stage3_trial.py` / `scripts/stage7_trial.py` 命名对齐，A+C 选型 6 文档升级
 - **v1.1.8** — 视频链路落地：`scripts/video_provider.py` + `scripts/stage8_video_batch.py`，wan2.6 + wan2.7 双方案，orchestrator 加 Step 8

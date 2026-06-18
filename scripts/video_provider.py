@@ -1,4 +1,4 @@
-"""视频生成 provider (wan2.6-i2v via DashScope HTTP)
+"""视频生成 provider (wan2.2-i2v-flash via DashScope HTTP, v3.0 默认)
 
 8 个关键参数(从官方 legacy 文档 https://help.aliyun.com/zh/model-studio/legacy-image-to-video-api-reference 拼出):
   1. URL 4 段: services/aigc/video-generation/video-synthesis
@@ -42,7 +42,7 @@ class VideoProvider:
         r.raise_for_status()
         return r.json().get("data", r.json())
 
-    def upload_image(self, local_path: str, model: str = "wan2.6-i2v") -> str:
+    def upload_image(self, local_path: str, model: str = "wan2.2-i2v-flash") -> str:
         """上传本地图片到 OSS 私有 bucket,返回 oss:// URL.
         格式: oss://{upload_dir}/{filename} (不带 bucket,不带 endpoint)
         """
@@ -73,14 +73,14 @@ class VideoProvider:
         oss_url: str,
         prompt: str,
         *,
-        model: str = "wan2.6-i2v",
+        model: str = "wan2.2-i2v-flash",
         duration: int = 5,
         resolution: str = "720P",
         ratio: str = "16:9",
         seed: Optional[int] = None,
     ) -> str:
         """提交异步任务,返回 task_id.
-        wan2.6-i2v 参数(legacy 通道):
+        wan2.2-i2v-flash 参数(legacy 通道):
         - input.img_url (支持 oss:// URL, base64, 公网URL)
         - input.prompt (≤1500 字符)
         - parameters: resolution / duration / prompt_extend (无 ratio/seed)
@@ -134,7 +134,7 @@ class VideoProvider:
         image_path: str,
         prompt: str,
         *,
-        model: str = "wan2.6-i2v",
+        model: str = "wan2.2-i2v-flash",
         duration: int = 5,
         resolution: str = "720P",
         ratio: str = "16:9",
