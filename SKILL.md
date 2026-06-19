@@ -1,6 +1,6 @@
 ---
 name: zidu-animation-studio
-description: 漫剧制作· AI动画生产· 动漫短剧工业化流程。涵盖立项评估（成本估算/模型审计/风格锚点锁定）、小说改编剧本、角色身份板、场景母图、故事板、Prompt 编译（含动作难度分级）、可生产性审查、Provider Gate、分阶段图像视频生成（试生成+批量反馈闭环）、资产版本管理、Review 审查、交付打包、跨集资产继承、一键跑全链（orchestrator 9 步流程）。当用户要求制作漫剧、做AI动画、开动画项目、跑漫剧流程、生产动画内容、启动动画项目、复制已有剧集、或用 orchestrator 跑全流程时使用。支持从网文小说自动改编为漫剧剧本，含男女频节奏适配方案。项目原名 zidu-animation-studio（自渡动画工作室）。
+description: 漫剧制作· AI动画生产· 动漫短剧工业化流程。涵盖立项评估（成本估算/模型审计/风格锚点锁定）、小说改编剧本、角色身份板、场景母图、故事板、Prompt 编译（含动作难度分级）、可生产性审查、Provider Gate、分阶段图像视频生成（试生成+批量反馈闭环）、资产版本管理、Review 审查、交付打包、跨集资产继承、一键跑全链（orchestrator 9 步流程）。当用户要求制作漫剧、做AI动画、开动画项目、跑漫剧流程、生产动画内容、启动动画项目、复制已有剧集、或用 orchestrator 跑全流程时使用。支持从网文小说自动改编为漫剧剧本，含男女频节奏适配方案。强制铁律：每一小环节完成后必须执行 SOP 自检 + 规则库调阅 + 交互确认三件套，需确认时必须贴出文件地址。项目原名 zidu-animation-studio（自渡动画工作室）。
 ---
 
 # 自渡动画工作室 (Zidu Animation Studio)
@@ -93,6 +93,32 @@ python scripts\orchestrator.py projects\<slug>
 
 ## Core Rules
 
+### 🔴 铁律：小环节验证门禁（v4.0.1+）
+
+**每一个小环节完成后（含每一步、每一批、每一文件、每一镜头、每一脚本、每一阶段），必须按以下三问逐项验证，不通过不许进下一环节：**
+
+1. **本环节 SOP 完全执行到位了吗？** — 对照 `WORKFLOW.md` 当前阶段的全部子步骤、check 脚本、门禁项，逐一勾对。漏一项视为本环节未完。
+2. **规则库完全调用了吗？** — 该环节涉及的所有 `references/*.md` / `scripts/stage0_rules.py` / `beat_tags.py` / `check_*.py` / `prompts/*` 必须主动读并引用结论。规则库覆盖该问题就引用规则库结论，不覆盖才自己判断并显式声明「规则库未覆盖」。
+3. **是否需要交互确认？** — 三类情况必须停下来等用户拍板：
+   - 涉及风格/方向/取舍等不可逆决策
+   - 涉及付费 API 调用 / 资产发布 / 跨集继承
+   - 门禁 FAIL 或 WARN 项的处理方式
+4. **如果需要交互确认，必须贴出文件地址方便查看。** — 任何「请确认」「请拍板」「请看」必须附带：① 完整文件绝对路径 ② 关键行号或章节锚点 ③ 用 1-2 句话指明要确认什么。不贴路径不算交互确认。
+
+**自检模板（每环节结束用）：**
+```
+[环节名] 完成自检
+✅/❌ SOP 全部子步骤执行（漏：XXX）
+✅/❌ 规则库全部调用（漏：XXX）
+✅/❌ 交互确认需要/不需要
+   → 需要：贴文件地址 + 锚点 + 确认问题
+   → 不需要：理由（数据已齐 / 规则库已盖 / 默认值）
+```
+
+**违反此铁律算事故。** 不是"差不多就行"的事。
+
+---
+
 - Do not invent characters, scenes, props, symbols, text, weapons, or effects outside `source/source.md` and `ctl/asset_manifest.json`.
 - Use `PROJECT_TEMPLATE/` for new projects.
 - Use `prompts/` templates only after reading project source and asset constraints.
@@ -126,6 +152,7 @@ python scripts\orchestrator.py projects\<slug>
 
 ## 版本
 
+- **v4.0.1** — SKILL.md 铁律：每小环节 SOP 自检 + 规则库调阅 + 交互确认（必须贴文件地址）
 - **v4.0.0** — 三层资产管线（novel_to_source.py）+ SOP 可视化（compile_sop_html.py）+ Stage 0 beat 标签体系/硬门禁重构
 - **v3.2.2** — stage0_rules.py 规则集中化 + beat_tags.py + 10 处硬编码迁移
 - **v1.1.10** — GBK 治本
