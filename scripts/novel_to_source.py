@@ -26,7 +26,7 @@ from common import setup_utf8_stdout  # noqa: E402
 
 setup_utf8_stdout()
 
-DEFAULT_MODEL = "qwen3.5-flash"  # 2026-06-19 从 common.BailianModels 验证过有额度；flash 廉价适合大量提取
+DEFAULT_MODEL = "qwen3.7-plus"  # 2026-06-19 验证有额度；qwen3.5 系列 403 free tier，qwen3.7-plus 可用
 
 
 def load_novel(novel_path: Path) -> str:
