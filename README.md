@@ -77,7 +77,31 @@ zidu-animation-studio/
 
 ## 版本
 
-当前版本：1.1.9
+当前版本：4.0.0
+
+## SOP 可视化流水线
+
+项目提供一个交互式 HTML 页面，可视化展示完整工作流（14 个 Stage / 43 个脚本 / 25 道门禁）：
+
+```
+sop_pipeline.html          # 浏览器直接打开，可视化的 SOP 流水线
+scripts/compile_sop_html.py  # Python 生成器（数据集中维护，生成 HTML）
+```
+
+运行方式：
+
+```powershell
+# 纯生成：只更新 HTML 文件
+python scripts\compile_sop_html.py
+
+# HTTP 服务模式：浏览器访问 localhost:8080
+python scripts\compile_sop_html.py --serve
+
+# 热重载模式：修改 WORKFLOW.md 后浏览器自动刷新
+python scripts\compile_sop_html.py --serve --watch
+```
+
+零额外依赖（--watch 建议 `pip install watchdog`）。数据以 Python dict 维护在脚本中，支持自动降级轮询。
 
 ### v1.1.2 (Phase 1/2 完整 + 角色一致性修复)
 - Phase 1 编译层：6 个核心脚本（compile_common / compile_asset_manifest / compile_character / compile_scene / compile_storyboard / compile_shot / compile_prop / prompt_gate_check）
@@ -131,10 +155,45 @@ zidu-animation-studio/
 - 36 个 `from scripts.common import` 脚本自动升级 UTF-8 保护
 - 5 个本次会话临时脚本清理
 
-详细历史见 `CHANGELOG.md`。
+### v2.0 (视频拼接 + 质检闭环)
+- `scripts/stage9_video_concat.py`（FFmpeg concat demuxer 拼接多段视频为单文件）
+- `scripts/stage10_quality_check.py`（SSIM + 黑帧检测 + 时长校验 + 分辨率检查）
+- orchestrator 扩展至 12 个 step（含 Step 11 视频拼接 + Step 12 质检）
+- 修复 v1.1.10 注入的 import bug（34 个脚本 `from scripts.common` → `from common`）
+- 完整验真：push 后立即 `git ls-remote` 检查 HEAD/main/master/tag 对齐
 
-## 参考文档
+### v2.1 (字幕烧入 + 视频后期工业化)
+- `scripts/stage10_subtitle_burn.py`（FFmpeg drawtext 硬字幕，12.2KB / 318 行）
+- 4 道守门：时长对齐 / 分辨率对齐 / 码率 ≤12M / 字幕完整
+- 双产物：mp4 + srt 字幕文件 + json 质检报告
+- 4 个 bug 修复（字幕越界 / 编码不兼容 / 缩放失真 / OOM）
 
-- `docs/STATE_MACHINE.md` — 工作流状态机（4 状态 + 转换规则）
-- `docs/wan26-2-7-i2v-params.md` — 视频生成参数完整记录（wan2.6/2.7 双方案 + 9 失败路径）
+### v3.0 (景母图 + 全链路 demo 闭环)
+- 7 张母图 approved（C01 萧珩 / C02 柳如烟 / C03 沈墨寒 / S01 萧家祠堂 / P01 玉简 / P02 丹药 + 风景图），成本 ¥1.20
+- 6 shot 镜头图 + 6 视频 + Stage 9/10/11/12 后期产物（master_30s.mp4 + 字幕 + 封面 + 质检报告）
+- 总成本 ¥8.00，~25min
+- 修复 4 个隐蔽 bug（视频门禁 / 角色名空格 / 对话检测 / 核心冲突识别）
+
+### v3.1 (Stage 0 治本改造)
+- WORKFLOW.md 重写，5 个 check 脚本工具化（退出码门禁）
+- Stage 0 拆解为 7 道门禁 + 12 项预检
+- `scripts/check_0_1_to_0_2.py` / `check_0_2_to_0_3.py` / `check_core_conflicts.py` / `check_stage0_readiness.py` / `check_0_5_to_1.py`
+- 4 部爆款 38 集 SOP 阈值校准（视觉化密度 ≥15、爽点密度 ≥3、钩子密度 ≥7、独白分档）
+- yujian_yihuafei 完整项目 49 文件进 commit fcb362a，tag v3.1.0
+
+### v3.2 (规则集中化 + beat 标签体系)
+- `scripts/stage0_rules.py`：所有阈值统一声明，5 个 check 脚本通过 import 引用
+- 10 处残留硬编码全部迁移
+- `scripts/beat_tags.py`：情绪节拍标签 4 组（开篇爆点 / 打脸循环 / 反转组 / 悬念钩子）
+- Stage 0 门禁从数量校验重构为结构完整性校验（5 条硬门禁 + WARN 视觉可拍性 + 数量指标降参考值）
+- 字数算法虚高修复 / 钩子`？`误匹配修复 / check_stage0_readiness.py 硬编码修复 / adapt_novel.py `--phase` 拆分落地
+- git commit 5d176d3 + tag v3.2.2
+
+### v4.0 (三层资产管线 + SOP 可视化)
+- `scripts/novel_to_source.py`：小说 → 资产定义桥接（读前 30000 字 → LLM 提取角色/场景/道具 JSON → 写入 source/source.md + original_novel.md）
+- `scripts/compile_sop_html.py`：SOP 流水线可视化 HTML 生成器（14 Stage / 43 脚本 / 25 门禁，数据 Python dict 维护）
+- sop_pipeline.html：交互式流水线页面（搜索/展开/门禁标记/脚本弹窗，浏览器直接打开）
+- Layer 1/2/3 三层管线总图落地（剧情线 / 资产定义线 / 生产过滤线）
+- workload 文档清理 331MB（demo 项目 + 废弃脚本 + 临时文件）
+- git commit 854d41b + tag v4.0.0
 

@@ -108,23 +108,29 @@ python scripts\orchestrator.py projects\<slug>
 - **跨集继承 (v1.1.4+)**：用 `spec_generator --from <源> --inherit KEY` 复制参考资产到新剧集，inherit 资产自动 `auto_approved=true`，避免从零开始。
 - **一键跑全链 (v1.1.4+)**：项目齐全后用 `orchestrator <项目>` 一条命令跑 10 步（含 Step 8 视频），验证 + 资产生成一次完成，错误熔断默认 `stop on first failure`。
 - **子流程选择**：完整项目走 Stage 0-12；只有 spec/asset 调整走 spec_generator；全链自动化走 orchestrator；单步调试走单脚本。
-
+- **Stage 0 三层门禁 (v4.0+)**：硬门禁 5 条（开篇视觉奇观 / 结尾悬念钩子 / 主角反差人设 / 打脸循环 / 反转组）缺一 FAIL；WARN 级别视觉可拍性校验；数量指标降为参考值。
+- **情绪节拍标签 (v4.0+)**：`[beat:标签名]` 插入剧本标注关键节奏点，check 脚本自动检测。
+- **小说→资产桥接 (v4.0+)**：`novel_to_source.py` 从小说原文提取角色/场景/道具写入 source.md，Layer 2 支撑。
+- **SOP 可视化 (v4.0+)**：`compile_sop_html.py —serve —watch` 生成交互式流水线 HTML，监听 WORKFLOW.md 变化自动刷新。
 
 ## Resources
 
 - `schemas/`: JSON schemas for project state, provider gate, reviews, storyboard, and assets.
-- `scripts/`: local dry-run scripts for initialization, validation, asset registration, prompt checking, provider checking, package manifests, **spec generation (spec_generator)**, **asset inheritance (inherit_assets)**, **end-to-end orchestration (orchestrator)**.
+- `scripts/`: local dry-run scripts for initialization, validation, asset registration, prompt checking, provider checking, package manifests, **spec generation (spec_generator)**, **asset inheritance (inherit_assets)**, **end-to-end orchestration (orchestrator)**, **novel_to_source (novel→asset bridge)**, **compile_sop_html (SOP visualization)**.
 - `references/`: concise reusable production notes (script format standard, market rules, industrial gates, common pitfalls, frequency adaptation guide).
 - `examples/demo_ep01/`: minimal working demo.
+- `docs/script-format-standard.md`: updated with beat tags and three-layer pipeline.
 
 
 ---
 
 ## 版本
 
-- **v1.1.10** — GBK 治本：`scripts/common.py` 加 `setup_utf8_stdout()` 模块级副作用，36 个 `from scripts.common import` 脚本自动升级 UTF-8 保护
-- **v1.1.9** — State Machine + 命名对齐薄壳：新增 `docs/STATE_MACHINE.md`，`scripts/stage3_trial.py` / `scripts/stage7_trial.py` 命名对齐，A+C 选型 6 文档升级
-- **v1.1.8** — 视频链路落地：`scripts/video_provider.py` + `scripts/stage8_video_batch.py`，wan2.6 + wan2.7 双方案，orchestrator 加 Step 8
+- **v4.0.0** — 三层资产管线（novel_to_source.py）+ SOP 可视化（compile_sop_html.py）+ Stage 0 beat 标签体系/硬门禁重构
+- **v3.2.2** — stage0_rules.py 规则集中化 + beat_tags.py + 10 处硬编码迁移
+- **v1.1.10** — GBK 治本
+- **v1.1.9** — State Machine + 命名对齐
+- **v1.1.8** — 视频链路落地
 
 完整历史见 [README.md](./README.md#版本) `## 版本` 章节。
 

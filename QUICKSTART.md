@@ -153,13 +153,58 @@ python scripts\package_project.py projects\demo_ep01
 导出前确保 `edit_cutlist.json` 已完成，所有镜头有明确的转场方案。
 
 
+## 小说→资产桥接 (v4.0+)
+
+从小说原文自动提取角色外貌/场景陈设/道具描述，写入 source/source.md + original_novel.md：
+
+```powershell
+python scripts\novel_to_source.py --project projects\my_project --section characters
+python scripts\novel_to_source.py --project projects\my_project --section scenes
+python scripts\novel_to_source.py --project projects\my_project --section props
+python scripts\novel_to_source.py --project projects\my_project --section all  # 全量提取
+```
+
+产出 3 条路线独立自治：Layer 1 剧情线（小说→剧本→分镜 via adapt_novel）、Layer 2 资产定义线（小说→资产定义 via novel_to_source）、Layer 3 生产过滤线（剧本→compile_asset_manifest→实际生产清单）。
+
+## SOP 可视化 (v4.0+)
+
+一键生成交互式 SOP 流水线 HTML：
+
+```powershell
+# 仅生成 HTML
+python scripts\compile_sop_html.py
+
+# HTTP 服务 + 浏览器打开
+python scripts\compile_sop_html.py --serve
+
+# 热重载模式（监听 WORKFLOW.md 变更，浏览器自动刷新）
+python scripts\compile_sop_html.py --serve --watch
+```
+
+14 个 Stage / 43 个脚本 / 25 道门禁，支持搜索/展开/门禁标记/脚本弹窗。零额外依赖（--watch 建议 `pip install watchdog`）。
+
+## Stage 0 情绪节拍标签 (v4.0+)
+
+`scripts/beat_tags.py` 定义了 4 组情绪节拍标签，用于剧本中标记关键节奏点：
+
+| 组 | 标签 | 用途 |
+|----|------|------|
+| 开篇爆点 | `开篇视觉奇观` `强冲突开场` | 前 5 秒必须有其一，否则 FAIL |
+| 打脸循环 | `被打脸` `打脸反击` | 必须至少一次完整"被低估→证明→打脸"循环 |
+| 反转组 | `反转` `身份暴露` `揭露真相` | 至少一个反转点 |
+| 悬念钩子 | `悬念钩子` `结尾钩子` | 结尾必须明确钩子，否则 FAIL |
+
+用法：`[beat:开篇视觉奇观]` 写在对应镜头或段落行。
+
 ---
 
 ## 版本
 
-- **v1.1.10** — GBK 治本：`scripts/common.py` 加 `setup_utf8_stdout()` 模块级副作用，36 个 `from scripts.common import` 脚本自动升级 UTF-8 保护
-- **v1.1.9** — State Machine + 命名对齐薄壳：新增 `docs/STATE_MACHINE.md`，`scripts/stage3_trial.py` / `scripts/stage7_trial.py` 命名对齐，A+C 选型 6 文档升级
-- **v1.1.8** — 视频链路落地：`scripts/video_provider.py` + `scripts/stage8_video_batch.py`，wan2.6 + wan2.7 双方案，orchestrator 加 Step 8
+- **v4.0.0** — 三层资产管线（novel_to_source.py）+ SOP 可视化（compile_sop_html.py）+ Stage 0 beat 标签体系（beat_tags.py）, 5 硬门禁重构
+- **v3.2.2** — 规则集中化 + beat_tags.py 初版
+- **v1.1.10** — GBK 治本
+- **v1.1.9** — State Machine + 命名对齐
+- **v1.1.8** — 视频链路落地
 
 完整历史见 [README.md](./README.md#版本) `## 版本` 章节。
 

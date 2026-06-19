@@ -21,9 +21,13 @@
 按 `WORKFLOW.md` 的 Stage 执行：
 
 1. **Stage -1 立项评估**（四项门禁：成本估算 → 模型审计 → 风格锚点锁定 → 原有评估）
-2. **Stage 0 故事与剧本整理**（剧本写作 → 视觉化检查 → 可生产性审查）
-3. **Stage 1 项目初始化**
-4. **Stage 2 资产清单**
+   - 三层管线总图：Layer 1 剧情线（小说→剧本→分镜 via adapt_novel）、Layer 2 资产定义线（小说→资产定义 via novel_to_source）、Layer 3 生产过滤线（剧本→compile_asset_manifest）
+2. **Stage 0 故事与剧本整理**（剧本写作 → 情绪节拍标签 → 5 条硬门禁 → 视觉化检查 → 可生产性审查）
+   - 使用 `[beat:标签名]` 标记关键节奏点（开篇爆点/打脸循环/反转组/悬念钩子）
+   - 先跑 `check_0_1_to_0_2.py` / `check_0_2_to_0_3.py` / `check_core_conflicts.py` 等 5 个 check 脚本
+3. **Stage 0.5 小说→资产定义**（v4.0+）：`novel_to_source.py` 从原文提取角色/场景/道具写入 source/source.md，发生在剧本定稿之后、项目初始化之前
+4. **Stage 1 项目初始化**
+5. **Stage 2 资产清单**
 5. **Stage 3 角色母图 / 身份板 Gate**
 6. **Stage 3.5 场景母图 / 关键视觉 Gate**
 7. **Stage 4 故事板 Gate**（含资产绑定检查）
@@ -75,7 +79,28 @@
 - 不删除用户已有项目文件，除非用户明确要求。
 - 不把历史资料塞进主流程。稳定规则进 `WORKFLOW.md`。
 
+## SOP 可视化 (v4.0+)
+
+- `scripts/compile_sop_html.py`：将 WORKFLOW.md 对应数据编译为交互式 HTML 流水线
+- 三种模式：纯生成 / HTTP 服务 (`--serve`) / 热重载 (`--serve --watch`)
+- 零额外依赖（--watch 建议 watchdog），浏览器直接打开 sop_pipeline.html
+- 数据以 Python dict 维护在脚本中（STAGES / SCRIPTS / REFERENCES 三个变量）
+
+## 小说→资产桥接 (v4.0+)
+
+- `scripts/novel_to_source.py`：读小说前 30000 字 → LLM 提取角色/场景/道具 → 写入 source/source.md 和 source/original_novel.md
+- 支持 `--section characters/scenes/props/all` 参数
+- 输出 JSON 格式资产定义，直接供 `compile_asset_manifest` 消费
+
+## Stage 0 beat 标签 (v4.0+)
+
+- `scripts/beat_tags.py`：4 组标签（开篇爆点/打脸循环/反转组/悬念钩子）
+- 5 条硬门禁：剧本中不标记对应标签即 FAIL
+- 标签写在剧本行级注释 `[beat:开篇视觉奇观]`
+
 ## v1.1.8 视频链路（Stage 12 / Step 8）
+
+
 
 - **首选模型**：`wan2.6-i2v`（稳定），备用 `wan2.7-i2v`（限流时用）
 - **调用方式**：HTTP 直调（SDK schema 不匹配）
@@ -101,9 +126,11 @@
 
 ## 版本
 
-- **v1.1.10** — GBK 治本：`scripts/common.py` 加 `setup_utf8_stdout()` 模块级副作用，36 个 `from scripts.common import` 脚本自动升级 UTF-8 保护
-- **v1.1.9** — State Machine + 命名对齐薄壳：新增 `docs/STATE_MACHINE.md`，`scripts/stage3_trial.py` / `scripts/stage7_trial.py` 命名对齐，A+C 选型 6 文档升级
-- **v1.1.8** — 视频链路落地：`scripts/video_provider.py` + `scripts/stage8_video_batch.py`，wan2.6 + wan2.7 双方案，orchestrator 加 Step 8
+- **v4.0.0** — 三层资产管线 + SOP 可视化 + Stage 0 beat 标签/硬门禁重构
+- **v3.2.2** — stage0_rules.py 规则集中化
+- **v1.1.10** — GBK 治本
+- **v1.1.9** — State Machine + 命名对齐
+- **v1.1.8** — 视频链路落地
 
 完整历史见 [README.md](./README.md#版本) `## 版本` 章节。
 
@@ -112,3 +139,4 @@
 - `docs/STATE_MACHINE.md` — 工作流状态机（4 状态 + 转换规则 + 失败重试路径）
 - `docs/wan26-2-7-i2v-params.md` — 视频生成参数（wan2.6/2.7 双方案 + 9 失败路径记录）
 - `docs/paywall-integration.md` — 付费墙集成参考
+- `docs/script-format-standard.md` — 剧本格式规范 + beat 标签说明
