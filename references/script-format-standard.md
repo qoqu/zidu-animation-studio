@@ -189,6 +189,57 @@ i2i 用参考图约束，有1张正面立绘足以锚定角色。三视图在 i2
 
 一条判断标准：如果去掉文字观众就不知道那是什么的信息，那就不应该靠文字来传递。
 
+### 10.5 beat 标签体系（v4.0 Stage 0 结构校验）
+
+每集剧本的镜头标题后必须标注 `[beat:标签名]`，用于 Stage 0.2→0.3 结构骨架校验。
+
+**四组 beat 标签**：
+
+**开篇组**（任选1，第一个镜头必须标注）：
+- `[beat:opening_wonder]` — 视觉奇观（如悬浮的剑、发光的法阵）
+- `[beat:opening_conflict]` — 强冲突开场（如当众羞辱、暴力对峙）
+- `[beat:opening_reveal]` — 信息降落伞（如旁白交代世界观后直接进入冲突画面）
+
+**打脸循环组**（至少1次完整循环，按顺序但不要求连续）：
+- `[beat:underestimated]` — 被低估/被轻视/被质疑
+- `[beat:demonstration]` — 展示实力/揭示身份/亮出底牌
+- `[beat:face_slap]` — 打脸时刻
+
+**反转组**（硬门禁，至少1个）：
+- `[beat:reversal]` — 剧情反转（预期A实际B）
+- `[beat:reveal]` — 身份揭露/真相揭露
+
+**钩子组**（任选1，最后一个镜头必须标注）：
+- `[beat:hook_suspense]` — 悬念钩子（留下一个未解之谜）
+- `[beat:hook_crisis]` — 危机钩子（主角陷入危险）
+- `[beat:hook_mystery]` — 神秘钩子（出现无法解释的现象）
+- `[beat:hook_twist]` — 反转钩子（结尾最后一刻反转）
+
+**示例**：
+```
+### SH01_01（0-3s）[beat:opening_wonder]
+画面：剑悬浮于头顶，金光四射。
+
+### SH02_01（5-10s）[beat:underestimated]
+沈墨寒冷笑：「废物就是废物。」
+
+### SH03_01（10-20s）[beat:demonstration]
+萧珩抬手，剑光暴涨。
+
+### SH04_01（20-25s）[beat:face_slap][beat:reversal]
+沈墨寒退了三步，脸色铁青。
+
+### SH05_01（25-30s）[beat:hook_suspense]
+萧珩低头看手心——一道裂纹正在蔓延。
+```
+
+**五条硬门禁**（缺一不可，Stage 0.2→0.3 阻塞）：
+1. 第一个镜头有 opening beat
+2. 最后一个镜头有 hook beat
+3. 主角有反差人设（contrast 字段或反差关键词）
+4. 至少1次完整打脸循环（underestimated → demonstration → face_slap）
+5. 至少1个反转/揭露标签（reversal 或 reveal）
+
 ---
 
 ## AI视频生产约束

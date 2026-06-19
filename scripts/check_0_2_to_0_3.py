@@ -1,6 +1,9 @@
-"""Stage 0.2→0.3 反馈门禁 — 设计可行性闭环（v3.1 分设计/生产两栏）
+"""Stage 0.2→0.3 反馈门禁 — v4.0 三层校验体系
 
-v3.1 Stage 0 治本改造产物
+v4.0 重新设计：
+  第一层 结构骨架校验（FAIL 硬门禁）：5 条，beat 标签校验
+  第二层 视觉可拍性校验（WARN 软门禁）：7 条，不阻塞
+  第三层 节奏密度参考（INFO 纯信息）：6 条+，不拦截
 
 用法：
   python scripts/check_0_2_to_0_3.py --project <项目目录> --episode <NN>
@@ -8,11 +11,6 @@ v3.1 Stage 0 治本改造产物
 输出：
   source/_check_0_2_to_0_3_epNN.json
   stdout: 检查报告
-
-设计规则（阻塞 0.2→0.3）：场景数/独角戏/台词数/核心冲突/钩子/design.json 完整/付费集判定/视觉化/爽点/钩子密度
-生产规则（标记不阻塞）：同镜角色数/❌动作/⚠️动作/运镜复杂度/物理交互/空镜率
-
-v3.2: 阈值统一从 stage0_rules 查询（4 部爆款校准版），避免各脚本阈值漂移
 """
 import argparse
 import json
@@ -20,6 +18,12 @@ import re
 import sys
 from pathlib import Path
 from datetime import datetime
+
+# GBK 终端保护
+if hasattr(sys.stdout, 'reconfigure'):
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+if hasattr(sys.stderr, 'reconfigure'):
+    sys.stderr.reconfigure(encoding='utf-8', errors='replace')
 
 # 引入集中规则（9 条规则爆款实战标杆值）
 from stage0_rules import (
@@ -30,6 +34,7 @@ from stage0_rules import (
     fail_action_max, empty_shot_ratio_min,
     enabled_rules, STAGE0_RULES_VERSION,
 )
+from beat_tags import check_structure
 
 # 让子进程 `python scripts/xxx.py` 也能找到 stage0_rules（cwd 不在 scripts/ 时）
 _HERE = Path(__file__).parent
@@ -115,9 +120,43 @@ def count_dialogue_duration(episode_path: Path) -> float:
 
 
 def count_total_chars(episode_path: Path) -> int:
-    """统计剧本总字符数（去空白）"""
+    """统计剧本正文字数（只数剧本内容，排除元信息表/markdown格式标记）
+
+    v3.2.3 修复：之前统计整个文件字符（含元信息表、格式符号），导致虚高。
+    现在只统计剧本正文：去掉文件头部的 markdown 元信息表格、标题行、
+    空行、纯格式符号（|, -, *, #, >等）。
+    """
     text = episode_path.read_text(encoding='utf-8')
-    return len([c for c in text if c.strip()])
+    lines = text.split('\n')
+    # 跳过 markdown 元信息区（文件开头的 --- ... --- 块或 | key | value | 表格）
+    in_frontmatter = False
+    in_table = False
+    char_count = 0
+    for line in lines:
+        stripped = line.strip()
+        # 跳过 YAML frontmatter
+        if stripped == '---':
+            in_frontmatter = not in_frontmatter
+            continue
+        if in_frontmatter:
+            continue
+        # 跳过 markdown 表格行（| key | value | 格式）
+        if stripped.startswith('|') and stripped.endswith('|'):
+            in_table = True
+            continue
+        # 表格分隔行
+        if re.match(r'^\|[-\s|:]+\|$', stripped):
+            continue
+        # 跳过纯标题行（# 开头，没有正文内容）
+        if re.match(r'^#+\s+', stripped) and len(stripped) < 50:
+            continue
+        # 跳过空行
+        if not stripped:
+            continue
+        # 统计非空白字符，但去掉 markdown 格式符号
+        clean = re.sub(r'[#*|>\-]', '', stripped)
+        char_count += len([c for c in clean if c.strip()])
+    return char_count
 
 
 def count_visual_density(episode_path: Path) -> dict:
@@ -404,10 +443,10 @@ def check_design_paywall(episode_path: Path) -> dict:
             'value': val,
             'unit': '',
             'passed': passed,
-            'severity': 'FAIL' if not passed else 'INFO',
-            'detail': f'has_paywall={val}' if passed else f'has_paywall={val}（非法值）',
-            'category': 'design',
-            'blocking': True
+            'severity': 'WARN' if not passed else 'INFO',
+            'detail': f'has_paywall={val}' if passed else f'has_paywall={val}（非法值，不拦截）',
+            'category': 'visual',
+            'blocking': False
         }
     return {
         'name': '付费集判定',
@@ -415,10 +454,10 @@ def check_design_paywall(episode_path: Path) -> dict:
         'value': 'missing',
         'unit': '',
         'passed': False,
-        'severity': 'FAIL',
-        'detail': 'has_paywall 字段缺失',
-        'category': 'design',
-        'blocking': True
+        'severity': 'WARN',
+        'detail': 'has_paywall 字段缺失（不拦截）',
+        'category': 'visual',
+        'blocking': False
     }
 
 
@@ -561,7 +600,7 @@ def check_production_empty_shot_ratio(episode_path: Path, duration: float = 30.0
 
 
 def main():
-    ap = argparse.ArgumentParser(description='Stage 0.2→0.3 反馈门禁 — 设计/生产双层检查')
+    ap = argparse.ArgumentParser(description='Stage 0.2→0.3 反馈门禁 — v4.0 三层校验体系')
     ap.add_argument('--project', default='.', help='项目目录')
     ap.add_argument('--episode', default='01', help='集号（如 01）')
     args = ap.parse_args()
@@ -571,7 +610,6 @@ def main():
         print(f'❌ 项目目录不存在: {project_dir}', file=sys.stderr)
         sys.exit(1)
 
-    episode_path = project_dir / 'source' / 'episodes' / f'第{args.episode}集_*.md'
     matches = list(project_dir.glob(f'source/episodes/第{args.episode}集_*.md'))
     if not matches:
         print(f'❌ 剧本文件不存在: source/episodes/第{args.episode}集_*.md', file=sys.stderr)
@@ -580,48 +618,65 @@ def main():
 
     duration = get_episode_duration(episode_path)
 
-    # 设计规则（阻塞）
-    design_checks = [
-        check_design_word_count(episode_path, duration),
-        check_design_scene_count(episode_path, duration),
-        check_design_solo_ratio(episode_path, duration),
-        check_design_dialogue_count(episode_path, duration),
+    # ============================================================
+    # 第一层：结构骨架校验（FAIL 硬门禁）— beat_tags.py
+    # ============================================================
+    structure_result = check_structure(episode_path)
+    structure_checks = structure_result['checks']
+
+    # ============================================================
+    # 第二层：视觉可拍性校验（WARN 软门禁，不阻塞）
+    # ============================================================
+    visual_checks = [
+        check_design_visual_density(episode_path, duration),
+        check_production_fail_actions(episode_path),
+        check_production_warn_actions(episode_path),
+        check_production_chars_per_shot(episode_path),
+        check_production_camera_complexity(episode_path),
+        check_production_physical_interactions(episode_path),
+        check_production_empty_shot_ratio(episode_path, duration),
         check_design_core_conflict(episode_path),
         check_design_hook(episode_path),
         check_design_metadata(episode_path),
         check_design_paywall(episode_path),
-        check_design_visual_density(episode_path, duration),
+    ]
+
+    # ============================================================
+    # 第三层：节奏密度参考（INFO 纯信息，不拦截）
+    # ============================================================
+    reference_checks = [
+        check_design_word_count(episode_path, duration),
+        check_design_scene_count(episode_path, duration),
+        check_design_solo_ratio(episode_path, duration),
+        check_design_dialogue_count(episode_path, duration),
         check_design_shuang_density(episode_path, duration),
         check_design_hook_density(episode_path, duration),
     ]
-    # 生产规则（标记）
-    production_checks = [
-        check_production_chars_per_shot(episode_path),
-        check_production_fail_actions(episode_path),
-        check_production_warn_actions(episode_path),
-        check_production_camera_complexity(episode_path),
-        check_production_physical_interactions(episode_path),
-        check_production_empty_shot_ratio(episode_path, duration),
-    ]
 
-    design_fails = sum(1 for c in design_checks if not c['passed'] and c['severity'] == 'FAIL')
-    production_warns = sum(1 for c in production_checks if not c['passed'] and c['severity'] == 'WARN')
+    structure_fails = sum(1 for c in structure_checks if not c['passed'] and c['severity'] == 'FAIL')
+    visual_warns = sum(1 for c in visual_checks if not c['passed'] and c['severity'] == 'WARN')
+    reference_infos = sum(1 for c in reference_checks if not c['passed'])
 
     report = {
         'stage': '0.2→0.3',
-        'name': '设计/生产双层反馈门禁',
+        'name': '三层校验反馈门禁',
+        'version': 'v4.0',
         'timestamp': datetime.now().isoformat(),
         'project': str(project_dir),
         'episode': args.episode,
         'episode_file': str(episode_path),
         'duration': duration,
-        'design_checks': design_checks,
-        'production_checks': production_checks,
-        'design_fails': design_fails,
-        'production_warns': production_warns,
-        'passed': design_fails == 0,
-        'next_stage': '0.3 剧本编写' if design_fails == 0 else '0.2 分集规划修改',
-        'rule_version': f'stage0_rules v{STAGE0_RULES_VERSION}',
+        'layer1_structure': structure_checks,
+        'layer2_visual': visual_checks,
+        'layer3_reference': reference_checks,
+        'structure_fails': structure_fails,
+        'visual_warns': visual_warns,
+        'reference_infos': reference_infos,
+        'beats_found': structure_result['beats'],
+        'shot_order': structure_result['shot_order'],
+        'passed': structure_fails == 0,
+        'next_stage': '0.3 剧本编写' if structure_fails == 0 else '0.2 分集规划修改（补 beat 标签）',
+        'rule_version': f'stage0_rules v{STAGE0_RULES_VERSION} + beat_tags',
         'enabled_rules': enabled_rules('0.2_to_0.3'),
     }
 
@@ -632,21 +687,29 @@ def main():
     out_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
 
     # 打印
-    print(f"\n=== Stage 0.2→0.3 反馈门禁 ===")
+    print(f"\n=== Stage 0.2→0.3 三层校验 (v4.0) ===")
     print(f"剧本: {episode_path.name}（{duration}s）")
-    print(f"\n【设计规则】（阻塞 0.2→0.3）：")
-    for c in design_checks:
+
+    print(f"\n【第一层 结构骨架校验】（FAIL 阻塞）：")
+    for c in structure_checks:
         icon = '✓' if c['passed'] else '✗'
         print(f"  {icon} [{c['severity']}] {c['name']}: {c['detail']}")
-    print(f"\n【生产规则】（不阻塞，标记至 0.5 审查）：")
-    for c in production_checks:
+
+    print(f"\n【第二层 视觉可拍性校验】（WARN 不阻塞）：")
+    for c in visual_checks:
         icon = '✓' if c['passed'] else '⚠'
         print(f"  {icon} [{c['severity']}] {c['name']}: {c['detail']}")
-    print(f"\n报告: {out_path}")
-    print(f"总结: {design_fails} 设计 FAIL（阻塞） / {production_warns} 生产 WARN（不阻塞）")
-    print(f"建议: {'进 0.3 剧本编写' if design_fails == 0 else '退回 0.2 分集规划修改'}")
 
-    sys.exit(0 if design_fails == 0 else 1)
+    print(f"\n【第三层 节奏密度参考】（INFO 不拦截）：")
+    for c in reference_checks:
+        icon = '✓' if c['passed'] else '○'
+        print(f"  {icon} [{c['severity']}] {c['name']}: {c['detail']}")
+
+    print(f"\n报告: {out_path}")
+    print(f"总结: {structure_fails} 结构 FAIL（阻塞） / {visual_warns} 视觉 WARN（不阻塞） / {reference_infos} 参考超限（不拦截）")
+    print(f"建议: {'进 0.3 剧本编写' if structure_fails == 0 else '退回 0.2 补 beat 标签'}")
+
+    sys.exit(0 if structure_fails == 0 else 1)
 
 
 if __name__ == '__main__':

@@ -80,10 +80,11 @@ def check_chapter_count(novel_path: Path) -> dict:
                 chapter_marks.add(line[:50])
                 break
     count = len(chapter_marks)
-    passed = count >= 3
+    limit = readiness_threshold('novel_chapter_count') or 3
+    passed = count >= limit
     return {
         'name': '章节数',
-        'standard': '≥3 章',
+        'standard': f'≥{limit} 章',
         'value': count,
         'unit': '章',
         'passed': passed,
@@ -269,15 +270,16 @@ def check_satisfying_points(project_dir: Path) -> dict:
             items = re.findall(r'(?:^|\n)\s*[\d\-\*]+[\.、]?\s*([^\n]+)', m.group(1))
             items = [i.strip() for i in items if i.strip() and len(i.strip()) > 3]
             count = len(items)
-            passed = count >= 3
+            limit = readiness_threshold('satisfying_points') or 3
+            passed = count >= limit
             return {
-                'name': '爽点清单', 'standard': '≥3 个爽点',
+                'name': '爽点清单', 'standard': f'≥{limit} 个爽点',
                 'value': count, 'unit': '个',
                 'passed': passed, 'severity': 'FAIL' if not passed else 'INFO',
                 'detail': f'{count} 个爽点' if passed else f'仅 {count} 个'
             }
     return {
-        'name': '爽点清单', 'standard': '≥3 个爽点',
+        'name': '爽点清单', 'standard': f'≥{readiness_threshold("satisfying_points") or 3} 个爽点',
         'value': 0, 'unit': '个', 'passed': False, 'severity': 'FAIL',
         'detail': '未在 analysis_report.md 找到爽点章节'
     }
@@ -300,15 +302,16 @@ def check_hook_density(project_dir: Path) -> dict:
             items = re.findall(r'(?:^|\n)\s*[\d\-\*]+[\.、]?\s*([^\n]+)', m.group(1))
             items = [i.strip() for i in items if i.strip() and len(i.strip()) > 3]
             count = len(items)
-            passed = count >= 2
+            limit = readiness_threshold('hook_density') or 7
+            passed = count >= limit
             return {
-                'name': '钩子密度', 'standard': '≥2 个钩子',
+                'name': '钩子密度', 'standard': f'≥{limit} 个钩子',
                 'value': count, 'unit': '个',
                 'passed': passed, 'severity': 'FAIL' if not passed else 'INFO',
                 'detail': f'{count} 个钩子' if passed else f'仅 {count} 个'
             }
     return {
-        'name': '钩子密度', 'standard': '≥2 个钩子',
+        'name': '钩子密度', 'standard': f'≥{readiness_threshold("hook_density") or 7} 个钩子',
         'value': 0, 'unit': '个', 'passed': False, 'severity': 'FAIL',
         'detail': '未在 analysis_report.md 找到钩子章节'
     }

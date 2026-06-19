@@ -769,6 +769,154 @@ def analyze_market_potential(genre_result: dict, characters: list, conflicts: li
         "recommendation": "强烈推荐" if score >= 70 else "推荐" if score >= 50 else "谨慎考虑" if score >= 30 else "不建议"
     }
 
+
+def run_full_scan(novel_path: str, output_dir: str) -> dict:
+    """0.1a 全文扫描：扫完整小说，定位高潮段、冲突主线、节奏落点
+
+    产出三个文件：
+    - _full_scan.md：全文章节结构 + 3-5 个高潮段定位
+    - _conflict_map.md：核心冲突 1-2 个 + 副线 1-2 个
+    - _pacing_plan.md：每集要落在哪个高潮段
+
+    v3.1 落地 WORKFLOW.md 0.1a/0.1b 拆分
+    """
+    with open(novel_path, 'r', encoding='utf-8') as f:
+        text = f.read()
+
+    out = Path(output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+
+    # --- 章节切分 ---
+    chapter_pattern = re.compile(r'^第[一二三四五六七八九十百千零\d]+[章节回卷]', re.MULTILINE)
+    chapters = list(chapter_pattern.finditer(text))
+    chapter_count = len(chapters)
+
+    # 每章关键词密度统计（打斗/情绪/冲突词）
+    climax_keywords = re.compile(r'(怒|杀|战|爆发|震惊|不可能|怎么可能|跪|颤抖|突破|境界|法力|神通|剑|斩|轰|碎|血|死|危险|突然|猛然|异变)')
+    chapter_segments = []
+    for i, match in enumerate(chapters):
+        start = match.start()
+        end = chapters[i+1].start() if i+1 < len(chapters) else len(text)
+        chap_text = text[start:end]
+        chap_title = match.group(0).strip()
+        climax_hits = len(climax_keywords.findall(chap_text))
+        chapter_segments.append({
+            'title': chap_title,
+            'start': start,
+            'length': len(chap_text),
+            'climax_density': climax_hits,
+        })
+
+    # 按高潮密度排序，取 top 5
+    climax_segments = sorted(chapter_segments, key=lambda x: x['climax_density'], reverse=True)[:5]
+
+    # --- 冲突提取（复用已有函数） ---
+    conflicts = extract_conflicts(text)
+
+    # --- 写 _full_scan.md ---
+    full_scan_md = f"""# 全文扫描报告
+
+## 基本信息
+- 文件: {Path(novel_path).name}
+- 扫描时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
+- 总字数: {len(text)}
+- 章节数: {chapter_count}
+
+## 章节结构
+"""
+    for seg in chapter_segments:
+        density_bar = '█' * min(seg['climax_density'] // 5, 20)
+        full_scan_md += f"- {seg['title']} ({seg['length']}字, 高潮密度={seg['climax_density']}) {density_bar}\n"
+
+    full_scan_md += "\n## 高潮段定位（Top 5）\n\n"
+    full_scan_md += "> 以下章节高潮关键词密度最高，建议作为分集素材优先使用。\n\n"
+    for i, seg in enumerate(climax_segments, 1):
+        full_scan_md += f"### 高潮段 {i}: {seg['title']}\n"
+        full_scan_md += f"- 字数: {seg['length']}\n"
+        full_scan_md += f"- 高潮密度: {seg['climax_density']}\n"
+        # 取该章节前 200 字作为预览
+        preview_start = seg['start']
+        preview = text[preview_start:preview_start+200].replace('\n', ' ')
+        full_scan_md += f"- 预览: {preview}...\n\n"
+
+    full_scan_md += """## LLM 补充指引
+
+> 以上为脚本自动扫描结果。以下需要 LLM 介入补充：
+
+1. **每个高潮段的具体冲突点是什么？**（不是关键词密度，是剧情冲突）
+2. **高潮段之间的因果关系链**——为什么高潮段 A 导致了高潮段 B？
+3. **哪些日常章节可以删？**（无冲突、无爽点、无钩子的过渡章）
+4. **每集应该落在哪个高潮段？**（考虑情绪曲线和集数限制）
+"""
+
+    (out / '_full_scan.md').write_text(full_scan_md, encoding='utf-8')
+
+    # --- 写 _conflict_map.md ---
+    conflict_map_md = f"""# 冲突地图
+
+## 核心冲突（自动提取）
+"""
+    for i, c in enumerate(conflicts[:2], 1):
+        conflict_map_md += f"### 核心冲突 {i}: {c.get('description', c.get('type', str(c)[:100]))}\n\n"
+
+    conflict_map_md += """## 副线冲突（待 LLM 补充）
+
+> 自动提取可能遗漏副线冲突，LLM 应基于 _full_scan.md 的章节结构补充：
+
+1. 除核心冲突外，有哪些副线冲突？（角色间的、角色与社会环境的、角色内心的）
+2. 每条副线冲突在哪几个章节有体现？
+3. 副线冲突是否可以合并到主线以增强戏剧张力？
+
+## 冲突关系图（待 LLM 补充）
+
+> 画出冲突之间的关系：哪些冲突互相促进？哪些互相矛盾？哪些是表面冲突（实际指向更深层矛盾）？
+"""
+
+    (out / '_conflict_map.md').write_text(conflict_map_md, encoding='utf-8')
+
+    # --- 写 _pacing_plan.md ---
+    pacing_plan_md = f"""# 节奏规划
+
+## 基础数据
+- 总章节数: {chapter_count}
+- 高潮段数: {len(climax_segments)}
+- 建议集数: 待用户指定
+
+## 高潮段分配建议（待 LLM 补充）
+
+> 基于 _full_scan.md 的高潮段定位，LLM 应补充：
+
+1. 每集的核心情绪落点是什么？（爆发/反转/悬念/温情）
+2. 每集使用哪个高潮段？
+3. 集与集之间的情绪过渡如何处理？
+4. 付费卡点放在哪几集？
+
+## 情绪曲线参考
+
+```
+情绪强度
+  ↑
+10│     ╱╲      ╱╲
+  │    ╱  ╲    ╱  ╲
+ 5│   ╱    ╲  ╱    ╲
+  │  ╱      ╲╱      ╲
+ 0└──────────────────→ 集数
+   1  2  3  4  5  6
+```
+
+> 规则：每 3-5 集一个情绪高峰，低谷不能连续超过 2 集。
+> 高潮段分配应匹配情绪曲线的峰位置。
+"""
+
+    (out / '_pacing_plan.md').write_text(pacing_plan_md, encoding='utf-8')
+
+    return {
+        'chapter_count': chapter_count,
+        'climax_segments': climax_segments,
+        'conflicts': conflicts,
+    }
+
+
 def generate_report(novel_path: str, output_dir: str, project_dir: Path = None):
     """生成素材提取报告（非分析报告）"""
     if project_dir is None:
@@ -1164,9 +1312,20 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="从小说提取可拍素材（冲突/爽点/钩子/高张力片段+删除建议）")
     parser.add_argument("novel", help="小说文件路径")
     parser.add_argument("--output-dir", default="source", help="输出目录")
+    parser.add_argument("--phase", choices=["full-scan", "extract"], default="extract",
+                        help="full-scan: 0.1a 全文扫描; extract: 0.1b 素材提取（默认）")
     args = parser.parse_args()
 
-    result = generate_report(args.novel, args.output_dir)
+    if args.phase == "full-scan":
+        result = run_full_scan(args.novel, args.output_dir)
+        print(f"\n[0.1a] 全文扫描完成")
+        print(f"[章节] {result['chapter_count']} 章")
+        print(f"[高潮段] {len(result['climax_segments'])} 个候选")
+        print(f"[冲突] {len(result['conflicts'])} 处")
+        print(f"[产出] _full_scan.md / _conflict_map.md / _pacing_plan.md")
+        print(f"[下一步] 运行 --phase extract 进入 0.1b 素材提取")
+    else:
+        result = generate_report(args.novel, args.output_dir)
 
     # 输出关键结论
     print(f"\n[数据] 市场潜力: {result['market']['rating']} ({result['market']['score']}/100)")

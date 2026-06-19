@@ -989,3 +989,64 @@ Approved  : 18/18
 - **argparse nargs="+"** 是多值开关的最干净写法，避免手动解析 sys.argv
 - **provider_gate 是双字段设计**：image 和 video 独立门禁，6 张图重做不触发 video gate——分字段比单门禁灵活
 - **--force 配合自动备份**：避免 "rm -rf" 这种危险操作，但又不阻塞开发
+
+---
+
+## 2026-06-19 — 第十一轮: v4.0 Stage 0 三层校验重构
+
+### 08:37-09:00 beat 标签体系 + 三层校验落地
+
+**背景**：四部爆款剧本分析发现，成功剧本的共同点不是字数/镜头数/台词数达标，而是情绪节奏结构完整——开篇抓人、反差人设、打脸循环、反转节奏、悬念收尾。原 Stage 0 的 11 条数量阈值方向偏了，拦截了不该拦截的，漏了该拦的。
+
+**自渡拍板**（08:37）：
+1. beat 标签中英文都可以
+2. 打脸循环三段允许不连续但必须按顺序
+3. 反转组（reversal/reveal）设为硬门禁
+
+**改动** (7 个文件)：
+
+1. **`scripts/beat_tags.py`**（新建，11.6KB）
+   - beat 标签四组定义：开篇组(3)/打脸循环组(3)/反转组(2)/钩子组(4)
+   - 五条硬门禁校验函数：check_opening / check_hook / check_contrast / check_face_slap_cycle / check_reversal
+   - extract_beats() 从镜头标题行解析 [beat:xxx] 标签
+   - check_structure() 批量校验入口，返回 {checks, fails, passed, beats, shot_order}
+   - 打脸循环检测算法：按镜头顺序收集标签，验证 underestimated→demonstration→face_slap 顺序出现
+   - 反差人设检测：contrast 字段 / 关键词 / character_profiles.json 三路并行
+
+2. **`scripts/stage0_rules.py`**（修改）
+   - 版本号 3.2.3 → 4.0.0
+   - 新增规则分级：STRUCTURE_RULES(5条FAIL) / VISUAL_CHECK_RULES(7条WARN) / REFERENCE_RULES(8条INFO)
+   - 更新 ENABLED_RULES['0.2_to_0.3'] 添加 'structure' 规则
+
+3. **`scripts/check_0_2_to_0_3.py`**（修改）
+   - docstring 更新为 v4.0 三层校验
+   - import beat_tags.check_structure
+   - 加 GBK 终端保护（sys.stdout.reconfigure）
+   - 11 个 check 函数 severity 级别调整：
+     - 字数/场景/独白/台词/爽点/钩子密度：FAIL → INFO（不拦截）
+     - 视觉化密度/核心冲突/钩子存在/metadata/paywall：FAIL → WARN（不阻塞）
+     - 动作等级/同镜角色/运镜/物理交互/空镜率：保持 WARN（不阻塞）
+   - main() 重写：三层架构（layer1_structure / layer2_visual / layer3_reference）
+   - JSON 报告新增字段：version / beats_found / shot_order
+   - stdout 输出三层分组显示
+
+4. **`references/script-format-standard.md`**（修改）
+   - 新增 § 10.5 beat 标签体系
+   - 四组标签定义 + 示例 + 五条硬门禁说明
+
+5. **`WORKFLOW.md`**（修改）
+   - 0.2→0.3 门禁段落更新为 v4.0 三层校验
+
+6. **`scripts/adapt_novel.py`**（未变，v3.2.3 已改）
+7. **`scripts/check_stage0_readiness.py`**（未变，v3.2.3 已改）
+
+**验证**：
+- beat_tags.py 独立运行打印标签体系 ✓
+- check_0_2_to_0_3.py 端到端测试（5镜头带beat标签的测试剧本）：
+  - 第一层 5 条全通过（开篇奇观/结尾钩子/反差人设/打脸循环1次/反转1处）✓
+  - 第二层 1 WARN（视觉化密度不足，不阻塞）✓
+  - 第三层 2 超限（爽点密度/钩子密度，不拦截）✓
+  - EXIT CODE 0，建议进 0.3 ✓
+  - JSON 报告结构完整（version v4.0 / 5+11+6 条 / beats_found / shot_order）✓
+
+**tag**: v4.0.0（待提交）

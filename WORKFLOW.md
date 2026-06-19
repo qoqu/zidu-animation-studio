@@ -259,30 +259,42 @@ LLM 根据小说内容和用户设定的 `style_anchor`，产出叙事调性标�
 | 写入 | episode_plan.md + source/project_schedule.md |
 | 门禁 | 分集结构已确认，情绪曲线无违反规则（连续3集强度<5等），每集都基于提取的素材而非小说原文段落 |
 
-#### ⚡ 0.2→0.3 反馈门禁（设计可行性闭环）
+#### ⚡ 0.2→0.3 反馈门禁（v4.0 三层校验体系）
 
-**v3.1 重大改造**：规则**分两层**——设计规则（服务于故事质量）+ 生产规则（服务于 AI 可实现），**生产规则留到 Stage 0.5 再卡**（不在写作时压创作）。
+**v4.0 重大重构**：从「数量阈值拦截」改为「结构完整性校验」。基于四部爆款剧本分析：情绪节奏结构完整性 > 数量阈值。
 
-**工具**：`scripts/check_0_2_to_0_3.py`
+**三层校验**：
+- **第一层 结构骨架校验**（FAIL 阻塞）：5 条硬门禁，beat 标签校验
+- **第二层 视觉可拍性校验**（WARN 不阻塞）：视觉化密度/动作等级/同镜角色/运镜/物理交互/空镜率
+- **第三层 节奏密度参考**（INFO 不拦截）：字数/场景/台词/独白/旁白/爽点/钩子密度
+
+**beat 标签体系**：在镜头标题后加 `[beat:标签名]`，四组标签覆盖开篇/打脸循环/反转/钩子。详见 `references/script-format-standard.md` § 10.5。
+
+**工具**：`scripts/check_0_2_to_0_3.py` + `scripts/beat_tags.py`
 
 ```powershell
-python scripts\check_0_2_to_0_3.py <项目>
-  → 输出 source/_check_0_2_to_0_3.json
-  → 设计规则 ✗ → 退回 0.2
-  → 生产规则 ✗ → 标记但不阻塞（Stage 0.5 再处理）
+python scripts\check_0_2_to_0_3.py --project <项目> --episode 01
+  → 输出 source/_check_0_2_to_0_3_ep01.json
+  → 第一层 ✗ → 退回 0.2 补 beat 标签
+  → 第二层 ✗ → 标记但不阻塞
+  → 第三层 ✗ → 纯参考不拦截
 ```
 
 #### 设计规则（阻塞 0.2→0.3 门禁）
 
 | 检查项 | 30s 集阈值 | 60s 集阈值 | 长集阈值（≥3min） | 服务于 |
 |--------|-----------|-----------|-------------------|--------|
-| 场景数 | ≤4 场景/集 | ≤3 场景/集 | ≤3 场景/集 | 制作成本 |
-| 独角戏占比 | ≤30% | ≤20% | ≤20% | 故事节奏 |
-| 台词数 | ≤8 句/集 | ≤5 句/集 | ≤5 句/集 | 节奏控制 |
+| 场景数 | ≤3 场景/集 | ≤6 场景/集 | ≤6 场景/集 | 制作成本 |
+| 独角戏占比 | 按主技法分档 | 按主技法分档 | 按主技法分档 | 故事节奏 |
+| 台词数 | ≤50 句/集 | ≤30 句/集 | ≤30 句/集 | 节奏控制 |
 | 核心冲突 | 每集 1 个 | 每集 1 个 | 每集 1-2 个 | 故事聚焦 |
 | 钩子 | 每集末尾 | 每集末尾 | 每集末尾 | 留存 |
 | design.json 完整 | act/has_paywall/title/core_conflict/logline 齐全 | 同左 | 同左 | 调度可追踪 |
 | 付费集判定 | has_paywall 显式标记 | 同左 | 同左 | 商业化清晰 |
+| 字数 | ≤700 字 | ≤1500 字 | ≤1500 字 | 信息密度 |
+| 视觉化密度 | ≥15 关键词 | ≥15 关键词 | ≥15 关键词 | 可拍性 |
+| 爽点密度 | ≥3 关键词 | ≥3 关键词 | ≥3 关键词 | 爆款潜力 |
+| 钩子密度 | ≥7 关键词 | ≥7 关键词 | ≥7 关键词 | 留存力 |
 
 **门禁**：设计规则任一 ✗ → 退回 0.2 修改分集规划。
 
@@ -754,6 +766,7 @@ python scripts\orchestrator.py examples\demo_ep01
 
 - **v3.1** — Stage 0 治本：0.1 拆 0.1a 全文扫描 + 0.1b 素材提取；0.2 反馈门禁分设计规则/生产规则两栏；Stage 0.5 引入 check_producibility.py；orchestrator 加 `--stage0-strict` 模式；6 个 check_*.py 工具化（0.0 预检 / 0.1→0.2 / 0.2→0.3 / 0.3→0.4 / 0.4 视觉化 / 0.5 可生产性）
 - **v3.2** — **集中规则模块** `scripts/stage0_rules.py`：9 条规则（字数/视觉化/爽点/钩子/独白/旁白/角色/场景/Stage 0 12 项门禁）爆款实战标杆值集中声明，5 个 check 脚本 import 统一调用，避免各脚本阈值漂移。所有报告带 `rule_version: stage0_rules v3.2.0` + `enabled_rules` 阶段启用规则列表
+- **v3.2.3** — Stage 0 算法修正：① 字数算法改为只统计剧本正文（排除 markdown 元信息/格式标记），修复虚高 50%+；② 钩子关键词去掉裸 `？`（原匹配所有问句导致虚高），改为疑问句式组合；③ `check_stage0_readiness.py` 3 处硬编码改走 `readiness_threshold()`；④ `adapt_novel.py` 加 `--phase full-scan/extract` 参数，落地 0.1a/0.1b 拆分；⑤ WORKFLOW.md 设计规则表同步 stage0_rules 阈值
 - **v1.1.10** — GBK 治本：`scripts/common.py` 加 `setup_utf8_stdout()` 模块级副作用，36 个 `from scripts.common import` 脚本自动升级 UTF-8 保护
 - **v1.1.9** — State Machine + 命名对齐薄壳：新增 `docs/STATE_MACHINE.md`，`scripts/stage3_trial.py` / `scripts/stage7_trial.py` 命名对齐，A+C 选型 6 文档升级
 - **v1.1.8** — 视频链路落地：`scripts/video_provider.py` + `scripts/stage8_video_batch.py`，wan2.6 + wan2.7 双方案，orchestrator 加 Step 8
