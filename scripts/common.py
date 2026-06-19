@@ -32,6 +32,76 @@ setup_utf8_stdout()
 ROOT = Path(__file__).resolve().parents[1]
 VALID_STATUSES = {"draft", "needs_user_review", "approved", "rejected", "deprecated"}
 
+# ── 阿里云百炼可用模型清单 (2026-06-19 验证有额度) ──
+# 任何需要调 LLM 或生图的脚本，必须从这个清单选，不能猜。
+# 新增模型必须从百炼控制台验证额度后追加，并记录验证日期。
+BailianModels = {
+    # ── 图片生成 (qwen-image / wan-image 系列) ──
+    "qwen-image-edit-max":              {"type": "i2i",  "tier": "edit",   "verified": "2026-06-19"},
+    "qwen-image-edit-max-2026-01-16":   {"type": "i2i",  "tier": "edit",   "verified": "2026-06-19"},
+    "qwen-image-edit-plus":             {"type": "i2i",  "tier": "edit",   "verified": "2026-06-19"},
+    "qwen-image-edit":                  {"type": "i2i",  "tier": "edit",   "verified": "2026-06-19"},
+    "qwen-image-edit-plus-2025-12-15":  {"type": "i2i",  "tier": "edit",   "verified": "2026-06-19"},
+    "qwen-image-edit-plus-2025-10-30":  {"type": "i2i",  "tier": "edit",   "verified": "2026-06-19"},
+    "qwen-image-2.0-pro":               {"type": "t2i",  "tier": "pro",    "verified": "2026-06-19"},
+    "qwen-image-2.0-pro-2026-04-22":    {"type": "t2i",  "tier": "pro",    "verified": "2026-06-19"},
+    "qwen-image-2.0-pro-2026-03-03":    {"type": "t2i",  "tier": "pro",    "verified": "2026-06-19"},
+    "qwen-image-2.0":                   {"type": "t2i",  "tier": "std",    "verified": "2026-06-19"},
+    "qwen-image-2.0-2026-03-03":        {"type": "t2i",  "tier": "std",    "verified": "2026-06-19"},
+    "qwen-image-max":                   {"type": "t2i",  "tier": "max",    "verified": "2026-06-19"},
+    "qwen-image-max-2025-12-30":        {"type": "t2i",  "tier": "max",    "verified": "2026-06-19"},
+    "qwen-image-plus-2026-01-09":       {"type": "t2i",  "tier": "plus",   "verified": "2026-06-19"},
+    "qwen-image-plus":                  {"type": "t2i",  "tier": "plus",   "verified": "2026-06-19"},
+    "qwen-image":                       {"type": "t2i",  "tier": "std",    "verified": "2026-06-19"},
+    # ── 图片生成 (通义 wan 系列) ──
+    "z-image-turbo":                    {"type": "t2i",  "tier": "turbo",  "verified": "2026-06-19"},
+    "wan2.6-t2i":                       {"type": "t2i",  "tier": "std",    "verified": "2026-06-19"},
+    "wan2.5-t2i-preview":               {"type": "t2i",  "tier": "preview","verified": "2026-06-19"},
+    "wan2.2-t2i-plus":                  {"type": "t2i",  "tier": "plus",   "verified": "2026-06-19"},
+    "wan2.2-t2i-flash":                 {"type": "t2i",  "tier": "flash",  "verified": "2026-06-19"},
+    "wanx2.1-t2i-plus":                 {"type": "t2i",  "tier": "legacy", "verified": "2026-06-19"},
+    "wanx2.1-t2i-turbo":                {"type": "t2i",  "tier": "legacy", "verified": "2026-06-19"},
+    "wanx-v1":                          {"type": "t2i",  "tier": "legacy", "verified": "2026-06-19"},
+    "wan2.7-image":                     {"type": "t2i",  "tier": "std",    "verified": "2026-06-19"},
+    "wan2.6-image":                     {"type": "t2i",  "tier": "std",    "verified": "2026-06-19"},
+    "wan2.5-i2i-preview":               {"type": "i2i",  "tier": "preview","verified": "2026-06-19"},
+    "wanx2.1-imageedit":                {"type": "i2i",  "tier": "legacy", "verified": "2026-06-19"},
+    # ── 文本 LLM (qwen3.x / deepseek-v4) ──
+    "qwen3.7-plus":                     {"type": "chat", "tier": "plus",   "verified": "2026-06-19"},
+    "qwen3.7-plus-2026-05-26":          {"type": "chat", "tier": "plus",   "verified": "2026-06-19"},
+    "qwen3.7-max":                      {"type": "chat", "tier": "max",    "verified": "2026-06-19"},
+    "qwen3.7-max-2026-06-08":           {"type": "chat", "tier": "max",    "verified": "2026-06-19"},
+    "qwen3.7-max-preview":              {"type": "chat", "tier": "max",    "verified": "2026-06-19"},
+    "qwen3.7-max-2026-05-20":           {"type": "chat", "tier": "max",    "verified": "2026-06-19"},
+    "qwen3.7-max-2026-05-17":           {"type": "chat", "tier": "max",    "verified": "2026-06-19"},
+    "qwen3.6-plus-2026-04-02":          {"type": "chat", "tier": "plus",   "verified": "2026-06-19"},
+    "qwen3.6-max-preview":              {"type": "chat", "tier": "max",    "verified": "2026-06-19"},
+    "qwen3.6-flash":                    {"type": "chat", "tier": "flash",  "verified": "2026-06-19"},
+    "qwen3.6-flash-2026-04-16":         {"type": "chat", "tier": "flash",  "verified": "2026-06-19"},
+    "qwen3.6-27b":                      {"type": "chat", "tier": "std",    "verified": "2026-06-19"},
+    "qwen3.6-35b-a3b":                  {"type": "chat", "tier": "std",    "verified": "2026-06-19"},
+    "qwen3.6-plus":                     {"type": "chat", "tier": "plus",   "verified": "2026-06-19"},
+    "qwen3.5-plus-2026-04-20":          {"type": "chat", "tier": "plus",   "verified": "2026-06-19"},
+    "qwen3.5-plus-2026-02-15":          {"type": "chat", "tier": "plus",   "verified": "2026-06-19"},
+    "qwen3.5-plus":                     {"type": "chat", "tier": "plus",   "verified": "2026-06-19"},
+    "qwen3.5-27b":                      {"type": "chat", "tier": "std",    "verified": "2026-06-19"},
+    "qwen3.5-35b-a3b":                  {"type": "chat", "tier": "std",    "verified": "2026-06-19"},
+    "qwen3.5-122b-a10b":                {"type": "chat", "tier": "std",    "verified": "2026-06-19"},
+    "qwen3.5-397b-a17b":                {"type": "chat", "tier": "max",    "verified": "2026-06-19"},
+    "qwen3.5-flash":                    {"type": "chat", "tier": "flash",  "verified": "2026-06-19"},
+    "qwen3.5-flash-2026-02-23":         {"type": "chat", "tier": "flash",  "verified": "2026-06-19"},
+    "deepseek-v4-pro":                  {"type": "chat", "tier": "pro",    "verified": "2026-06-19"},
+    "deepseek-v4-flash":                {"type": "chat", "tier": "flash",  "verified": "2026-06-19"},
+}
+
+def get_bailian_models_by_type(model_type: str) -> list[str]:
+    """返回指定类型 (t2i / i2i) 的模型清单"""
+    return [m for m, info in BailianModels.items() if info["type"] == model_type]
+
+def is_bailian_model(model_name: str) -> bool:
+    """检查模型名是否在已验证的百炼清单里"""
+    return model_name in BailianModels
+
 # ── 加载约束数据 ──
 DEFAULT_RULES = ROOT / "rules" / "episode_constraints.json"
 

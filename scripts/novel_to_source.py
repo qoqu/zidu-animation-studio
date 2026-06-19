@@ -26,7 +26,7 @@ from common import setup_utf8_stdout  # noqa: E402
 
 setup_utf8_stdout()
 
-DEFAULT_MODEL = "qwen-plus"  # 够用，不贵
+DEFAULT_MODEL = "qwen3.5-flash"  # 2026-06-19 从 common.BailianModels 验证过有额度；flash 廉价适合大量提取
 
 
 def load_novel(novel_path: Path) -> str:
@@ -254,7 +254,12 @@ def main():
     ap.add_argument("novel", help="小说文件路径 (.txt 或 .md)")
     ap.add_argument("--project", default=".", help="项目目录（默认当前目录）")
     ap.add_argument("--name", default="", help="项目名称（默认取项目目录名）")
-    ap.add_argument("--model", default=DEFAULT_MODEL, help=f"LLM 模型（默认 {DEFAULT_MODEL}）")
+    # 验证模型在 BailianModels 已验证清单里
+    from common import is_bailian_model, BailianModels
+    if not is_bailian_model(DEFAULT_MODEL):
+        print(f"[FAIL] DEFAULT_MODEL '{DEFAULT_MODEL}' 不在已验证的 BailianModels 清单里")
+        sys.exit(1)
+    ap.add_argument("--model", default=DEFAULT_MODEL, help=f"LLM 模型（默认 {DEFAULT_MODEL}，必须从 common.BailianModels type=chat 选）")
     ap.add_argument("--section", choices=["characters", "scenes", "props", "all"],
                     default="all", help="只提取指定部分")
     args = ap.parse_args()
