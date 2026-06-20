@@ -95,7 +95,7 @@ python scripts\orchestrator.py projects\<slug>
 
 ### 🔴 铁律：小环节验证门禁（v4.0.1+）
 
-**每一个小环节完成后（含每一步、每一批、每一文件、每一镜头、每一脚本、每一阶段），必须按以下三问逐项验证，不通过不许进下一环节：**
+**每一个小环节完成后（含每一步、每一批、每一文件、每一镜头、每一脚本、每一阶段、**以及 stage0.0 → stage0.1a 这种细粒度子环节**），必须按以下三问逐项验证，不通过不许进下一环节：**
 
 1. **本环节 SOP 完全执行到位了吗？** — 对照 `WORKFLOW.md` 当前阶段的全部子步骤、check 脚本、门禁项，逐一勾对。漏一项视为本环节未完。
 2. **规则库完全调用了吗？** — 该环节涉及的所有 `references/*.md` / `scripts/stage0_rules.py` / `beat_tags.py` / `check_*.py` / `prompts/*` 必须主动读并引用结论。规则库覆盖该问题就引用规则库结论，不覆盖才自己判断并显式声明「规则库未覆盖」。
@@ -105,7 +105,7 @@ python scripts\orchestrator.py projects\<slug>
    - 门禁 FAIL 或 WARN 项的处理方式
 4. **如果需要交互确认，必须贴出文件地址方便查看。** — 任何「请确认」「请拍板」「请看」必须附带：① 完整文件绝对路径 ② 关键行号或章节锚点 ③ 用 1-2 句话指明要确认什么。不贴路径不算交互确认。
 
-**自检模板（每环节结束用）：**
+**自检模板（每环节结束用，粒度：stage0.0→stage0.1a 这种细子环节）：**
 ```
 [环节名] 完成自检
 ✅/❌ SOP 全部子步骤执行（漏：XXX）
@@ -114,6 +114,21 @@ python scripts\orchestrator.py projects\<slug>
    → 需要：贴文件地址 + 锚点 + 确认问题
    → 不需要：理由（数据已齐 / 规则库已盖 / 默认值）
 ```
+
+**粒度要求**：一个 stage 可能拆成多个子环节（stage0.0/0.1a/0.1b/0.2/0.3/0.4/0.5）。每个子环节完成都要走自检，不是一整个 stage 走一次。
+
+**铁律衍生：成功生成图片后必须记录参数 (v4.0.1+)**。任何调用百炼模型生成图片/视频成功后，必须把以下参数写入 `<project>/output/_generation_log.jsonl` (JSONL 格式，每行一条记录)：
+  - `timestamp`：ISO8601
+  - `stage`：项目阶段标签 (e.g. "stage7_batch_shot")
+  - `asset_id`：生成对象
+  - `model`：模型名（必须从 `common.BailianModels` 已验证清单中选）
+  - `params`：完整参数对象 (prompt, size, n, seed, any style/quality knobs)
+  - `output_path`：生成文件路径
+  - `cost_estimate_yuan`：预估费用 (元)
+  - `latency_ms`：调用耗时
+  - `result_status`：`success` / `failed` / `partial`
+
+铁律原因：不记录参数 = 不可复现。接下重画 / 调 prompt / A/B 对比时无数据可查。
 
 **违反此铁律算事故。** 不是"差不多就行"的事。
 

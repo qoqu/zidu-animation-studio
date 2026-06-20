@@ -1050,3 +1050,39 @@ Approved  : 18/18
   - JSON 报告结构完整（version v4.0 / 5+11+6 条 / beats_found / shot_order）✓
 
 **tag**: v4.0.0（待提交）
+
+---
+
+## 2026-06-20 — v4.0.4：novel_to_source.py 缓存层 + name 模糊匹配 + story 提取
+
+### 18:00-22:09 缓存层重写 + 三空节 LLM 提取
+
+- **文件**：`scripts/novel_to_source.py`
+- **类型**：功能增强 + bug 修复
+- **改动**：
+  1. **JSON 缓存层落地** — 新增 `_assets_cache.json`（`<project>/source/` 下），结构为 `{characters: [], scenes: [], props: [], meta: {}}`。每个资产条目带 `asset_id / name / description / _verified` 字段。`_verified` 锁定机制：人工 review 过的字段不会被后续 LLM 跑覆盖
+  2. **`merge_assets_by_id` → name 模糊匹配重写** — 原逻辑按 `asset_id` 完全匹配，但 LLM 每次提取无状态，编号漂移严重（伊莎贝拉夫人 C04→C05，逸轩 C05→C04）。新逻辑：精确 name 匹配 → 模糊匹配（jaccard + 包含关系，阈值 0.75）→ 分配新 ID（max_num+1，忽略 LLM 给的 ID）。包含关系直接给 0.95 分数
+  3. **`write_source_md` 函数签名改造** — 从接收 `characters/scenes/props` 三个 list 改成接收 `char_body/scene_body/prop_body` 三个已渲染字符串。新增 `section_block()` 辅助函数按节合并
+  4. **`--section story` 新增** — LLM 从小说文本提取一句话故事 / 剧情段落 / 视觉风格，写入 source.md 三空节。新增 `call_llm_for_story()` 函数
+  5. **`existing` 参数空壳 bug 修复** — 原 `write_source_md` 接收 `existing` 参数但完全不使用，三次分 section 跑会覆盖前一次的结果。改为按节合并
+- **原因**：
+  - LLM 无状态化导致同小说两次跑同资产，编号/名字/描述漂移。需要外部缓存层锚定
+  - `existing` 空壳 bug 导致 source.md 只剩最后一次跑的 section
+  - 三空节（一句话故事/剧情段落/视觉风格）需要从小说原生提取
+- **影响**：
+  - `novel_to_source.py` 支持增量补提（`--section characters` 只补角色，不影响场景和道具）
+  - 缓存是真相来源，source.md 是渲染产物。缓存完整即使 source.md 生成失败也不丢数据
+  - 三空节可从小说自动提取，也可手动覆盖
+- **验证**：
+  - 第一次跑（空缓存）：6 角色 + 6 场景 + 5 道具全部 `[new]` 入缓存 ✓
+  - 第二次跑（验证去重）：6 个角色全部 `[merged:0.95]`，无重复条目 ✓
+  - `--section story` 提取成功，三空节内容质量合理 ✓
+  - C06 玄铁（兵器/矿材被 LLM 误判为角色）已从缓存删除 ✓
+  - S07/S08 重复场景（与 S03/S04 同一场景不同名称变体）已清理 ✓
+- **已知限制**：
+  - 模糊匹配阈值 0.75 对"萧珩被毁的洞府" vs "萧珩洞府密室"这类同义变体仍可能误判为新条目
+  - C07 编号跳号（C06 删除后），不影响功能但视觉不连续
+  - `call_llm_for_extraction` 的 `response_format={"type": "json_object"}` 对 story 模式可能返回非预期结构，已做归一化处理
+- **资产最终状态**：6 角色 + 6 场景 + 6 道具 = 18 资产，全部在 source.md 中
+
+**tag**: v4.0.4（待提交）
