@@ -224,7 +224,7 @@ python scripts\compile_sop_html.py --serve --watch
   - 0.0 预检（12 项硬门禁）→ 0.1a 全文扫描 + 0.1b 冲突爽点钩子提取 + 0.1c 小说资产提取（**三路并行**）→ 反馈门禁 → 0.2 分集规划（全集骨架，不固定集数）→ 0.3a 单集剧本 → 0.3b per-episode 资产挑选（从全集 grep）→ 0.4 视觉化检查 → 0.5 可生产性审查 → Stage 1
   - 完整 0.0→0.5 流程图见 `WORKFLOW.md` `## Stage 0 全流程图` 章节
   - 资产挑选三路并行的原因：小说负责全量定义（角色外貌/场景陈设/道具描述），剧本只输出实际使用的资产。`compile_asset_manifest` + `merge_with_existing` 保留全量定义但只生产剧本实际需要的资产
-- **下版本预告** (v4.0.6)：`scripts/gen_episode_plan.py` 全集骨架生成器（OpenAI SDK + qwen3.7-plus，不需多接口适配，4类钩子选1、30s≤1 集/90s≤6 集/120s 集/1500 字下全集骨架、镜头数/时长档/角色数/beat 标签硬门禁）
+- **v4.0.6 已交付**：`scripts/gen_episode_plan.py` (12.4KB / 219 行) — Stage 0.2 全集骨架生成器（OpenAI SDK + qwen3.7-plus，4 类钩子选 1、不固定集数、镜头数/时长档/角色数/beat 标签硬门禁）
 - 脚本改动：
   - `scripts/adapt_novel.py` — 长人名提取修复（伊莎贝拉夫人 6-gram 滤碎片，4-gram/5-gram 取消"后面不接 CJK"边界）
   - `scripts/check_0_1_to_0_2.py` — GBK stdout 保护
@@ -235,7 +235,7 @@ python scripts\compile_sop_html.py --serve --watch
   - `AGENTS.md` — Stage 编号修复；v4.0.1-v4.0.5 章节
   - `SKILL.md` — v4.0.1-v4.0.5 章节
   - `QUICKSTART.md` — "14 Stage" → "15 Stage"；v4.0.1-v4.0.5 章节
-  - `用户手册.md` — Stage 0.5 从子节提升为独立 Stage 0.5；"14 Stage" → "15 Stage"；v4.0.1-v4.0.5 章节
+  - `用户手册.md` — Stage 5 后的重复 Stage 0.5 章节删除（位置错误：违反 Stage 0 末尾、Stage 1 之前 拍板）；"14 Stage" → "15 Stage"；v4.0.1-v4.0.5 章节
   - `CHANGELOG.md` — v4.0.4 SOP 修订条目
   - `WORKFLOW.md` — Stage 0 全流程图 v4.0.4 修订
 

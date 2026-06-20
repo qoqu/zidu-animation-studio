@@ -1116,3 +1116,94 @@ Approved  : 18/18
   - 频段调性还是 0.0 预检的阻塞项
 
 **tag**: 待补充（与上一条合并为 v4.0.4）
+
+---
+
+## 2026-06-20 — v4.0.5：Stage 0 SOP 修订补漏 + 5 文档深度同步
+
+### 00:00-00:58 v4.0.5 commit + tag
+
+- **Commit**: a13acaf (master)
+- **改动范围**:11 files, 309 insertions, 53 deletions
+- **脚本改动(4 文件)**:
+  - `scripts/adapt_novel.py` — 长人名提取修复(伊莎贝拉夫人 6-gram 滤碎片;trigram/speech 加分前过 is_substring_of_long 检查;4-gram/5-gram/6-gram 滑动窗加权最高)
+  - `scripts/check_0_1_to_0_2.py` — GBK stdout 保护
+  - `scripts/check_stage0_readiness.py` — 表格行匹配 + 调性多字段 + 主技法 fallback + readiness_threshold
+  - `sop_pipeline.html` — 时间戳更新
+- **文档改动(7 文件,v4.0.0 → v4.0.5)**:
+  - `README.md` — 当前版本 4.0.5;新增 v4.0.1-v4.0.5 章节;SOP 0.0→0.5 流程图引用;资产挑选三路并行说明;v4.0.6 gen_episode_plan.py 预告
+  - `AGENTS.md` — Stage 编号修复(5/5 重号 → 5/6/7...14/15);v4.0.1-v4.0.5 章节
+  - `SKILL.md` — v4.0.1-v4.0.5 章节
+  - `QUICKSTART.md` — '14 个 Stage' → '15 个 Stage';v4.0.1-v4.0.5 章节
+  - `用户手册.md` — Stage 5 后重复的 Stage 0.5 章节删除(位置错误:'Stage 0.5 统一在 Stage 0 末尾、Stage 1 之前');'14 个 Stage' → '15 个 Stage';v4.0.1-v4.0.5 章节
+  - `CHANGELOG.md` — v4.0.4 SOP 修订条目(WORKFLOW 0.1c/0.3b 章节 + 0.1a/b/c 三路并行全流程图)
+  - `WORKFLOW.md` — Stage 0 全流程图 v4.0.4 修订
+
+### 5 文档纠错详情
+
+- **AGENTS.md Stage 编号重复 bug**:原文 Stage 5 章节"Stage 5/5 重号"(写"5/5 完"应该是"5/6/7...14/15"),改为按 SOP 顺序排列
+- **用户手册 Stage 0.5 位置错误**:原文在 Stage 5 之后又有重复的 Stage 0.5 章节,违反拍板"Stage 0.5 统一在 Stage 0 末尾、Stage 1 之前",删除重复章节
+- **README/QUICKSTART/用户手册 14 Stage 改 15 Stage**:原数 14 个有漏,改为完整 15 个
+
+### 状态
+
+- **未推**:本地领先 origin/master 1 commit (a13acaf),v4.0.5 tag 未推
+- **给自渡 push 命令**:`git -C D:\Desktop\zidu-animation-studio push origin master --follow-tags`
+
+**tag**: v4.0.5(已 annotated,指向 a13acaf)
+
+---
+
+## 2026-06-21 — v4.0.6:Stage 0.2 全集骨架生成器
+
+### 01:09-01:30 v4.0.6 commit + tag 准备
+
+- **类型**:代码(新增 1 文件 + 4 文档纠错)
+- **背景**:
+  - v4.0.5 commit 时漏补 v4.0.5 章节(只补了 v4.0.4 SOP 修订条目)
+  - README v4.0.5 章节里"5 文档改动"段落错误描述用户手册为"Stage 0.5 从子节提升为独立"——实际用户手册已写"重复 Stage 0.5 章节删除"是正确的,只是 README 描述错了
+  - README v4.0.5 章节写"v4.0.6 gen_episode_plan.py 预告"——v4.0.6 commit 后改"已交付"
+  - gen_episode_plan.py docstring 写"v4.0.6 → v4.0.7"逻辑错(v4.0.5 是最新 commit,没有 v4.0.6 在先)
+
+### 改动范围
+
+- **新增**:`scripts/gen_episode_plan.py` (12.4KB / 219 行) — Stage 0.2 全集骨架生成器
+  - 基于 `references/script-format-standard.md` 全文规则 + `source/_full_scan.md` 高潮段定位 + `source.md` 剧情段落 + `source/character_profiles.md` 角色
+  - 调用 LLM(OpenAI SDK + qwen3.7-plus)拆出全集骨架
+  - **不固定集数**——按核心剧情拆,看能拍多少集(4-6 集)
+  - 4 类钩子"选 1"(suspense/crisis/mystery/twist)— 取代 v3.2.1 "每集 ≥3" 规则
+  - 单集时长分档:standard 90s/20-30 镜/500-700 字;opening/paywall 120s/20-38 镜/500-700 字
+  - 取消"单集 30s 漫剧"硬约束(v3.2 错误规则)→ 改为 90s/120s 分档
+  - beat 标签四组硬门禁(开篇组/打脸循环组/反转组/钩子组)
+  - 不创造新剧情铁律(必须从 source.md 已有剧情拆)
+  - 单镜物体数 ≤3、段内镜头密度 100字/5镜
+
+- **修改**:
+  - `gen_episode_plan.py` docstring — "v4.0.6 → v4.0.7" 改 "v4.0.6" 单一版本号 + 关键变更改 "v4.0.5 → v4.0.6"
+  - `CHANGELOG.md` — 补 v4.0.5 + v4.0.6 两章(本条 + 上一条)
+  - `README.md` — "v4.0.6 gen_episode_plan.py 预告" 改 "v4.0.6 已交付:scripts/gen_episode_plan.py 全集骨架生成器(12.4KB)";v4.0.5 章节"5 文档改动"段落里关于用户手册的错误描述"Stage 0.5 从子节提升为独立" 改 "Stage 5 后的重复 Stage 0.5 章节删除"
+
+### 使用方式
+
+```
+python scripts/gen_episode_plan.py --project <项目目录>
+```
+
+输入:
+- `<project>/source/_full_scan.md`(adapt_novel.py 0.1a 产物)
+- `<project>/source/analysis_report.md`(adapt_novel.py 0.1b 产物)
+- `<project>/source/source.md`(novel_to_source.py 0.1c 产物)
+- `<project>/source/character_profiles.md`
+- `<project>/source/_conflict_map.md`
+- `<project>/source/_pacing_plan.md`
+
+输出:
+- `<project>/source/episode_plan.md`(4-6 集全集骨架 + 情绪曲线 + 时长分档)
+
+### 状态
+
+- **未推**:v4.0.5 + v4.0.6 commit 完成后给自渡 push 命令
+- **v4.0.7+ 待拍板**:Stage 0.3a 单集剧本生成器、Stage 0.4 视觉化、Stage 0.5 可生产性审查
+
+**tag**: v4.0.6
+
