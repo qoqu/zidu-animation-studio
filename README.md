@@ -77,11 +77,11 @@ zidu-animation-studio/
 
 ## 版本
 
-当前版本：4.0.0
+当前版本：4.0.5
 
 ## SOP 可视化流水线
 
-项目提供一个交互式 HTML 页面，可视化展示完整工作流（14 个 Stage / 43 个脚本 / 25 道门禁）：
+项目提供一个交互式 HTML 页面，可视化展示完整工作流（15 个 Stage / 43 个脚本 / 25 道门禁）：
 
 ```
 sop_pipeline.html          # 浏览器直接打开，可视化的 SOP 流水线
@@ -191,9 +191,51 @@ python scripts\compile_sop_html.py --serve --watch
 
 ### v4.0 (三层资产管线 + SOP 可视化)
 - `scripts/novel_to_source.py`：小说 → 资产定义桥接（读前 30000 字 → LLM 提取角色/场景/道具 JSON → 写入 source/source.md + original_novel.md）
-- `scripts/compile_sop_html.py`：SOP 流水线可视化 HTML 生成器（14 Stage / 43 脚本 / 25 门禁，数据 Python dict 维护）
+- `scripts/compile_sop_html.py`：SOP 流水线可视化 HTML 生成器（15 Stage / 43 脚本 / 25 门禁，数据 Python dict 维护）
 - sop_pipeline.html：交互式流水线页面（搜索/展开/门禁标记/脚本弹窗，浏览器直接打开）
 - Layer 1/2/3 三层管线总图落地（剧情线 / 资产定义线 / 生产过滤线）
 - workload 文档清理 331MB（demo 项目 + 废弃脚本 + 临时文件）
 - git commit 854d41b + tag v4.0.0
+
+### v4.0.1 (小环节验证门禁铁律)
+- SKILL.md 铁律：每小环节 SOP 自检 + 规则库调阅 + 交互确认三件套（粒度到 stage0.0 / stage0.1a 这种子环节）
+- 交互确认必须贴文件地址（绝对路径 + 行号 + 确认问题 1-2 句）
+- 生成参数记录铁律：成功生成图片/视频后必须记录参数到 `<project>/output/_generation_log.jsonl`（model + size + seed + cost + prompt 摘要）
+
+### v4.0.2 (BailianModels 模型清单入库)
+- `scripts/common.py` 加 `BailianModels` 类：28 个 image 模型 + 29 个 chat 模型集中声明
+- 默认 chat 模型切到 `qwen3.5-flash`（更低成本 + 高可用）
+- SKILL.md 铁律补全：成功生成记录 `model / params / cost_estimate_yuan / latency_ms`
+
+### v4.0.3 (novel_to_source 默认模型切换)
+- `novel_to_source.py` 默认模型改为 `qwen3.7-plus`（qwen3.5 系列 403 free tier 耗尽，按模型独立计算非账户级开关）
+- 17 个资产定义写入 source.md（6 角色 + 6 场景 + 5 道具）
+- 修复 `write_source_md` 覆盖 bug（改为按节合并）
+- 学到：百炼 free tier 是单模型独立计算，403 时换不同代次模型而非怀疑账户级开关
+
+### v4.0.4 (novel_to_source 缓存层 + 模糊匹配)
+- `_assets_cache.json` 缓存层：`load_cache` / `save_cache` / `merge_assets_by_id`（基于名称模糊匹配，阈值 0.75）
+- 缓存污染修复：S07 / S08 合并到 S03 / S04；P06 保留
+- 资产稳定：18 资产（6 角色 + 6 场景 + 6 道具）
+- 新增 `--section story` 模式（`call_llm_for_story` + story prompt）
+
+### v4.0.5 (Stage 0 SOP 修订 + 5 文档同步)
+- **Stage 0 SOP 修订要点**：
+  - 0.0 预检（12 项硬门禁）→ 0.1a 全文扫描 + 0.1b 冲突爽点钩子提取 + 0.1c 小说资产提取（**三路并行**）→ 反馈门禁 → 0.2 分集规划（全集骨架，不固定集数）→ 0.3a 单集剧本 → 0.3b per-episode 资产挑选（从全集 grep）→ 0.4 视觉化检查 → 0.5 可生产性审查 → Stage 1
+  - 完整 0.0→0.5 流程图见 `WORKFLOW.md` `## Stage 0 全流程图` 章节
+  - 资产挑选三路并行的原因：小说负责全量定义（角色外貌/场景陈设/道具描述），剧本只输出实际使用的资产。`compile_asset_manifest` + `merge_with_existing` 保留全量定义但只生产剧本实际需要的资产
+- **下版本预告** (v4.0.6)：`scripts/gen_episode_plan.py` 全集骨架生成器（OpenAI SDK + qwen3.7-plus，不需多接口适配，4类钩子选1、30s≤1 集/90s≤6 集/120s 集/1500 字下全集骨架、镜头数/时长档/角色数/beat 标签硬门禁）
+- 脚本改动：
+  - `scripts/adapt_novel.py` — 长人名提取修复（伊莎贝拉夫人 6-gram 滤碎片，4-gram/5-gram 取消"后面不接 CJK"边界）
+  - `scripts/check_0_1_to_0_2.py` — GBK stdout 保护
+  - `scripts/check_stage0_readiness.py` — 表格行匹配 + 调性多字段 + 主技法 fallback + readiness_threshold
+  - `sop_pipeline.html` — 时间戳更新
+- 文档改动（v4.0.0 → v4.0.5）：
+  - `README.md` — 当前版本 4.0.5；新增 v4.0.1-v4.0.5 章节
+  - `AGENTS.md` — Stage 编号修复；v4.0.1-v4.0.5 章节
+  - `SKILL.md` — v4.0.1-v4.0.5 章节
+  - `QUICKSTART.md` — "14 Stage" → "15 Stage"；v4.0.1-v4.0.5 章节
+  - `用户手册.md` — Stage 0.5 从子节提升为独立 Stage 0.5；"14 Stage" → "15 Stage"；v4.0.1-v4.0.5 章节
+  - `CHANGELOG.md` — v4.0.4 SOP 修订条目
+  - `WORKFLOW.md` — Stage 0 全流程图 v4.0.4 修订
 

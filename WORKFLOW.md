@@ -174,6 +174,33 @@ python scripts/compile_asset_manifest.py <项目目录>
 
 目标：把故事（或小说原文）变成可生产输入 `source/source.md`。
 
+### Stage 0 全流程图（v4.0.4 修订）
+
+```
+0.0 预检（12项硬门禁）
+  ↓ 通过
+0.1a 全文扫描 ──┐  ←adapt_novel.py --phase full-scan
+                ├── 并行：0.1b 素材提取 + novel_to_source.py 全量资产
+0.1b 素材分析 ──┘  ←adapt_novel.py --phase extract
+  ↓ 0.1→0.2 反馈门禁（素材充分性）
+0.2 分集规划（episode_plan.md）
+  ↓ 0.2→0.3 三层校验（结构 / 视觉可拍性 / 节奏密度参考）
+0.3a 单集剧本（per-episode）
+  ↓
+0.3b per-episode 资产挑选（从 source.md 全集 grep 该集用到的 asset_id，写入该集 manifest）
+  ↓
+0.4 视觉化检查（13维）
+  ↓
+0.5 可生产性审查
+  ↓
+Stage 1 项目初始化
+```
+
+**关键设计**：
+- 0.1a/0.1b 和 novel_to_source.py **并行**：前者出剧情分析，后者出全量资产定义（角色/场景/道具），两者都用同一本小说做输入
+- novel_to_source.py 提取的资产必须是**全量**（不判断是否主线，小说里出现过的都收），保证 0.3b 不会漏
+- 0.3b 是极轻操作：从 source.md 全集 grep 该集出场的 asset_id，**不是新生成资产**，是挑选
+
 ### Stage 0.0 预检（启动 Stage 0 必跑）
 
 **目标**：检查小说素材就绪度，阻塞不通过则不进入 0.1。
@@ -248,6 +275,29 @@ python scripts\adapt_novel.py <小说文件> --phase extract
 ```
 
 **门禁**：跑出 `source/_check_0_1b.json`（PASS/FAIL）
+
+#### 0.1c 全量资产提取（与 0.1a/0.1b 并行）
+
+**目标**：从小说中提取**全量**角色/场景/道具的视觉定义，写入 `source/source.md` 的资产节。这一步是 0.3b 的**前置准备**——0.3b 单集剧本写完后，直接从 source.md 全集里 grep 该集用到的 asset_id，不需要回头再跑一次 LLM。
+
+**为什么是并行而不是 0.3b 之前再跑**：资产定义的全集版本与剧情分析是**不同维度**——一个是"这本小说里有什么样的演员/场景/道具"，一个是"这本小说里讲什么故事"。两者用同一本小说做输入但概念上独立，强行排序会浪费一次 LLM 调用。
+
+**工具**：`scripts/novel_to_source.py`
+
+```powershell
+python scripts\novel_to_source.py <小说文件>
+  → 读小说前 30000 字
+  → LLM 提取角色 / 场景 / 道具 三个 section 的 JSON 定义
+  → 写入 source/source.md（含三类资产的可读 Markdown 块）
+  → source/_assets_cache.json 缓存增量（重跑不丢 review 过的人工修订）
+```
+
+**关键约束**：
+- 提取必须是**全量**：不判断"是否主线"或"是否高频出现"，小说里出现过的角色/场景/道具都收
+- 重跑逻辑：基于 `source/_assets_cache.json` 缓存做模糊匹配去重（jaccard 阈值 0.75），asset_id 分配后不漂移
+- 跟 0.1b 关系：两者并行跑、不互相依赖。0.1b 出 analysis_report.md，0.1c 出 source.md 的资产节
+
+**门禁**：source.md 资产节内容已 review，0.1→0.2 反馈门禁检查 source.md 存在 + 资产数 ≥ 3 角色 + ≥ 3 场景 + ≥ 3 道具
 
 #### 原"不是分析，是采素材"原则
 
@@ -399,6 +449,30 @@ python scripts\check_0_2_to_0_3.py --project <项目> --episode 01
 | 你决策 | 逐集确认，指出需要修改的镜头、台词或节奏问题。**重点检查**：是否有多余独角戏？是否塞了原文里不该保留的内容？ |
 | 写入 | 剧本文件，格式标记使用创作期 `※` 系统 |
 | 门禁 | 没有从原文照搬的段落、独角戏≤总镜头20%、所有❌等级动作已退回改写、⚠️等级动作有拆解方案；台词数量按场景类型控制在合理范围 |
+
+### 0.3b per-episode 资产挑选（从全集 grep）
+
+**目标**：单集剧本写完后，从 0.1c 产出的 `source/source.md` 全量资产里挑选该集**实际出场**的角色/场景/道具，写入该集独立的 `episodes/epNN/assets.md`。这一阶段不产生新资产，只做挑选。
+
+**为什么是轻操作**：剧本已经决定了这一集演什么。在 source.md 全集里 grep 出场的 asset_id，本质是字符串匹配 + 手工校对，不调 LLM。
+
+**输入**：
+- `source/source.md`（0.1c 产出的全集资产定义）
+- `source/episodes/epNN/script.md`（0.3a 写完的单集剧本）
+
+**输出**：
+- `source/episodes/epNN/assets.md`（该集用到的 asset_id 列表 + 简短描述 + source.md 全文引用）
+
+**工具**：
+```powershell
+python scripts\compile_asset_manifest.py <项目目录> --episode 01
+  → 读 source.md 全集 + ep01/script.md
+  → grep 出场 asset_id
+  → 合并已有 approved 资产（如有）
+  → 输出 ctl/asset_manifest.json（ep01 子集）
+```
+
+**门禁**：ep01/assets.md 至少含 1 个 character + 1 个 scene（独角戏集至少 1 个 character + 1 个 scene），否则阻塞进 Stage 1。
 
 #### ⚡ 0.3→0.4 反馈门禁（剧本质量闭环）
 

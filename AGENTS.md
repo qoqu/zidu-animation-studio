@@ -28,16 +28,16 @@
 3. **Stage 0.5 小说→资产定义**（v4.0+）：`novel_to_source.py` 从原文提取角色/场景/道具写入 source/source.md，发生在剧本定稿之后、项目初始化之前
 4. **Stage 1 项目初始化**
 5. **Stage 2 资产清单**
-5. **Stage 3 角色母图 / 身份板 Gate**
-6. **Stage 3.5 场景母图 / 关键视觉 Gate**
-7. **Stage 4 故事板 Gate**（含资产绑定检查）
-8. **Stage 5 Prompt 编译**（含动作难度等级复查）
-9. **Stage 6 Provider Gate**
-10. **Stage 7 图像 / 视频生成**（试生成 → review → 批量分批，区分镜头类型选择首帧/首尾帧/两图拼接策略）
-11. **Stage 8 Review / Asset Version Gate**
-12. **Stage 9 交付打包**
-13. **Stage 10 后期剪辑**（筛选粗剪 → 精剪转场 → 配乐 → 终版导出）
-14. **Stage 11 Phase 3 治理层 (v1.1.3+)**：跨集继承 (`spec_generator --from`) + 一键跑全链 (`orchestrator` 9 步流程)
+6. **Stage 3 角色母图 / 身份板 Gate**
+7. **Stage 3.5 场景母图 / 关键视觉 Gate**
+8. **Stage 4 故事板 Gate**（含资产绑定检查）
+9. **Stage 5 Prompt 编译**（含动作难度等级复查）
+10. **Stage 6 Provider Gate**
+11. **Stage 7 图像 / 视频生成**（试生成 → review → 批量分批，区分镜头类型选择首帧/首尾帧/两图拼接策略）
+12. **Stage 8 Review / Asset Version Gate**
+13. **Stage 9 交付打包**
+14. **Stage 10 后期剪辑**（筛选粗剪 → 精剪转场 → 配乐 → 终版导出）
+15. **Stage 11 Phase 3 治理层 (v1.1.3+)**：跨集继承 (`spec_generator --from`) + 一键跑全链 (`orchestrator` 9 步流程)
 
 **子流程选择**：
 - 完整项目走 Stage 0-10
@@ -126,6 +126,11 @@
 
 ## 版本
 
+- **v4.0.5** — Stage 0 SOP 修订（adapt_novel.py 长人名提取修复 + 3 check 脚本优化 + 5 文档同步 v4.0.0 → v4.0.5）；Stage 编号修复（Stage 5 重复 5）
+- **v4.0.4** — novel_to_source 缓存层（_assets_cache.json）+ 名称模糊匹配（阈值 0.75）+ story 提取模式
+- **v4.0.3** — novel_to_source 默认模型切 qwen3.7-plus（qwen3.5 系列 403 free tier 耗尽）；17 资产定义写入 source.md
+- **v4.0.2** — BailianModels 模型清单（28 image+29 chat）入库 common.py；默认 qwen3.5-flash；生成参数记录铁律
+- **v4.0.1** — SKILL.md 铁律：每小环节 SOP 自检 + 规则库调阅 + 交互确认（必须贴文件地址）
 - **v4.0.0** — 三层资产管线 + SOP 可视化 + Stage 0 beat 标签/硬门禁重构
 - **v3.2.2** — stage0_rules.py 规则集中化
 - **v1.1.10** — GBK 治本

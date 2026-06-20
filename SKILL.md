@@ -167,7 +167,11 @@ python scripts\orchestrator.py projects\<slug>
 
 ## 版本
 
-- **v4.0.1** — SKILL.md 铁律：每小环节 SOP 自检 + 规则库调阅 + 交互确认（必须贴文件地址）
+- **v4.0.5** — Stage 0 SOP 修订（adapt_novel.py 长人名提取修复 + check_0_1_to_0_2.py GBK stdout 保护 + check_stage0_readiness.py 表格行匹配/调性多字段/主技法 fallback/readiness_threshold + sop_pipeline.html 时间戳）+ 5 文档同步 v4.0.0 → v4.0.5
+- **v4.0.4** — novel_to_source 缓存层（_assets_cache.json）+ 名称模糊匹配（阈值 0.75）+ story 提取模式（call_llm_for_story）
+- **v4.0.3** — novel_to_source 默认模型切 qwen3.7-plus（qwen3.5 系列 403 free tier 耗尽）；17 资产定义写入 source.md；write_source_md 按节合并
+- **v4.0.2** — BailianModels 模型清单（28 image+29 chat）入库 common.py；默认 qwen3.5-flash；生成参数记录铁律
+- **v4.0.1** — SKILL.md 铁律：每小环节 SOP 自检 + 规则库调阅 + 交互确认（必须贴文件地址）；生成参数记录日志（_generation_log.jsonl）
 - **v4.0.0** — 三层资产管线（novel_to_source.py）+ SOP 可视化（compile_sop_html.py）+ Stage 0 beat 标签体系/硬门禁重构
 - **v3.2.2** — stage0_rules.py 规则集中化 + beat_tags.py + 10 处硬编码迁移
 - **v1.1.10** — GBK 治本

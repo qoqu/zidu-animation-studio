@@ -361,6 +361,11 @@ def check_tone_confirmed(project_dir: Path) -> dict:
 
 
 def main():
+    try:
+        sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+        sys.stderr.reconfigure(encoding='utf-8', errors='replace')
+    except Exception:
+        pass
     ap = argparse.ArgumentParser(description='Stage 0.1→0.2 反馈门禁 — 素材充分性闭环')
     ap.add_argument('--project', default='.', help='项目目录')
     args = ap.parse_args()

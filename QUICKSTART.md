@@ -181,7 +181,7 @@ python scripts\compile_sop_html.py --serve
 python scripts\compile_sop_html.py --serve --watch
 ```
 
-14 个 Stage / 43 个脚本 / 25 道门禁，支持搜索/展开/门禁标记/脚本弹窗。零额外依赖（--watch 建议 `pip install watchdog`）。
+15 个 Stage / 43 个脚本 / 25 道门禁，支持搜索/展开/门禁标记/脚本弹窗。零额外依赖（--watch 建议 `pip install watchdog`）。
 
 ## Stage 0 情绪节拍标签 (v4.0+)
 
@@ -200,6 +200,11 @@ python scripts\compile_sop_html.py --serve --watch
 
 ## 版本
 
+- **v4.0.5** — Stage 0 SOP 修订（adapt_novel.py 长人名提取修复 + 3 check 脚本优化）+ 5 文档同步 v4.0.0 → v4.0.5
+- **v4.0.4** — novel_to_source 缓存层 + 名称模糊匹配 + story 提取模式
+- **v4.0.3** — novel_to_source 默认模型切 qwen3.7-plus；17 资产定义写入 source.md
+- **v4.0.2** — BailianModels 模型清单入库 common.py；默认 qwen3.5-flash；生成参数记录铁律
+- **v4.0.1** — SKILL.md 铁律：每小环节 SOP 自检 + 规则库调阅 + 交互确认（必须贴文件地址）
 - **v4.0.0** — 三层资产管线（novel_to_source.py）+ SOP 可视化（compile_sop_html.py）+ Stage 0 beat 标签体系（beat_tags.py）, 5 硬门禁重构
 - **v3.2.2** — 规则集中化 + beat_tags.py 初版
 - **v1.1.10** — GBK 治本

@@ -1,4 +1,4 @@
-"""Stage 0.0 预检 — 检查小说素材就绪度，阻塞不通过则不进入 0.1
+﻿"""Stage 0.0 预检 — 检查小说素材就绪度，阻塞不通过则不进入 0.1
 
 v3.1 Stage 0 治本改造产物
 
@@ -37,7 +37,7 @@ from datetime import datetime
 # 引入集中规则（本阶段启用：word_count + stage0_12）
 from stage0_rules import (
     word_count_max, STAGE0_RULES_VERSION, STAGE0_READINESS_12,
-    enabled_rules,
+    enabled_rules, readiness_threshold,
 )
 
 # 让子进程 `python scripts/xxx.py` 也能找到 stage0_rules（cwd 不在 scripts/ 时）
@@ -172,7 +172,7 @@ def check_tone_confirmed(project_dir: Path) -> dict:
         spec = json.loads(spec_path.read_text(encoding='utf-8'))
         tone = spec.get('genre', {}).get('narrative_tone', {})
         confirmed = tone.get('user_confirmed', False) if isinstance(tone, dict) else False
-        tone_text = tone.get('description', '') if isinstance(tone, dict) else str(tone)
+        tone_text = tone.get('label') or tone.get('description') or tone.get('atmosphere') or '' if isinstance(tone, dict) else str(tone)
         passed = confirmed
         return {
             'name': '调性确认',
@@ -267,8 +267,13 @@ def check_satisfying_points(project_dir: Path) -> dict:
     for pat in patterns:
         m = re.search(pat + r'[^\n]*\n+([\s\S]*?)(?=\n##|\Z)', text)
         if m:
-            items = re.findall(r'(?:^|\n)\s*[\d\-\*]+[\.、]?\s*([^\n]+)', m.group(1))
-            items = [i.strip() for i in items if i.strip() and len(i.strip()) > 3]
+            # 优先匹配表格行 | # | xxx |，匹配不到再匹配列表行
+            table_rows = re.findall(r'(?:^|\n)\|\s*\d+\s*\|', m.group(1))
+            if table_rows:
+                items = table_rows
+            else:
+                items = re.findall(r'(?:^|\n)\s*[\d\-\*]+[\.、]?\s*([^\n]+)', m.group(1))
+                items = [i.strip() for i in items if i.strip() and len(i.strip()) > 3]
             count = len(items)
             limit = readiness_threshold('satisfying_points') or 3
             passed = count >= limit
@@ -299,8 +304,13 @@ def check_hook_density(project_dir: Path) -> dict:
     for pat in patterns:
         m = re.search(pat + r'[^\n]*\n+([\s\S]*?)(?=\n##|\Z)', text)
         if m:
-            items = re.findall(r'(?:^|\n)\s*[\d\-\*]+[\.、]?\s*([^\n]+)', m.group(1))
-            items = [i.strip() for i in items if i.strip() and len(i.strip()) > 3]
+            # 优先匹配表格行 | # | xxx |，匹配不到再匹配列表行
+            table_rows = re.findall(r'(?:^|\n)\|\s*\d+\s*\|', m.group(1))
+            if table_rows:
+                items = table_rows
+            else:
+                items = re.findall(r'(?:^|\n)\s*[\d\-\*]+[\.、]?\s*([^\n]+)', m.group(1))
+                items = [i.strip() for i in items if i.strip() and len(i.strip()) > 3]
             count = len(items)
             limit = readiness_threshold('hook_density') or 7
             passed = count >= limit
@@ -354,8 +364,13 @@ def check_high_tension_scenes(project_dir: Path) -> dict:
     for pat in patterns:
         m = re.search(pat + r'[^\n]*\n+([\s\S]*?)(?=\n##|\Z)', text)
         if m:
-            items = re.findall(r'(?:^|\n)\s*[\d\-\*]+[\.、]?\s*([^\n]+)', m.group(1))
-            items = [i.strip() for i in items if i.strip() and len(i.strip()) > 3]
+            # 优先匹配表格行 | # | xxx |，匹配不到再匹配列表行
+            table_rows = re.findall(r'(?:^|\n)\|\s*\d+\s*\|', m.group(1))
+            if table_rows:
+                items = table_rows
+            else:
+                items = re.findall(r'(?:^|\n)\s*[\d\-\*]+[\.、]?\s*([^\n]+)', m.group(1))
+                items = [i.strip() for i in items if i.strip() and len(i.strip()) > 3]
             count = len(items)
             ts_limit = readiness_threshold('high_tension_scenes') or 3
             passed = count >= ts_limit
@@ -384,7 +399,7 @@ def check_narrative_technique(project_dir: Path) -> dict:
         }
     try:
         spec = json.loads(spec_path.read_text(encoding='utf-8'))
-        tech = spec.get('narrative', {}).get('technique')
+        tech = spec.get('narrative', {}).get('technique') or spec.get('genre', {}).get('technique_default')
         if tech:
             return {
                 'name': '主技法', 'standard': 'narrative.technique 已指定',
@@ -416,6 +431,13 @@ def check_narrative_technique(project_dir: Path) -> dict:
 
 
 def main():
+    # GBK 终端保护（必须在 print 之前）
+    try:
+        sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+        sys.stderr.reconfigure(encoding='utf-8', errors='replace')
+    except Exception:
+        pass
+
     ap = argparse.ArgumentParser(description='Stage 0.0 预检 — 检查小说素材就绪度')
     ap.add_argument('novel', help='小说文件路径')
     ap.add_argument('--project', default='.', help='项目目录（默认当前目录）')

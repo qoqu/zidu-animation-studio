@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """
 小说素材提取脚本 - 采素材版
 功能:不分析小说,而是提取可拍的素材——核心冲突、爽点、钩子、高张力片段
@@ -201,14 +201,28 @@ def analyze_genre(text: str) -> dict:
 
 
 def extract_characters(text: str) -> list:
-    """提取角色信息"""
-    # 方法1: 找"XX说/道/问"等对话引导模式
-    speech_pattern = re.compile(r'([\u4e00-\u9fa5]{2,4})(?:说|道|问|答|喊|叫|冷笑|怒道|思忖|吩咐|命令|开口)')
+    """提取角色信息
+
+    v4.0.5 修复：长人名（"伊莎贝拉夫人"）被 trigram 滑动窗拆成 "伊莎贝" / "莎贝拉" /
+    "贝拉夫" / "拉夫人" 四个碎片，部分碎片被误判为独立人名。修法：
+    1) speech_pattern 上限 4 → 5，捕到 "伊莎贝拉夫人说"
+    2) 增加 4-gram 和 5-gram 滑动窗，捕长人名
+    3) 合并时 5-gram / 4-gram 加权最高（高于 trigram 和 speech）
+    4) trigram / speech 加分前过 is_substring_of_long 检查，碎片跳过
+    """
+    # 方法1: 找"XX说/道/问"等对话引导模式（上限改为5，捕长人名）
+    speech_pattern = re.compile(r'([\u4e00-\u9fa5]{2,5})(?:说|道|问|答|喊|叫|冷笑|怒道|思忖|吩咐|命令|开口)')
     speech_chars = speech_pattern.findall(text)
 
-    # 方法2: 扫全文中高频3字中文串(捕获叙述中出现的人名)
+    # 方法2: 扫全文中高频 3-6 字中文串（捕捉 "伊莎贝拉" / "伊莎贝拉夫人" 这类长人名）
     trigram_pattern = re.compile(r'([\u4e00-\u9fa5]{3})')
+    fourgram_pattern = re.compile(r'([\u4e00-\u9fa5]{4})')
+    fivegram_pattern = re.compile(r'([\u4e00-\u9fa5]{5})')
+    sixgram_pattern = re.compile(r'([\u4e00-\u9fa5]{6})')
     all_trigrams = trigram_pattern.findall(text)
+    all_fourgrams = fourgram_pattern.findall(text)
+    all_fivegrams = fivegram_pattern.findall(text)
+    all_sixgrams = sixgram_pattern.findall(text)
 
     # 虚词/代词前缀(去掉虚词开头的碎片)
     INVALID_PREFIXES = set("我你他她它俺咱这不也还就都只才又再已可没被把让与跟和或但却而因所虽便能会要想该应是")
@@ -250,12 +264,55 @@ def extract_characters(text: str) -> list:
             return False
         return True
 
-    # 统计 trigram 频率
+    # 统计 trigram 频率（用边界法，避免长人名内部子串被重复计）
+    # "独立 trigram" = 前后是中英文标点/非汉字字符
     trigram_freq = {}
-    for t in all_trigrams:
+    for m in trigram_pattern.finditer(text):
+        w = m.group(1)
+        if not is_valid_name(w):
+            continue
+        start, end = m.start(), m.end()
+        prev_ch = text[start - 1] if start > 0 else ''
+        next_ch = text[end] if end < len(text) else ''
+        # 边界判断：前后必须是标点/非汉字 才算"独立词"
+        prev_is_cjk = '\u4e00' <= prev_ch <= '\u9fff'
+        next_is_cjk = '\u4e00' <= next_ch <= '\u9fff'
+        if prev_is_cjk or next_is_cjk:
+            # trigram 是更长汉字段的内部切片，跳过不计
+            continue
+        trigram_freq[w] = trigram_freq.get(w, 0) + 1
+
+    # 统计 4-gram / 5-gram / 6-gram（长人名）—— 取消边界判断，无脑算 freq
+    # 理由：长人名（"伊莎贝拉夫人"）大多在句子中间，前后必是 CJK
+    # 用 long_name_set 跟 trigram 比对去重即可
+    fourgram_freq = {}
+    for t in all_fourgrams:
         w = t.strip()
         if is_valid_name(w):
-            trigram_freq[w] = trigram_freq.get(w, 0) + 1
+            fourgram_freq[w] = fourgram_freq.get(w, 0) + 1
+    fivegram_freq = {}
+    for t in all_fivegrams:
+        w = t.strip()
+        if is_valid_name(w):
+            fivegram_freq[w] = fivegram_freq.get(w, 0) + 1
+    sixgram_freq = {}
+    for t in all_sixgrams:
+        w = t.strip()
+        if is_valid_name(w):
+            sixgram_freq[w] = sixgram_freq.get(w, 0) + 1
+
+    # 建立"长人名"集合：6-gram ≥1 + 5-gram ≥2 + 4-gram ≥2
+    # 门槛低，依赖 is_valid_name + is_substring_of_long 互相对抗
+    long_name_set = set()
+    for w, f in sixgram_freq.items():
+        if f >= 1:
+            long_name_set.add(w)
+    for w, f in fivegram_freq.items():
+        if f >= 2:
+            long_name_set.add(w)
+    for w, f in fourgram_freq.items():
+        if f >= 2:
+            long_name_set.add(w)
 
     # 统计语音引导器检测到的名称
     speech_freq = {}
@@ -264,17 +321,35 @@ def extract_characters(text: str) -> list:
         if is_valid_name(c):
             speech_freq[c] = speech_freq.get(c, 0) + 1
 
-    # 合并:3 字 trigram(加权稍低,防止误匹配超过实际名称),语音检测加权更高
+    # 碎片过滤：如果 trigram / speech 是长人名的子串，跳过
+    def is_substring_of_long(w: str) -> bool:
+        for ln in long_name_set:
+            if w in ln:
+                return True
+        return False
+
+    # 合并:长人名加权最高,语音其次,trigram 最低;trigram / speech 过碎片过滤
+    # 4+gram 也要过过滤:如果其本身是另一个长人名的真子串,跳过(只保留最长串)
     char_freq = {}
+    for w, f in sixgram_freq.items():
+        if f >= 1:
+            char_freq[w] = char_freq.get(w, 0) + f * 10
+    for w, f in fivegram_freq.items():
+        if f >= 2 and not is_substring_of_long(w):
+            char_freq[w] = char_freq.get(w, 0) + f * 7
+    for w, f in fourgram_freq.items():
+        if f >= 2 and not is_substring_of_long(w):
+            char_freq[w] = char_freq.get(w, 0) + f * 5
     for w, f in trigram_freq.items():
-        if len(w) == 3:
+        if len(w) == 3 and not is_substring_of_long(w):
             char_freq[w] = char_freq.get(w, 0) + f * 2  # trigram baseline
     for w, f in speech_freq.items():
-        char_freq[w] = char_freq.get(w, 0) + f * 5  # speech-weighted (strong evidence)
+        if not is_substring_of_long(w):
+            char_freq[w] = char_freq.get(w, 0) + f * 5  # speech-weighted (strong evidence)
 
     # 也搜索 2 字名称(从语音检测中取)
     for w, f in speech_freq.items():
-        if len(w) == 2 and f >= 2:
+        if len(w) == 2 and f >= 2 and not is_substring_of_long(w):
             char_freq[w] = char_freq.get(w, 0) + f * 3
 
     # 取前10个高频角色
