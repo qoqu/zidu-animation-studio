@@ -239,3 +239,53 @@ python scripts\compile_sop_html.py --serve --watch
   - `CHANGELOG.md` — v4.0.4 SOP 修订条目
   - `WORKFLOW.md` — Stage 0 全流程图 v4.0.4 修订
 
+### v4.0.6 (Stage 0.2 全集骨架生成器)
+- 新建 `scripts/gen_episode_plan.py`（12.4KB / 219 行）— Stage 0.2 全集骨架生成器
+  - OpenAI SDK + qwen3.7-plus 后端
+  - 4 类钩子选 1（hook_suspense / crisis / mystery / twist）
+  - 不固定集数（5 集软约束，从原始 v0.1 R1 重置版）
+  - 90s 标准集 / 120s 首集或付费点集
+  - 镜头数 / 时长档 / 角色数 / beat 标签硬门禁
+- 脚本改动：
+  - `scripts/adapt_novel.py` — 长人名提取修复（伊莎贝拉夫人 6-gram 滤碎片，4-gram/5-gram 取消"后面不接 CJK"边界）
+  - `scripts/check_0_1_to_0_2.py` — GBK stdout 保护
+  - `scripts/check_stage0_readiness.py` — 表格行匹配 + 调性多字段 + 主技法 fallback + readiness_threshold
+  - `sop_pipeline.html` — 时间戳更新
+- 决策：
+  - 单集时长：30s 旧规则 → 90s 标准 / 120s 首集/付费点（v4.0.6 script-format-standard.md 拍板）
+  - 钩子规则：每集≥3 → 每集选 1 类（30s 容量不足以埋 3 个钩子）
+  - 全集集数：80 集硬约束 → 5 集软约束（适应测试项目规模）
+  - 开篇策略：首集"只埋钩子不打脸"（已写入 SYSTEM_PROMPT）
+
+### v4.0.7 (character_profiles.md n-gram 碎片治本)
+- 问题诊断：`adapt_novel.py` 的 `extract_characters()` 函数用 4-6 gram 窗口滑动，把"角色+虚词/动词片段"（如"萧珩从储物袋"）误识别为角色名
+- 治本：adapt_novel.py 加白名单过滤（+91 行）：
+  - `_load_character_whitelist` — 从 `project_spec.json` 加载已知角色白名单
+  - `_filter_characters_by_whitelist` — 三段式过滤（n-gram 候选 → 前缀匹配还原 → 真名强制注入）
+  - 6 真名全部恢复：4 个前缀匹配还原 + 2 个强制注入（玄冰宫掌门/逸轩）
+- 治标：`character_profiles.md` 重建为 design 阶段产物（5 维人设标签富字段版）
+- 责任划分（自渡拍板 B）：
+  - `adapt_novel.py` 归素材提取（白名单过滤 + 6 真名）
+  - 富化归 design 阶段（character_profiles.md 不再被脚本覆盖）
+- 5 维人设标签：标志性动作 / 外貌特征 / 专属道具 / 弱点 / 金句
+
+### v4.0.8 (Stage 0 伪需求硬约束降级 B 方案)
+- **决策**：9 条规则统一一套参考值（不分档），5 档时长档位作为元信息保留（自渡拍板 B）
+- **哲学**：既然规则降级为 INFO（不阻塞），30s/60s/long 集为什么需要"精细化"参考值？答案是统一一套才是顺"伪需求"哲学
+- **scripts/stage0_rules.py 改动**（+987 字节）：
+  - 9 条规则改 flat 单值：字≤1000 / 视≥15 / 爽≥3 / 钩≥7 / 角≤5 / 场≤3 / 台≤5 / 旁≤30%
+  - 5 档时长档位加 90s/120s：STANDARD_90S=90 / OPENING_120S=120
+  - get_tier() 5 档化：short_30s / medium_60s / standard_90s / opening_120s / long
+  - 9 个查询函数改返回常量（duration 参数仅作兼容）
+  - SOLO_RATIO_MAX 独白比例按主技法分档保留（真实逻辑不分档不可简化）
+  - STAGE0_RULES_VERSION：4.0.0 → 4.0.8
+- **scripts/check_0_2_to_0_3.py 改动**（+308 字节）：
+  - 4 个 visual check 反逻辑修（severity 不再是 FAIL）：
+    - check_design_visual_density：failed→WARN, passed→INFO
+    - check_design_core_conflict：missing→WARN, present→INFO
+    - check_design_hook：missing→WARN, present→INFO
+    - check_design_metadata：missing→WARN, present→INFO
+  - 6 个 reference check 永远 INFO + blocking False：
+    - check_design_word_count / scene_count / solo_ratio / dialogue_count / shuang_density / hook_density
+- **端到端验证**：写测试剧本第01集_test_v408.md（90s 集，663 字，4 场景，7 句台词，5 钩子），跑 check_0_2_to_0_3.py：Layer2 11 项全 INFO ✓，Layer3 6 项全 INFO ✓（场景/台词/钩子超参考不阻塞）
+

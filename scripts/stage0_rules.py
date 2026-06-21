@@ -8,15 +8,24 @@ v4.0 三层校验重构：
   - 第二层 视觉可拍性校验（WARN 软门禁）：视觉化密度/❌动作/⚠️动作/同镜角色/运镜/物理交互/空镜率
   - 第三层 节奏密度参考（INFO 不拦截）：字数/场景/台词/独白/旁白
 
+v4.0.8 伪需求硬约束降级（B 方案，自渡拍板 2026-06-21 09:29）：
+  - 9 条规则（字数/视觉/爽点/钩子/角色/场景/台词/旁白）统一一套参考值
+  - 不分 30s/60s/90s/120s/long 5 档（5 档仅作为元信息保留）
+  - 时长档位由 gen_episode_plan.py / script-format-standard.md 主导
+  - check_0_2_to_0_3.py reference 层 severity 永远 INFO + blocking False
+  - 9 条规则查询函数保留 `duration` 参数（兼容旧调用），但忽略档位
+
 设计原则：
-  1. 数量阈值不再拦截，降为参考值
-  2. 结构完整性（beat 标签）替代数量校验
-  3. 视觉化要求保留但不卡死模型能力边界
+  1. 数量阈值不再拦截，降为参考值（v4.0）
+  2. 结构完整性（beat 标签）替代数量校验（v4.0）
+  3. 9 条规则统一一套（v4.0.8 B 方案）
+  4. 5 档时长档位作为元信息保留（duration → tier）
+  5. 视觉化要求保留但不卡死模型能力边界
 
 规则分级：
   FAIL 级（阻塞）：5 条结构骨架门禁（beat_tags.py 实现）
   WARN 级（不阻塞）：7 条视觉可拍性校验
-  INFO 级（参考值）：6 条数量指标
+  INFO 级（参考值）：9 条数量指标（v4.0.8 9 条全统一单值）
 """
 from typing import Literal
 import sys
@@ -28,57 +37,64 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
 # ============================================================
-# 一、集长档位
+# 一、集长档位（元信息保留，不参与 9 条规则分档）
 # ============================================================
-SHORT_30S = 30      # 30 秒短剧
-MEDIUM_60S = 60     # 60 秒中剧
-LONG_DEFAULT = 300  # 5 分钟长剧（默认上限）
-LONG_MAX = 600      # 10 分钟长剧（绝对上限）
+SHORT_30S = 30          # 30 秒短剧（A.1 后期拼接段）
+MEDIUM_60S = 60         # 60 秒中剧（v3.2 沿用）
+STANDARD_90S = 90       # 90 秒标准集（v4.0.6 主战场）
+OPENING_120S = 120      # 120 秒首集/付费点集
+LONG_DEFAULT = 300      # 5 分钟长剧（默认上限）
+LONG_MAX = 600          # 10 分钟长剧（绝对上限）
+
+# 时长档位速查表（元信息）
+EPISODE_DURATION_TIERS = {
+    'short_30s': SHORT_30S,
+    'medium_60s': MEDIUM_60S,
+    'standard_90s': STANDARD_90S,
+    'opening_120s': OPENING_120S,
+    'long': LONG_DEFAULT,
+}
 
 
-def get_tier(duration_sec: float) -> Literal['short_30s', 'medium_60s', 'long']:
-    """按集长返回档位标签"""
-    if duration_sec <= 30:
+def get_tier(duration_sec: float) -> Literal['short_30s', 'medium_60s', 'standard_90s', 'opening_120s', 'long']:
+    """按集长返回档位标签（v4.0.8 加 90/120 档）
+
+    仅作为元信息分类，不参与 9 条规则分档。
+    """
+    if duration_sec <= SHORT_30S:
         return 'short_30s'
-    elif duration_sec <= 60:
+    elif duration_sec <= MEDIUM_60S:
         return 'medium_60s'
+    elif duration_sec <= STANDARD_90S:
+        return 'standard_90s'
+    elif duration_sec <= OPENING_120S:
+        return 'opening_120s'
     else:
         return 'long'
 
 
 # ============================================================
-# 二、9 条规则爆款实战标杆值（v3.2.1 自渡拍板）
+# 二、9 条规则参考值（v4.0.8 B 方案：统一一套，不分档）
+# 校准依据：
+#   - script-format-standard.md：90/120s 集 500-700 字 / 5 句台词（首集可弹性 8 句）
+#   - v3.2.1 爆款实战标杆：跨档统一 >=15 视觉 / >=3 爽点 / >=7 钩子
+# 阈值不阻塞（INFO 级），仅作参考
 # ============================================================
 
-# 规则 1: 字数阈值（上限）
-WORD_COUNT_MAX = {
-    'short_30s': 700,
-    'medium_60s': 1500,
-    'long': 1500,         # v3.2.1 长集改 1500
-}
+# 规则 1: 字数阈值（上限）— 90/120s 集 500-700 字 + 余量 300 = 1000
+WORD_COUNT_MAX = 1000
 
-# 规则 2: 视觉化密度（下限，关键词命中数）—— v3.2.1 跨档统一 >=15
-VISUAL_DENSITY_MIN = {
-    'short_30s': 15,
-    'medium_60s': 15,
-    'long': 15,
-}
+# 规则 2: 视觉化密度（下限，关键词命中数）— v3.2.1 跨档统一 >=15
+VISUAL_DENSITY_MIN = 15
 
-# 规则 3: 爽点密度（下限，关键词命中数）—— v3.2.1 跨档统一 >=3
-SHUANG_DENSITY_MIN = {
-    'short_30s': 3,
-    'medium_60s': 3,
-    'long': 3,
-}
+# 规则 3: 爽点密度（下限，关键词命中数）— v3.2.1 跨档统一 >=3
+SHUANG_DENSITY_MIN = 3
 
-# 规则 4: 钩子密度（下限，关键词命中数）—— v3.2.1 跨档统一 >=7
-HOOK_DENSITY_MIN = {
-    'short_30s': 7,
-    'medium_60s': 7,
-    'long': 7,
-}
+# 规则 4: 钩子密度（下限，关键词命中数）— v3.2.1 跨档统一 >=7
+HOOK_DENSITY_MIN = 7
 
-# 规则 5: 独白比例上限（旁白时长 / 集时长）—— v3.2.1 主技法分档
+# 规则 5: 独白比例上限（旁白时长 / 集时长）— 按主技法分档（v3.2.1 拍板）
+# 独白比例按主技法分档是真实逻辑（不同流派合法独白量不同），不分档不可简化为单值
 SOLO_RATIO_MAX = {
     'technique': {
         '内驱式': 1.00,           # 100% 内心戏
@@ -86,40 +102,20 @@ SOLO_RATIO_MAX = {
         '能力展示': 0.60,         # 60%  能力演示
         '场景递进': 0.40,         # 40%  场景转换
     },
-    'default_by_tier': {           # 技法未指定时的退化阈值
-        'short_30s': 0.50,        # 30s 集退化到 50%
-        'medium_60s': 0.40,
-        'long': 0.40,
-    },
+    'default': 0.40,                # v4.0.8 技法未指定时统一退化 40%
 }
 
-# 规则 6: 旁白比例上限 —— v3.2.1 跨档统一 <=30%
-NARRATION_RATIO_MAX = {
-    'short_30s': 0.30,
-    'medium_60s': 0.30,
-    'long': 0.30,
-}
+# 规则 6: 旁白比例上限 — 跨档统一 <=30%
+NARRATION_RATIO_MAX = 0.30
 
-# 规则 7: 角色上限 —— v3.2.1 30s<=5 / 长集<=10
-CHAR_COUNT_MAX = {
-    'short_30s': 5,
-    'medium_60s': 10,
-    'long': 10,
-}
+# 规则 7: 角色上限 — 90/120s 集 5 角色（信息密度高）
+CHAR_COUNT_MAX = 5
 
-# 规则 8: 场景上限 —— v3.2.1 30s<=3 / 长集<=6
-SCENE_COUNT_MAX = {
-    'short_30s': 3,
-    'medium_60s': 6,
-    'long': 6,
-}
+# 规则 8: 场景上限 — 90/120s 集 3 场景（场景密度高）
+SCENE_COUNT_MAX = 3
 
-# 规则 9: 台词上限（句数）—— v3.2.1 30s<=50 / 长集<=30
-DIALOGUE_MAX = {
-    'short_30s': 50,
-    'medium_60s': 30,
-    'long': 30,
-}
+# 规则 9: 台词上限（句数）— script-format 硬要求 5 句（首集/悬疑可弹性 8 句）
+DIALOGUE_MAX = 5
 
 # 规则 10: stage0 0.0 预检 12 项硬门禁
 STAGE0_READINESS_12 = [
@@ -173,11 +169,7 @@ EMPTY_SHOT_RATIO_MIN = {
         '能力展示': 0.30,            # 能力展示 30%（多空镜承转）
         '场景递进': 0.30,            # 场景递进 30%（空镜做切场）
     },
-    'default_by_tier': {              # 技法未指定时退化
-        'short_30s': 0.20,
-        'medium_60s': 0.15,
-        'long': 0.10,
-    },
+    'default': 0.20,                  # v4.0.8 技法未指定时统一退化 20%
 }
 
 
@@ -186,61 +178,61 @@ def fail_action_max() -> int:
     return FAIL_ACTION_MAX
 
 
-def empty_shot_ratio_min(technique: str, duration_sec: float) -> float:
-    """空镜率下限（按主技法分档，未指定按档位退化）"""
+def empty_shot_ratio_min(technique: str, duration_sec: float = 0) -> float:
+    """空镜率下限（按主技法分档，未指定统一退化）"""
     if technique in EMPTY_SHOT_RATIO_MIN['technique']:
         return EMPTY_SHOT_RATIO_MIN['technique'][technique]
-    return EMPTY_SHOT_RATIO_MIN['default_by_tier'][get_tier(duration_sec)]
+    return EMPTY_SHOT_RATIO_MIN['default']
 
 
 # ============================================================
-# 三、查询函数（按 duration 走分档）
+# 三、查询函数（v4.0.8 B 方案：返回单值，duration 参数保留兼容）
 # ============================================================
-def word_count_max(duration_sec: float) -> int:
-    """字数上限"""
-    return WORD_COUNT_MAX[get_tier(duration_sec)]
+def word_count_max(duration_sec: float = 0) -> int:
+    """字数上限（v4.0.8 不分档，duration 参数仅作兼容）"""
+    return WORD_COUNT_MAX
 
 
-def visual_density_min(duration_sec: float) -> int:
-    """视觉化密度下限"""
-    return VISUAL_DENSITY_MIN[get_tier(duration_sec)]
+def visual_density_min(duration_sec: float = 0) -> int:
+    """视觉化密度下限（不分档）"""
+    return VISUAL_DENSITY_MIN
 
 
-def shuang_density_min(duration_sec: float, act: str = None) -> int:
-    """爽点密度下限（v3.2.1 跨档统一 3，按幕分档已废弃）"""
-    return SHUANG_DENSITY_MIN[get_tier(duration_sec)]
+def shuang_density_min(duration_sec: float = 0, act: str = None) -> int:
+    """爽点密度下限（不分档，act 参数仅作兼容）"""
+    return SHUANG_DENSITY_MIN
 
 
-def hook_density_min(duration_sec: float) -> int:
-    """钩子密度下限"""
-    return HOOK_DENSITY_MIN[get_tier(duration_sec)]
+def hook_density_min(duration_sec: float = 0) -> int:
+    """钩子密度下限（不分档）"""
+    return HOOK_DENSITY_MIN
 
 
-def solo_ratio_max(technique: str, duration_sec: float) -> float:
-    """独白比例上限（按主技法，未指定按档位退化）"""
+def solo_ratio_max(technique: str = '', duration_sec: float = 0) -> float:
+    """独白比例上限（按主技法分档，未指定统一退化 40%）"""
     if technique in SOLO_RATIO_MAX['technique']:
         return SOLO_RATIO_MAX['technique'][technique]
-    return SOLO_RATIO_MAX['default_by_tier'][get_tier(duration_sec)]
+    return SOLO_RATIO_MAX['default']
 
 
-def narration_ratio_max(duration_sec: float) -> float:
-    """旁白比例上限"""
-    return NARRATION_RATIO_MAX[get_tier(duration_sec)]
+def narration_ratio_max(duration_sec: float = 0) -> float:
+    """旁白比例上限（不分档）"""
+    return NARRATION_RATIO_MAX
 
 
-def char_count_max(duration_sec: float) -> int:
-    """角色上限"""
-    return CHAR_COUNT_MAX[get_tier(duration_sec)]
+def char_count_max(duration_sec: float = 0) -> int:
+    """角色上限（不分档）"""
+    return CHAR_COUNT_MAX
 
 
-def scene_count_max(duration_sec: float) -> int:
-    """场景上限"""
-    return SCENE_COUNT_MAX[get_tier(duration_sec)]
+def scene_count_max(duration_sec: float = 0) -> int:
+    """场景上限（不分档）"""
+    return SCENE_COUNT_MAX
 
 
-def dialogue_max(duration_sec: float) -> int:
-    """台词句数上限"""
-    return DIALOGUE_MAX[get_tier(duration_sec)]
+def dialogue_max(duration_sec: float = 0) -> int:
+    """台词句数上限（不分档）"""
+    return DIALOGUE_MAX
 
 
 # ============================================================
@@ -343,32 +335,36 @@ HOOK_KEYWORDS = {
 # ============================================================
 # 六、当前版本与来源说明
 # ============================================================
-STAGE0_RULES_VERSION = '4.0.0'
-SOURCE = 'v4.0 三层校验重构：四部爆款结构分析 + 自渡拍板 (2026-06-19 08:37)'
+STAGE0_RULES_VERSION = '4.0.8'
+SOURCE = 'v4.0.8 伪需求硬约束降级（B 方案）：9 条规则统一参考值 + 5 档时长元信息保留（自渡拍板 2026-06-21 09:29）'
 
 
 if __name__ == '__main__':
-    """打印 9 条规则标杆值 + 档位对照表"""
+    """打印 9 条规则统一参考值 + 时长档位元信息表"""
     print(f'\n=== Stage 0 规则 v{STAGE0_RULES_VERSION} ===')
     print(f'来源: {SOURCE}\n')
 
-    print(f'{"规则":<14} {"30s 集":<10} {"60s 集":<10} {"长集":<10}')
-    print('-' * 50)
-    print(f'{"字数<=":<12} {WORD_COUNT_MAX["short_30s"]:<10} {WORD_COUNT_MAX["medium_60s"]:<10} {WORD_COUNT_MAX["long"]:<10}')
-    print(f'{"视觉化>=":<12} {VISUAL_DENSITY_MIN["short_30s"]:<10} {VISUAL_DENSITY_MIN["medium_60s"]:<10} {VISUAL_DENSITY_MIN["long"]:<10}')
-    print(f'{"爽点>=":<12} {SHUANG_DENSITY_MIN["short_30s"]:<10} {SHUANG_DENSITY_MIN["medium_60s"]:<10} {SHUANG_DENSITY_MIN["long"]:<10}')
-    print(f'{"钩子>=":<12} {HOOK_DENSITY_MIN["short_30s"]:<10} {HOOK_DENSITY_MIN["medium_60s"]:<10} {HOOK_DENSITY_MIN["long"]:<10}')
-    print(f'{"角色<=":<12} {CHAR_COUNT_MAX["short_30s"]:<10} {CHAR_COUNT_MAX["medium_60s"]:<10} {CHAR_COUNT_MAX["long"]:<10}')
-    print(f'{"场景<=":<12} {SCENE_COUNT_MAX["short_30s"]:<10} {SCENE_COUNT_MAX["medium_60s"]:<10} {SCENE_COUNT_MAX["long"]:<10}')
-    print(f'{"台词<=":<12} {DIALOGUE_MAX["short_30s"]:<10} {DIALOGUE_MAX["medium_60s"]:<10} {DIALOGUE_MAX["long"]:<10}')
-    print(f'{"旁白<=":<12} {int(NARRATION_RATIO_MAX["short_30s"]*100)}%{"":<7} {int(NARRATION_RATIO_MAX["medium_60s"]*100)}%{"":<7} {int(NARRATION_RATIO_MAX["long"]*100)}%{"":<7}')
+    print(f'【9 条规则统一参考值】（v4.0.8 B 方案，不分档）')
+    print(f'{"规则":<14} {"参考值":<10} {"依据"}')
+    print('-' * 60)
+    print(f'{"字数<=":<12} {WORD_COUNT_MAX:<10} script-format 500-700 + 300 余量')
+    print(f'{"视觉化>=":<12} {VISUAL_DENSITY_MIN:<10} v3.2.1 跨档统一')
+    print(f'{"爽点>=":<12} {SHUANG_DENSITY_MIN:<10} v3.2.1 跨档统一')
+    print(f'{"钩子>=":<12} {HOOK_DENSITY_MIN:<10} v3.2.1 跨档统一')
+    print(f'{"角色<=":<12} {CHAR_COUNT_MAX:<10} script-format 信息密度')
+    print(f'{"场景<=":<12} {SCENE_COUNT_MAX:<10} script-format 场景密度')
+    print(f'{"台词<=":<12} {DIALOGUE_MAX:<10} script-format 硬要求 5 句')
+    print(f'{"旁白<=":<12} {int(NARRATION_RATIO_MAX*100)}%{"":<7}     v3.2.1 跨档统一 30%')
 
-    print(f'\n独白上限（按主技法）:')
+    print(f'\n独白上限（按主技法，真实逻辑不分档）:')
     for tech, ratio in SOLO_RATIO_MAX['technique'].items():
         print(f'  {tech}: {int(ratio*100)}%')
-    print(f'\n独白上限（按档位退化）:')
-    for tier, ratio in SOLO_RATIO_MAX['default_by_tier'].items():
-        print(f'  {tier}: {int(ratio*100)}%')
+    print(f'独白上限（未指定技法）: {int(SOLO_RATIO_MAX["default"]*100)}%')
+
+    print(f'\n时长档位（元信息保留，不参与规则分档）:')
+    for tier, sec in EPISODE_DURATION_TIERS.items():
+        print(f'  {tier}: {sec}s')
+    print(f'  max: {LONG_MAX}s（10 分钟绝对上限）')
 
     print(f'\nStage 0 预检 12 项:')
     for i, rule in enumerate(STAGE0_READINESS_12, 1):

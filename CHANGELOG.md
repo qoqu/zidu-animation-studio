@@ -1207,3 +1207,114 @@ python scripts/gen_episode_plan.py --project <项目目录>
 
 **tag**: v4.0.6
 
+---
+
+## 2026-06-21 — v4.0.7:character_profiles.md n-gram 碎片治本
+
+### 09:12-09:30 v4.0.7 准备 commit
+
+- **类型**:代码(adapt_novel.py 白名单过滤)+ 1 项目数据(character_profiles.md 重建 + project_spec.json 扩字段)
+- **背景**:
+  - yujian_yihuafei 项目 character_profiles.md 被 n-gram 滑动窗污染:10 个候选中 9 个是"真名+虚词"碎片(萧珩从储物袋/沈墨寒的声音等),仅 1 个真名"伊莎贝拉夫人"被 5-gram 正确捕获
+  - 6 角色名单(source.md C01-C05/C07 7 个条目,C06 跳号)全部被虚词后缀拆碎
+  - 治标:用白名单重建 character_profiles.md
+  - 治本:adapt_novel.py 加白名单后置过滤,让源端(source.md 整理阶段)定义的人名作为真名来源
+
+### 改动范围
+
+- **修改 1**:`scripts/adapt_novel.py` — 加 2 个白名单函数 + 在 generate_report 接入
+  - `_load_character_whitelist(project_dir)`:从 project_spec.json 的 characters 字段读真名集合;字段缺失/异常时返回空集(走 n-gram 兜底)
+  - `_filter_characters_by_whitelist(characters, whitelist)`:三段式处理 — 完全匹配保留 / 前缀匹配还原(真名+虚词→真名)/ 强制注入(白名单有但 n-gram 漏识别的真名 freq=0 补齐)
+  - `generate_report()` 接入点:`characters = extract_characters(text)` 之后调用白名单过滤,白名单存在时优先用,无白名单时走 n-gram 兜底
+
+- **修改 2**:`C:\Users\qoqu\zidu-animation\yujian_yihuafei\source\character_profiles.md` — 治标重建
+  - 6 角色(萧珩/柳如烟/沈墨寒/伊莎贝拉夫人/逸轩/玄冰宫掌门)从 source.md 同步,保留 C06 跳号(原 source.md 实际状态)
+  - 字段映射:视觉锚点 → 外貌特征 / 标志性动作;配饰 → 专属道具;性格 → 弱点;高频金句 → 留空(待从小说原文补)
+  - 每个角色带 id (C01-C07) + role (主角/反派/导师/配角/NPC) + 5 维人设标签
+
+- **修改 3**:`C:\Users\qoqu\zidu-animation\yujian_yihuafei\ctl\project_spec.json` — 加 characters 字段
+  - 6 角色白名单(供 adapt_novel.py 加载,治本依赖)
+  - notes 字段说明字段来源
+
+### 验证结果
+
+- 白名单加载:6 真名正确读取 ✓
+- n-gram 原始:10 候选(1 真名 + 9 碎片)
+- 白名单过滤+还原后:6 真名全部恢复
+  - 前缀匹配还原 4 个:伊莎贝拉夫人(freq=360)/ 沈墨寒(freq=90,还原自"沈墨寒的声音")/ 柳如烟(freq=70)/ 萧珩(freq=40)
+  - 强制注入 2 个:玄冰宫掌门(freq=0)/ 逸轩(freq=0)
+- 独立测试脚本:`C:\Users\qoqu\AppData\Local\Temp\test_whitelist.py` (临时,不入 commit)
+
+### 设计要点
+
+- **白名单优先, n-gram 兜底**:白名单存在时,角色列表 = 白名单真名(强制注入) + n-gram 中以白名单为前缀的还原项;白名单为空时走 n-gram 兜底(不改 extract_characters)
+- **n-gram 层不动**:v4.0.5 的 5/6-gram 长人名修复不能破,白名单是外层后置过滤
+- **schema 演进**:characters 字段为 list of dict,每项至少含 name 字段;未来 design 阶段可补 role/age/visual_anchor 等
+
+### 状态
+
+- **未推**:v4.0.5 + v4.0.6 + v4.0.7 三 tag 待自渡 push
+- **不入 commit**:`C:\Users\qoqu\AppData\Local\Temp\test_whitelist.py`(临时测试脚本)
+- **下一步**:进入 Stage 0.2 全集骨架生成(gen_episode_plan.py)或 Stage 0.3a 单集剧本生成(待拍板)
+
+**tag**: v4.0.7
+
+## 2026-06-21 — v4.0.8:Stage 0 伪需求硬约束降级 (B 方案)
+
+### 任务
+自渡拍板:stage0_rules.py v4.0 三层校验体系中,9 条"数量指标"硬约束(字数/视觉/爽点/钩子/角色/场景/台词/旁白)本应作为参考值(INFO 级,不阻塞),不应作为硬门禁(FAIL 级)。配合 v4.0.6 gen_episode_plan.py 已定的 90s/120s 时长分档,9 条规则统一一套参考值(不分档)。
+
+### 决策
+- **B 方案(自渡拍板)**:9 条规则统一一套参考值,5 档时长档位作为元信息保留(不参与规则分档)
+- 自渡反问"为什么推荐A而不是B"戳穿哲学矛盾:既然规则要降级,30s/long 集为什么需要"精细化"参考值?答案是统一一套才是顺"伪需求"哲学
+- 独白比例按主技法分档保留(真实逻辑,不分档不可简化为单值)
+- 5 档时长档位保留(元信息):short_30s=30 / medium_60s=60 / standard_90s=90 / opening_120s=120 / long=300
+
+### 改动
+- **scripts/stage0_rules.py**:
+  - 9 条规则常量改 flat 单值:WORD_COUNT_MAX=1000 / VISUAL_DENSITY_MIN=15 / SHUANG_DENSITY_MIN=3 / HOOK_DENSITY_MIN=7 / NARRATION_RATIO_MAX=0.30 / CHAR_COUNT_MAX=5 / SCENE_COUNT_MAX=3 / DIALOGUE_MAX=5
+  - 5 档时长档位加 90s/120s:STANDARD_90S=90 / OPENING_120S=120
+  - get_tier() 5 档化:short_30s / medium_60s / standard_90s / opening_120s / long
+  - 9 个查询函数改返回常量(duration 参数仅作兼容)
+  - SOLO_RATIO_MAX.default_by_tier 简化为 SOLO_RATIO_MAX.default(统一 40%)
+  - EMPTY_SHOT_RATIO_MIN.default_by_tier 简化为 EMPTY_SHOT_RATIO_MIN.default(统一 20%)
+  - STAGE0_RULES_VERSION: 4.0.0 → 4.0.8
+  - 文件头 docstring 更新(B 方案说明)
+  - print() 表格改"统一参考值 + 时长档位元信息"
+
+- **scripts/check_0_2_to_0_3.py**:
+  - 4 个 visual check 反逻辑修(severity 不再是 FAIL):
+    - check_design_visual_density: failed→WARN, passed→INFO
+    - check_design_core_conflict: missing→WARN, present→INFO
+    - check_design_hook: missing→WARN, present→INFO
+    - check_design_metadata: missing→WARN, present→INFO
+  - 6 个 reference check 永远 INFO + blocking False:
+    - check_design_word_count / scene_count / solo_ratio / dialogue_count / shuang_density / hook_density
+  - 11 个 visual check 的 category: design→visual (视觉层)
+  - detail 措辞改"超出 X"为"超参考 X"(语义降级)
+
+### 验证
+- 写最小测试剧本第01集_test_v408.md(1931 字节,90s 集,663 字,4 场景,7 句台词,5 钩子)
+- 跑 check_0_2_to_0_3.py 端到端:
+  - Layer1 结构层:3 FAIL(beat 标签不全导致,与 v4.0.8 无关)
+  - Layer2 视觉层:11 项全 INFO ✓
+  - Layer3 参考层:6 项全 INFO ✓(场景 4>3 / 台词 7>5 / 钩子 5<7 全部不阻塞)
+  - 退出码 1(看 structure_fails,3 个结构 FAIL 阻塞)
+- 9 条规则统一参考值生效:word_count_max(30/90/120) 全部返回 1000
+- get_tier(90)→standard_90s / get_tier(120)→opening_120s
+
+### 教训
+- **哲学一致性**:9 条规则降级为 INFO 后,30s/60s/long 集为什么需要"精细化"参考值?答案是统一一套。避免"在错方向多走一步"
+- **反逻辑 severity 修复**:v4.0 写的是 'FAIL' if not passed else 'INFO'(失败时标 FAIL),与三层设计"INFO 不阻塞"矛盾。修后:visual 层 failed→WARN,reference 层永远 INFO
+- **duration 参数兼容**:查询函数保留 duration 参数(忽略档位),避免破坏 11 个 check 函数的调用接口
+
+### 不入 commit
+- `C:\Users\qoqu\zidu-animation\yujian_yihuafei\source\episodes\第01集_test_v408.md`(临时测试剧本)
+- `C:\Users\qoqu\AppData\Local\Temp\verify_v408.py`(验证脚本)
+
+### 下一步
+- 文档同步(SKILL/AGENTS/WORKFLOW/QUICKSTART/README/用户手册)v4.0.8
+- Stage 0.2 全集骨架生成(已用 v4.0.6 gen_episode_plan.py 跑过 v0.1 R1 重置版)
+
+**tag**: v4.0.8
+

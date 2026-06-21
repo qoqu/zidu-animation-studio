@@ -909,6 +909,15 @@ python scripts\orchestrator.py examples\demo_ep01
 
 ## 版本
 
+- **v4.0.8** — Stage 0 伪需求硬约束降级 B 方案：`stage0_rules.py` 9 条规则统一参考值（不分档，flat 单值）+ 5 档时长档位元信息（30/60/90/120/300s）；`check_0_2_to_0_3.py` 4 visual FAIL→WARN（visual_density/core_conflict/hook/metadata 反逻辑修复）+ 6 reference 全 INFO + blocking False（word_count/scene_count/solo_ratio/dialogue_count/shuang_density/hook_density）；端到端验证：测试剧本 90s 集 663 字，Layer2 11 项全 INFO，Layer3 6 项全 INFO
+- **v4.0.7** — character_profiles.md n-gram 碎片治本：`adapt_novel.py` 白名单过滤（+91 行：`_load_character_whitelist` + `_filter_characters_by_whitelist` 三段式过滤）+ 6 真名恢复（4 前缀匹配 + 2 强制注入）；character_profiles.md 重建为 design 阶段产物（5 维人设标签富字段版）；责任划分（自渡拍板 B）：adapt_novel.py 归素材提取，富化归 design 阶段
+- **v4.0.6** — Stage 0.2 全集骨架生成器：`gen_episode_plan.py`（12.4KB / 219 行）OpenAI SDK + qwen3.7-plus 后端，4 类钩子选 1（hook_suspense/crisis/mystery/twist），不固定集数（5 集软约束），90s 标准集 / 120s 首集或付费点集；5 决策（时长 30s→90s/120s、钩子每集≥3→选 1 类、集数 80→5、首集"只埋钩子不打脸"、adapt_novel 长人名修复）
+- **v4.0.5** — Stage 0 SOP 修订：0.0 预检（12 项硬门禁）→ 0.1a 全文扫描 + 0.1b 冲突爽点钩子提取 + 0.1c 资产提取（三路并行）→ 反馈门禁 → 0.2 分集规划 → 0.3a 单集剧本 → 0.3b per-episode 资产挑选 → 0.4 视觉化 → 0.5 可生产性审查 → Stage 1
+- **v4.0.4** — novel_to_source 缓存层（_assets_cache.json）+ 名称模糊匹配（阈值 0.75）+ story 提取模式
+- **v4.0.3** — novel_to_source 默认模型切 qwen3.7-plus（qwen3.5 系列 403 free tier 耗尽）；17 资产定义写入 source.md
+- **v4.0.2** — BailianModels 模型清单（28 image+29 chat）入库 common.py；默认 qwen3.5-flash；生成参数记录铁律
+- **v4.0.1** — SKILL.md 铁律：每小环节 SOP 自检 + 规则库调阅 + 交互确认（必须贴文件地址）
+- **v4.0.0** — 三层资产管线（novel_to_source.py）+ SOP 可视化（compile_sop_html.py）+ Stage 0 beat 标签体系/5 硬门禁重构
 - **v3.1** — Stage 0 治本：0.1 拆 0.1a 全文扫描 + 0.1b 素材提取；0.2 反馈门禁分设计规则/生产规则两栏；Stage 0.5 引入 check_producibility.py；orchestrator 加 `--stage0-strict` 模式；6 个 check_*.py 工具化（0.0 预检 / 0.1→0.2 / 0.2→0.3 / 0.3→0.4 / 0.4 视觉化 / 0.5 可生产性）
 - **v3.2** — **集中规则模块** `scripts/stage0_rules.py`：9 条规则（字数/视觉化/爽点/钩子/独白/旁白/角色/场景/Stage 0 12 项门禁）爆款实战标杆值集中声明，5 个 check 脚本 import 统一调用，避免各脚本阈值漂移。所有报告带 `rule_version: stage0_rules v3.2.0` + `enabled_rules` 阶段启用规则列表
 - **v3.2.3** — Stage 0 算法修正：① 字数算法改为只统计剧本正文（排除 markdown 元信息/格式标记），修复虚高 50%+；② 钩子关键词去掉裸 `？`（原匹配所有问句导致虚高），改为疑问句式组合；③ `check_stage0_readiness.py` 3 处硬编码改走 `readiness_threshold()`；④ `adapt_novel.py` 加 `--phase full-scan/extract` 参数，落地 0.1a/0.1b 拆分；⑤ WORKFLOW.md 设计规则表同步 stage0_rules 阈值

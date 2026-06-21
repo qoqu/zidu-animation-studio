@@ -1006,6 +1006,20 @@ def generate_report(novel_path: str, output_dir: str, project_dir: Path = None):
     # 原分析
     genre_result = analyze_genre(text)
     characters = extract_characters(text)
+
+    # v4.0.7 治本：白名单后置过滤 + 名称还原（解决 n-gram 误识别"真名+虚词"
+    # 为独立人名 + 2-3 字短人名漏识别两个问题）。当 project_spec.json 有
+    # characters 字段时，n-gram 输出仅作候选，最终角色列表 = 白名单真名（强制
+    # 注入）+ n-gram 中以白名单真名为前缀的还原项。白名单为空时走 n-gram 兜底。
+    whitelist = _load_character_whitelist(project_dir)
+    if whitelist:
+        before_n = len(characters)
+        characters = _filter_characters_by_whitelist(characters, whitelist)
+        kept_names = ", ".join(c.get("name", "?") for c in characters)
+        print(f"[白名单 v4.0.7] {before_n} 候选 → {len(characters)} 真名: {kept_names}")
+    else:
+        print(f"[白名单 v4.0.7] 未配置白名单，走 n-gram 兜底（{len(characters)} 候选）")
+
     conflicts = extract_conflicts(text)
     market = analyze_market_potential(genre_result, characters, conflicts)
 
@@ -1347,6 +1361,83 @@ def _save_project_spec(project_dir: Path, genre_result: dict, primary_technique:
             print(f"[INFO] project_spec.json already up to date")
     except Exception as e:
         print(f"[WARN] Failed to update project_spec.json: {e}")
+
+
+def _filter_characters_by_whitelist(characters: list, whitelist: set) -> list:
+    """v4.0.7 白名单过滤 + 名称还原。
+
+    背景：n-gram 滑动窗会把"真名+虚词"（如"萧珩从储物袋"/"沈墨寒的声音"）
+    识别为独立人名，且对 2-3 字短人名漏识别（候选中无完整真名）。
+
+    三段式处理：
+    1. 完全匹配：候选 name 字段在白名单中 → 保留
+    2. 前缀匹配：候选 name 字段以白名单真名开头 → 还原 name 为真名
+       （保留原 description/frequency，覆盖虚词后缀）
+    3. 强制注入：白名单内有但 n-gram 没识别的真名 → 以 freq=0 注入，
+       避免 design 阶段漏人。
+
+    返回：去重后的角色列表，按 frequency 降序。
+    """
+    if not whitelist:
+        return characters
+
+    result_map = {}  # 真名 -> character dict
+    for c in characters:
+        name = c.get("name", "")
+        for wn in whitelist:
+            if name == wn or name.startswith(wn):
+                if wn not in result_map or c["frequency"] > result_map[wn]["frequency"]:
+                    new_c = dict(c)
+                    new_c["name"] = wn
+                    result_map[wn] = new_c
+                break
+
+    # 白名单内 n-gram 没识别的真名 → 强制注入
+    for wn in whitelist:
+        if wn not in result_map:
+            result_map[wn] = {
+                "name": wn,
+                "frequency": 0,
+                "description": "（n-gram 未识别，由白名单强制注入）",
+            }
+
+    return sorted(result_map.values(), key=lambda x: x["frequency"], reverse=True)
+
+
+def _load_character_whitelist(project_dir) -> set:
+    """v4.0.7 治本：从 project_spec.json 加载角色白名单。
+
+    用途：解决 n-gram 滑动窗误识别"真名+虚词后缀"（如"萧珩从储物袋"/
+    "沈墨寒的声音"）为独立人名的问题。当 project_spec.json 含
+    characters 字段时，只保留白名单内的人名作为最终角色列表；
+    n-gram 层不动，仍兜底无白名单的项目。
+
+    返回：name 集合；空集合表示无白名单（走 n-gram 兜底逻辑）。
+
+    schema 约定（c/ 后续会演进）：characters 是 list，每个元素
+    至少含 name 字段。优先读 dict.name，回退字符串直接当 name。
+    """
+    if not project_dir:
+        return set()
+    spec_path = Path(project_dir) / "ctl" / "project_spec.json"
+    if not spec_path.exists():
+        return set()
+    try:
+        with open(spec_path, "r", encoding="utf-8") as f:
+            spec = json.load(f)
+        chars = spec.get("characters", [])
+        names = set()
+        for c in chars:
+            if isinstance(c, dict):
+                n = c.get("name", "").strip()
+            else:
+                n = str(c).strip()
+            if n and len(n) >= 2:
+                names.add(n)
+        return names
+    except Exception as e:
+        print(f"[WARN] 白名单读取失败 ({spec_path}): {e}")
+        return set()
 
 
 def _write_characters_to_spec(project_dir: str, characters: list) -> None:
