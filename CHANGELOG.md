@@ -1426,3 +1426,33 @@ python scripts/gen_episode_plan.py --project <项目目录>
 - commit + tag v4.0.17 待执行
 
 **tag**: v4.0.17（待打）
+
+---
+
+## 2026-06-22 — v4.0.18 LLM 驱动剧本生成（治本重构）
+
+### 改动
+
+- **文件**：`scripts/write_episode_from_design.py`（9.7KB，280行，从 800 行砍到 280 行）
+- **类型**：重构
+- **改动**：
+  1. 删除全部机械处理逻辑：`_narrative_to_shots`、`build_scene_from_narrative_blocks`、`_filter_shot_content`、空镜池（`build_novel_env_shot_index`）、题材词表（`genre_lexicon`）、`SAFE_VERBS`、`TECHNIQUE_TEMPLATES`、`FALLBACK_ENV_SHOTS` 等
+  2. 核心改为 LLM 调用：`call_llm_for_episode(system_prompt, user_prompt, model)`
+  3. System prompt 注入完整改编规则：改编原则（不是翻译、台词是核心、心理描写视觉化、叙事句不能直接当镜头）、输出格式（景别/台词/OS/闪回/beat标签）、节奏规则（0-5秒钩子/5-10秒抛冲突等）、关键约束（对白+动作≥7:3、每镜≤3物体等）
+  4. 输入材料：episode_plan.md 三幕结构 section + design.json 元数据 + 源小说对应章节原文（截断 15000 字）
+  5. 保留读取辅助函数：`load_novel_chapters`、`parse_episode_chapter_refs`、`extract_episode_plan_section`、`get_chapter_text`
+  6. 新增 `--model` 参数支持（默认 qwen3.7-plus）
+- **原因**：v4.0.17 的 `_narrative_to_shots` 从小说原文机械抽句当镜头，对白全过滤（矫枉过正），叙事句直接贴景别标签当镜头（无法视觉化）。根因是代码做不了“提取核心冲突→重构视觉化镜头”这个工作——这是创作工作，必须交给 LLM
+- **影响**：
+  - 剧本质量从“机械抽句流水账”变为“有台词/OS/闪回/beat标签的完整剧本”
+  - EP01: 26镜3场景，EP02: 23镜2场景，EP03: 23镜4场景，EP04: 24镜1场景，EP05: 20镜2场景
+  - 台词保留（每集2-4句），心理描写转为【独白】/【闪回】，叙事句不再直接当镜头
+  - `genre_lexicon.py` 和 `genre_lexicon_loader.py` 不再被 `write_episode_from_design.py` import（但文件保留，其他脚本可能引用）
+- **验证**：EP01-EP05 全部跑通，抽检 EP01/02/05 质量达标
+
+### 待办
+- `genre_lexicon.py` / `genre_lexicon_loader.py` 是否可删（需确认无其他引用）
+- `rules/genre_lexicon.json` 是否可删
+- commit + tag v4.0.18 待执行
+
+**tag**: v4.0.18（待打）
