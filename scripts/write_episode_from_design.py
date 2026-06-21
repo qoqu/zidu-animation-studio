@@ -6,8 +6,8 @@ write_episode_from_design.py — 从设计JSON生成剧本粗稿
 
 工作方式:
 1. 读取设计JSON获取场景列表、冲突、角色
-2. 从源小说提取相关段落（基于关键词匹配）
-3. 将段落转换为▲动作行，保持可拍性约束
+2. 从源小说提取完整叙事段落（按episode_plan的章节号锁定）
+3. 将叙事段落保持连贯地转为▲动作行
 4. 输出结构化剧本文件
 """
 
@@ -67,17 +67,6 @@ def load_novel_chunks(novel_path: str) -> list[dict]:
     return chapters
 
 
-def _chapter_map(ep_num: int, num_chapters: int, ratio: float = 1.5) -> tuple[int, int]:
-    """集号到章节范围的映射。ratio 为平均每集消耗的章节数，默认 1.5 章/集。
-    可通过 project_spec.json 的 chapter_per_episode 字段覆盖。"""
-    if ep_num <= 1:
-        return (1, 1)
-    start_ch = 1 + int((ep_num - 1) * ratio)
-    start_ch = min(start_ch, num_chapters)
-    end_ch = min(int(start_ch + ratio), num_chapters)
-    return (start_ch, end_ch)
-
-
 def load_project_characters(project_root: str) -> tuple[list[str], list[str]]:
     """从 project_spec.json 读取角色名列表，返回 (female_names, male_names)"""
     # 默认兜底（任何项目至少有一个女主角）
@@ -124,8 +113,8 @@ def _filter_shot_content(text: str, female_names: list[str] | None = None, male_
     heroine = female_names[0] if female_names else '女主角'
     # 第一人称→第三人称
     text = re.sub(r'(?<=[，。！？\s])我(?![的就有也还又已在是正被让把对])', heroine, text)
-    text = re.sub(r'(?<![""''「「『『【【））])我的', heroine + '的', text)
-    text = re.sub(r'(?<![""''「「『『【【））])\b我\b', heroine, text)
+    text = re.sub(r'(?<![""\u201c\u201d\u300c\u300d\u300e\u300f\u3010\u3011\uff09\uff09])我的', heroine + '的', text)
+    text = re.sub(r'(?<![""\u201c\u201d\u300c\u300d\u300e\u300f\u3010\u3011\uff09\uff09])\b我\b', heroine, text)
     text = re.sub(r'把我', '把' + heroine, text)
     text = re.sub(r'往我', '往' + heroine, text)
     text = re.sub(r'对我', '对' + heroine, text)
@@ -149,7 +138,7 @@ def _filter_shot_content(text: str, female_names: list[str] | None = None, male_
     # 纯心理状态（我+感觉动词）
     text = re.sub(r'(?:我以为|我感到|我心想|我觉得|我感觉|我意识到|我信了|我不信|我后悔|我明白|我不知道|我不甘心|我嘴硬|我心虚|我理亏).{0,20}[。！？]?', '（静默反应）', text)
     # 无"我"前缀的"觉得/感到"（EP04"不觉得痛"、EP08"连自己都觉得陌生"）
-    text = re.sub(r'(?:能|会|可能|竟然|居然|还是|连|比|连自己|自己|自己都|连自己都)(?:都)?[:：]?(?:不觉得|觉得|感到|感觉到).{0,10}[。！？]?', '（静默反应）', text)
+    text = re.sub(r'(?:能|会|可能|竟然|居然|还是|连|比|自己|自己都|连自己都)(?:都)?[:：]?(?:不觉得|觉得|感到|感觉到).{0,10}[。！？]?', '（静默反应）', text)
     text = re.sub(r'(?:能|会|可能)感觉到.{0,8}[。！？]?', '（静默）', text)
     # "比前世/上辈子/记忆里 还要/更"（EP01 L41）
     text = re.sub(r'比(?:前世|上辈子|记忆里|记忆)[^，。！？]{0,8}(?:还|更|还要)[^，。！？]{0,4}[。！？]?', '（表情定帧）', text)
@@ -210,55 +199,6 @@ def _filter_shot_content(text: str, female_names: list[str] | None = None, male_
     text = text.replace(heroine + heroine, heroine)
     text = text.replace('，。', '。')
     return text.strip()
-
-
-def find_relevant_paragraphs(chapters: list[dict], ep_num: int, keywords: list[str], max_chars: int = 3000, scene_idx: int = 0, num_scenes: int = 1, female_names: list[str] | None = None, male_names: list[str] | None = None, chapter_ratio: float = 1.5) -> str:
-    """按集号锁定章节范围，按场景索引切片（不同场景取不同段落）"""
-    if not chapters:
-        return ""
-
-    start_ch, end_ch = _chapter_map(ep_num, len(chapters), chapter_ratio)
-
-    range_chapters = [ch for ch in chapters if start_ch <= ch['num'] <= end_ch]
-    if not range_chapters:
-        range_chapters = [chapters[min(ep_num - 1, len(chapters) - 1)]]
-
-    all_lines = []
-    seen = set()
-
-    for ch in range_chapters:
-        for line in ch["lines"]:
-            ls = line.strip()
-            if len(ls) < 5 or ls.startswith("第") or "====" in ls:
-                continue
-            if ls in seen:
-                continue
-            seen.add(ls)
-
-            matched = any(kw.strip() and len(kw.strip()) >= 2 and kw in ls for kw in keywords)
-            if matched or len(all_lines) < max_chars // 30:
-                all_lines.append(ls)
-
-    # 关键词权重排序：匹配关键词多的段落排前面，防止切片切掉关键情节
-    if keywords and any(kw.strip() and len(kw.strip()) >= 2 for kw in keywords):
-        valid_kw = [kw.strip() for kw in keywords if len(kw.strip()) >= 2]
-        def _score(line: str) -> int:
-            return sum(1 for kw in valid_kw if kw in line)
-        all_lines.sort(key=_score, reverse=True)
-
-    # 按场景索引切片（排序后保留前 N 个高分段落）
-    if not all_lines:
-        return ""
-    if num_scenes <= 1 or scene_idx >= num_scenes:
-        raw = "\n".join(all_lines[:max(5, max_chars // 30)])
-    else:
-        chunk = max(1, len(all_lines) // num_scenes)
-        start = scene_idx * chunk
-        end = min(len(all_lines), start + chunk + 2)
-        # 从排序后的列表中取当前场景的切片
-        raw = "\n".join(all_lines[start:end])
-
-    return _filter_shot_content(raw, female_names, male_names) if raw.strip() else ""
 
 
 def extract_dialogue(text: str) -> list[str]:
@@ -382,7 +322,7 @@ def build_novel_env_shot_index(novel_path: str, project_root: Path | None = None
 
     v4.0.14 题材自适应：从 project_spec.json.genre_code 选词表，跨题材通用。
     positive 命中即保留，negative 命中即拒绝，未挂载题材时回退到 ENV_SHOT_KEYWORDS+MODERN_URBAN_REJECT。
-    候选池按出现顺序返回，build_scene_block 按 i 索引取用。
+    候选池按出现顺序返回。
     """
     if not novel_path or not Path(novel_path).exists():
         return []
@@ -477,442 +417,239 @@ DEFAULT_TEMPLATE = {
 
 
 # ══════════════════════════════════════════════
-# v4.0.12 beat 骨架分镜（治本：直接消费 episode_plan.md 的三幕 beat 列表）
+# v4.0.17 治本：叙事块驱动分镜
+# 从源小说提取完整叙事段落，按 episode_plan.md 标记的章节号锁定原文，
+# 叙事块内部保持原文叙事情感连贯性，块之间用空镜过渡。
 # ══════════════════════════════════════════════
 
 
-def parse_beats_from_acts(front_text: str, end_text: str) -> tuple[list[dict], list[dict]]:
-    """从三幕文本提取 beat 列表。
-
-    v4.0.10 已经把 \d+-\d+s 前加了换行，所以 front_text/end_text 形如：
-        0-5s 开场钩子：石门推开，满地碎玉简反光，萧珩手指颤抖捡起碎片。
-        5-10s 抛冲突：沈墨寒与柳如烟从内室走出，沈墨寒反咬萧珩是偷窃古籍的窃贼。
-        10-30s 第一个情绪点：柳如烟假意劝阻实则暗讽，萧珩看着满地心血...
-
-    返回 (front_beats, end_beats)，每条 beat:
-        {"time": "0-5s", "label": "开场钩子", "text": "石门推开，..."}
-
-    Args:
-        front_text: parse_episode_three_acts 返回的"前段"（建立+对抗）
-        end_text: "末段"（钩子结尾）
-
-    Returns:
-        (front_beats, end_beats)，未匹配返回 ([], [])。
-    """
-    def _parse(text: str) -> list[dict]:
-        beats = []
-        if not text:
-            return beats
-        for line in text.split("\n"):
-            line = line.strip()
-            if not line:
-                continue
-            # 匹配 "0-5s 标签：内容" 或 "80-120s）：[beat:xxx] 内容"
-            m = re.match(r"(\d+-\d+s)[\s\u3002\uff09\)\]\u3010\u3011]*([^：:]*?)[：:]\s*(.+)", line)
-            if m:
-                raw_label = m.group(2).strip()
-                text_raw = m.group(3).strip()
-                # 剥 text 开头的 [beat:xxx] 标记
-                text_clean = re.sub(r"^(?:\[beat:[^\]]+\]\s*)+", "", text_raw).strip()
-                # label 去掉 [beat:xxx] 标记（保留中文标签）
-                label = re.sub(r"\[beat:[^\]]+\]\s*", "", raw_label).strip()
-                # 幕标签行：label 空 + text 剥光后为空 + 原始 text 是纯 [beat:xxx] → 跳过
-                if not label and not text_clean and re.match(r"^\[beat:[^\]]+\]\s*$", text_raw):
-                    continue
-                # label 为空时，剥过 [beat:xxx] 的 text 作为 label
-                if not label:
-                    # 取 [beat:xxx] 后到第一个逗号/句号前的短描述
-                    short = re.sub(r"^([^，。]+?)[，。\u201c\u201d]", r"\1", text_clean).strip()
-                    label = short[:8] if short else ""  # 取前 8 字当 label
-                beats.append({
-                    "time": m.group(1),
-                    "label": label,
-                    "text": text_clean,
-                })
-        return beats
-
-    return _parse(front_text), _parse(end_text)
-
-
-def shots_per_beat(time_range: str, beat_text: str = "", max_shots: int = 5) -> int:
-    """按 beat 文本内容推算镜头数。
-
-    v4.0.12b 治本：n_shots 跟时间不等比例（3 句话塞 30s 跟 6 句话塞 30s 是两种密度）。
-    改为按"标点切出的 parts 数"算，最多不超过 max_shots（默认 5），
-    最少 1 镜（即使 parts=0）。
-    """
-    # 先算 parts 数
-    if beat_text:
-        parts = [p.strip() for p in re.split(r"[，。！？…；\u201c\u201d\u2018\u2019\u3001]", beat_text) if p.strip() and len(p.strip()) > 2]
-        n = len(parts) if parts else 1
-    else:
-        n = 1
-    return min(max(n, 1), max_shots)
-
-
-def _split_beat_text(beat_text: str, n_fragments: int) -> list[str]:
-    """按逗号/分号/句号切 beat 文本为镜头片段。n_fragments 是需要的片段数。
-
-    v4.0.12a 治本：
-    - 第一步：按中文标点切出 parts
-    - 第二步：parts 不够时按字数均切整段（30 字/段）
-    - 避免重复 fragments（防补全时回显整段 beat_text）
-
-    v4.0.12c 打磨项 C：引号配对保护——标点切时先识别配对引号，
-    把引号内的标点（"，""。"等）替换为占位符不切，
-    切完后再还原，避免"这玄冰宫"/"我不待了"被拆成碎镜。
-    """
-    if not beat_text or n_fragments <= 0:
+def _parse_episode_chapter_refs(plan_text: str, ep_num: int) -> list[int]:
+    """从 episode_plan.md 提取"对应高潮段"的章节号"""
+    pattern = rf"## 第\s*{ep_num}\s*集[：:][^\n]*\n(.*?)(?=\n## 第\s*\d+\s*集[：:]|\Z)"
+    m = re.search(pattern, plan_text, re.DOTALL)
+    if not m:
         return []
-    # v4.0.12c：引号配对保护（栈扫描）
-    # 从左到右扫，起引号入栈，遇闭引号出栈配对
-    # 配对成功：将内部内容 + 起闭引号 整体替换为占位符
-    # 配对失败：跳过
-    # v4.0.12c 修订：含 ASCII 双引号 " 和单引号 ' 也能被处理
-    # （LLM 有时输出 ASCII 引号，特别是来自原始剧本时）
-    # v4.0.12c 修订2：ASCII 引号是 self-paired，不能同时在 OPEN/CLOSE 集合里
-    # 依赖栈状态动态判断——栈空 = open，栈不空且顶为同型 = close
-    placeholders: list[tuple[str, str]] = []
-    counter = [0]
-    CN_OPEN = {'\u201c', '\u2018'}
-    CN_CLOSE = {'\u201d', '\u2019'}
-    CN_CLOSE_OF = {'\u201c': '\u201d', '\u2018': '\u2019'}
-    ASCII_QUOTE = {'"', "'"}
-    chars = list(beat_text)
-    n = len(chars)
-    # 先收集配对区间 [(start, end, inner_with_quotes)]
-    pairs = []
-    stack: list[tuple[int, str]] = []  # (open_idx, open_char)
-    for i, c in enumerate(chars):
-        if c in CN_OPEN:
-            if not stack or stack[-1][1] != c:
-                stack.append((i, c))
-        elif c in CN_CLOSE:
-            if not stack:
-                continue
-            top_open = stack[-1][1]
-            if c == CN_CLOSE_OF.get(top_open):
-                start, _ = stack.pop()
-                pairs.append((start, i, ''.join(chars[start:i+1])))
-        elif c in ASCII_QUOTE:
-            # self-paired：栈空 = open，栈不空且顶是该 ASCII = close
-            if not stack:
-                stack.append((i, c))
-            else:
-                top_open = stack[-1][1]
-                if top_open == c:
-                    start, _ = stack.pop()
-                    pairs.append((start, i, ''.join(chars[start:i+1])))
-    # 从后向前替换（保留前面索引不变）
-    pairs.sort(reverse=True)
-    for start, end, inner in pairs:
-        counter[0] += 1
-        key = f"\u00a4{counter[0]}\u00a4"
-        placeholders.append((key, inner))
-        chars = chars[:start] + [key] + chars[end+1:]
-    protected = ''.join(chars)
-    # 第一步：按中文标点切
-    # 占位符 ¤N¤ 是 U+00A4 + 数字 + U+00A4，U+00A4 不在中文标点范围 ✓
-    parts = [p.strip() for p in re.split(r"[，。！？…；\u201c\u201d\u2018\u2019]", protected) if p.strip() and len(p.strip()) > 2]
-    # 还原占位符为原始引号内文本
-    placeholder_map = dict(placeholders)
-    parts = [re.sub(r'\u00a4(\d+)\u00a4', lambda m: placeholder_map.get(f"\u00a4{m.group(1)}\u00a4", m.group(0)), p) for p in parts]
-    if len(parts) >= n_fragments:
-        return parts[:n_fragments]
-    if not parts:
-        # 兜底：整段当 1 个
-        parts = [beat_text] if beat_text else []
-        if not parts:
-            return []
-    # 第二步：从每个长 part 中按 30 字切出 chunks，补充到 parts 中
-    # v4.0.12c 修订：不要走 beat_text 全量切，因 part 比 chunk 长时会重过防重过滤
-    # v4.0.12c 修订2：改为逐 part 内部切 30 字 chunks
-    result: list[str] = []
-    for p in parts:
-        if len(p) > 30:
-            for i in range(0, len(p), 30):
-                ch = p[i:i+30].strip()
-                if ch and len(ch) > 2:
-                    result.append(ch)
+    section = m.group(1)
+    cm = re.search(r"对应高潮段[：:]\s*(.+)", section)
+    if not cm:
+        return []
+    ref_text = cm.group(1).strip()
+    return [int(n) for n in re.findall(r"\d+", ref_text)]
+
+
+def _split_chapter_into_segments(chapter_text: str) -> list[str]:
+    """按自然段间距切分一章为叙事段。
+
+    以连续空行为边界切分，相邻短文段（<100字）合并。
+    """
+    # 去掉章节标题行和分隔线
+    clean = re.sub(r"^第\d+章\s*$", "", chapter_text, flags=re.MULTILINE)
+    clean = re.sub(r"^=+\s*$", "", clean, flags=re.MULTILINE)
+    # 按空行切段
+    segments_raw = re.split(r"\n\s*\n+", clean)
+    segments_raw = [s.strip() for s in segments_raw if s.strip() and len(s.strip()) > 20]
+    if not segments_raw:
+        return [clean.strip()] if clean.strip() and len(clean.strip()) > 20 else []
+    # 合并短段
+    merged = []
+    buf = []
+    for seg in segments_raw:
+        if buf and sum(len(s) for s in buf) < 100:
+            buf.append(seg)
         else:
-            if p and len(p) > 2:
-                result.append(p)
-    # 防重：去重保留首次出现
-    seen: set[str] = set()
-    deduped: list[str] = []
-    for r in result:
-        if r not in seen:
-            seen.add(r)
-            deduped.append(r)
-    # v4.0.12b 修订：直接返回 deduped，不够 n_fragments 由调用方用 env_shot_pool 补
-    return deduped
+            if buf:
+                merged.append("\n\n".join(buf))
+            buf = [seg]
+    if buf:
+        merged.append("\n\n".join(buf))
+    return merged
 
 
-def build_scene_block_from_beats(
+def extract_narrative_blocks(
+    chapters: list[dict],
+    ep_num: int,
+    plan_text: str,
+) -> list[dict]:
+    """v4.0.17 治本：提取第 N 集的完整叙事块。
+
+    从 episode_plan.md 读取"对应高潮段"标注的章节号，
+    在源小说对应章节中切出完整叙事段。
+    每个块 = {"text": 原文段落组, "source_chapter": 章号}
+    """
+    chapter_nums = _parse_episode_chapter_refs(plan_text, ep_num)
+    if not chapter_nums:
+        # fallback: 按集号比例估算
+        total = len(chapters)
+        if total > 0:
+            start_ch = min(max(1, (ep_num - 1) * 2 + 1), total)
+            end_ch = min(start_ch + 1, total)
+            chapter_nums = list(range(start_ch, end_ch + 1))
+    blocks = []
+    seen_chapters = set()
+    for ch in chapters:
+        if ch["num"] in chapter_nums and ch["num"] not in seen_chapters:
+            seen_chapters.add(ch["num"])
+            chapter_text = "\n".join(ch["lines"])
+            segments = _split_chapter_into_segments(chapter_text)
+            for seg in segments:
+                blocks.append({
+                    "text": seg,
+                    "source_chapter": ch["num"],
+                })
+    return blocks
+
+
+def _narrative_to_shots(
+    text: str,
+    start_shot_idx: int,
+    is_opening: bool = False,
+) -> list[str]:
+    """将一段叙事文本转化为镜头行序列。
+
+    保持叙事内部连贯——不随机插空镜，不拆碎段落。
+    规则：
+    - 按句号/感叹号/问号/分号切句
+    - 含可见动作/状态/环境的句子转为▲镜头
+    - 纯心理/闪回/抽象叙事跳过
+    - 短句(≤5字)合并到相邻句
+    - 景别按SAFE_SHOT_TYPES轮换
+    """
+    if not text or not text.strip():
+        return []
+
+    sentences = re.split(r"[。！？；]", text)
+    sentences = [s.strip() for s in sentences if s.strip()]
+
+    # 合并短句
+    merged = []
+    i = 0
+    while i < len(sentences):
+        s = sentences[i]
+        if len(s) <= 5 and i + 1 < len(sentences):
+            merged.append(s + "，" + sentences[i + 1])
+            i += 2
+        else:
+            merged.append(s)
+            i += 1
+
+    shots = []
+    shot_idx = start_shot_idx
+
+    for sent in merged:
+        if len(sent) < 4:
+            continue
+        # 纯心理/非视觉内容跳过
+        if re.search(r"(?:心想|心道|暗道|暗想|默念|脑海|意识[^流]|前世|上辈子|重生|记忆中|记得|想起|回忆起)", sent):
+            continue
+        # 对白行跳过（引号/对话标记）——任何含引号的句子都是对话或对话-叙事混排，不可拍
+        # 注意：不用r-string，\u201c等在非raw字符串中才会解析为Unicode字符
+        _QUOTE_CHARS = set('"\u201c\u201d\u300c\u300d\u300e\u300f\u2018\u2019')
+        if any(c in _QUOTE_CHARS for c in sent):
+            continue
+        # 冒号后接引号模式
+        if re.search(r'[：:]"', sent):
+            continue
+        # 口语化对白特征（无引号但明显是对话/喊话/直接称呼）
+        if re.match(r'^(?:夫君|娘子|师父|师兄|师姐|师弟|师妹|如烟|墨寒|萧珩|逸轩)[，,、]', sent):
+            continue
+        if re.match(r'^(?:你|我|他|她)(?:觉得|知道|以为|会信|能信|给脸|别给脸|给我|不是|算什么|凭什么)', sent):
+            continue
+        if re.match(r'^(?:别|不要|快|赶紧|立刻|马上|给我|把[你我他她]|区区|不过|可惜|只可惜)', sent):
+            continue
+        if re.match(r'^(?:废物|小畜生|找死|混账|放肆|大胆|住口|闭嘴|滚|站住)', sent):
+            continue
+        # 公开审判/指控式对白（"各位XX"、"此人XX"、"其心可诛"等）
+        if re.match(r'^(?:各位|诸位|此人|这厮|那厮|此子|他这|她这)', sent):
+            continue
+        if re.search(r'(?:其心可诛|罪不可恕|罪不容诛|按宗门规矩|按门规|按照惯例)', sent):
+            continue
+        # 说话动词+逗号=对白开头（"萧珩说道，"后面的内容）
+        if re.search(r'[说道问喊叫笑骂怒叹]道?[，,]$', sent.strip()[-4:]):
+            continue
+        # 纯抽象叙事开头跳过
+        if re.match(r"^(?:这|那|而|但|然而|不过|可是|只是|总之|于是|接着|随后|此后|从此|以后|原来|其实|毕竟|按理)", sent):
+            continue
+        # 闪回/倒叙标记跳过
+        if re.search(r"【闪回】", sent):
+            continue
+
+        clean = sent.strip("，。！？…； ")
+        if len(clean) < 5:
+            continue
+
+        shot_type = SAFE_SHOT_TYPES[shot_idx % len(SAFE_SHOT_TYPES)]
+        shots.append(f"▲({shot_type}) {clean}")
+        shot_idx += 1
+
+    return shots
+
+
+def build_scene_from_narrative_blocks(
+    blocks: list[dict],
     scene_num: int,
     title: str,
     characters: list[str],
-    beats: list[dict],
     target_shots: int,
-    is_opening: bool = False,
     technique: str = "情绪段落化",
-    characters_all: list[str] | None = None,
+    is_opening: bool = False,
     env_shot_pool: list[str] | None = None,
-) -> str:
-    """v4.0.12 治本：按 beat 骨架展开分镜。
+    env_offset: int = 0,
+) -> tuple[str, int]:
+    """v4.0.17 治本：从一个或多个叙事块构建场景镜头。
 
-    每个 beat = 一段时间内的关键节拍（含画面描述、动作、角色、道具）。
-    按 beat 的时间长度推算镜头数（5s/镜），按逗号切 beat 文本为镜头片段。
-    beat 之间穿插空镜（从 env_shot_pool 抽取）。
-
-    输出的镜头行格式：
-        ▲(景别) {beat_label}：{画面片段}
-
-    这样镜头自带：
-    - 景别（按 SAFE_SHOT_TYPES 轮换）
-    - 节拍标签（开场钩子/抛冲突/冲突升级/局部反转/钩子结尾）
-    - 画面描述（来自 episode_plan.md 三幕段的 beat 文本）
-    - 不再依赖 ref_text 找小说原句
+    叙事块内部保持原文连贯——镜头按原文顺序生成，
+    块与块之间插空镜过渡，不在块内部插空镜打断叙事。
     """
     tmpl = TECHNIQUE_TEMPLATES.get(technique, DEFAULT_TEMPLATE)
-    _empty_texts = env_shot_pool if env_shot_pool else FALLBACK_ENV_SHOTS
+    empty_quota = max(1, int(target_shots * tmpl["empty_ratio"]))
+    _empty = env_shot_pool if env_shot_pool else [FALLBACK_ENV_SHOT]
+
     lines = []
     lines.append(f"### 场景{scene_num}：{title}")
     lines.append(f"| 人物: {', '.join(characters)}")
     lines.append(f"| 主技法: {technique}")
     lines.append("")
 
-    if not beats:
-        # 兜底：没有 beat 时用 FALLBACK 填满
-        shots = []
-        while len(shots) < target_shots:
-            shots.append(f"▲{_empty_texts[len(shots) % len(_empty_texts)]}")
-        lines.extend(shots)
-        lines.append("")
-        return "\n".join(lines)
-
-    shots = []
+    all_shots = []
     shot_idx = 0
-    empty_inserted = 0
-    empty_quota = max(2, int(target_shots * tmpl["empty_ratio"]))
+    empty_used = 0
 
-    for b_idx, beat in enumerate(beats):
-        # v4.0.12b 治本：n_shots 按 parts 数算，max 5
-        n_shots = shots_per_beat(beat["time"], beat["text"], max_shots=5)
-        fragments = _split_beat_text(beat["text"], n_shots)
-        beat_label = beat["label"]
-        beat_time = beat["time"]
+    for b_idx, block in enumerate(blocks):
+        # 块间空镜过渡（非首块）
+        if b_idx > 0 and empty_used < empty_quota:
+            ei = (env_offset + b_idx) % len(_empty) if _empty else 0
+            all_shots.append(f"▲(空镜) {_empty[ei]}")
+            empty_used += 1
 
-        for j in range(n_shots):
-            if len(shots) >= target_shots:
-                break
-            shot_type = SAFE_SHOT_TYPES[shot_idx % len(SAFE_SHOT_TYPES)]
-            if j < len(fragments):
-                # 镜 N: 带景别+节拍标签+画面片段
-                fragment = fragments[j]
-                # 节拍标签只在第 1 镜显示（避免每镜都重复）
-                if j == 0:
-                    shots.append(f"▲({shot_type}) {beat_time} {beat_label}：{fragment}")
-                else:
-                    shots.append(f"▲({shot_type}) {fragment}")
+        # 叙事块→镜头
+        block_shots = _narrative_to_shots(block["text"], shot_idx, is_opening and b_idx == 0)
+        all_shots.extend(block_shots)
+        shot_idx += len(block_shots)
+
+    # Trim：镜头多于target时均匀抽取中间部分
+    if len(all_shots) > target_shots:
+        if target_shots >= 3:
+            middle = all_shots[1:-1]
+            middle_count = target_shots - 2
+            if middle and middle_count > 0:
+                step = max(1, len(middle) // middle_count)
+                all_shots = all_shots[:1] + middle[::step][:middle_count] + all_shots[-1:]
             else:
-                # v4.0.12b 修订：fragment 不够时用 env_shot_pool 填空，不再用 beat_text 重复
-                empty_text = _empty_texts[empty_inserted % len(_empty_texts)]
-                shots.append(f"▲{empty_text}")
-                empty_inserted += 1
-            shot_idx += 1
-
-        # beat 之间穿插空镜（每 2-3 个 beat 插一个空镜）
-        if (
-            empty_inserted < empty_quota
-            and (b_idx + 1) % 2 == 0
-            and len(shots) < target_shots
-            and b_idx < len(beats) - 1
-        ):
-            empty_text = _empty_texts[empty_inserted % len(_empty_texts)]
-            shots.append(f"▲{empty_text}")
-            empty_inserted += 1
-            shot_idx += 1
-
-    # 补足到 target_shots
-    while len(shots) < target_shots:
-        if empty_inserted < empty_quota * 2:
-            empty_text = _empty_texts[empty_inserted % len(_empty_texts)]
-            shots.append(f"▲{empty_text}")
-            empty_inserted += 1
+                all_shots = all_shots[:target_shots]
         else:
-            shot_type = SAFE_SHOT_TYPES[len(shots) % len(SAFE_SHOT_TYPES)]
-            shots.append(f"▲({shot_type}) 角色站在原地，目光看着前方——静止画面")
+            all_shots = all_shots[:target_shots]
 
-    shots = shots[:target_shots]
-    lines.extend(shots)
+    # Pad：镜头不够时用空镜补足
+    while len(all_shots) < target_shots:
+        ei = (env_offset + empty_used) % len(_empty) if _empty else 0
+        all_shots.append(f"▲(空镜) {_empty[ei]}")
+        empty_used += 1
+
+    all_shots = all_shots[:target_shots]
+    lines.extend(all_shots)
     lines.append("")
 
-    return "\n".join(lines)
-
-
-def build_scene_block(
-    scene_num: int,
-    title: str,
-    characters: list[str],
-    reference_text: str,
-    target_shots: int,
-    is_opening: bool = False,
-    technique: str = "情绪段落化",
-    characters_all: list[str] | None = None,
-    env_shot_pool: list[str] | None = None,
-) -> str:
-    """生成一个场景块（Markdown格式）。
-
-    - `technique` 决定空镜比例（empty_ratio）和动作窗口（action_window）。
-    - `env_shot_pool` 决定空镜的文本内容（v4.0.11 治本：由 build_novel_env_shot_index
-      从源小说实时抽取，不绑定任何题材）。
-      未提供时回退到 FALLBACK_ENV_SHOT 通用兜底。
-    """
-    tmpl = TECHNIQUE_TEMPLATES.get(technique, DEFAULT_TEMPLATE)
-    # v4.0.11 治本：空镜文本从源小说候选池抽取，不再用 TECHNIQUE_TEMPLATES["empty_texts"]
-    _empty_texts = env_shot_pool if env_shot_pool else [FALLBACK_ENV_SHOT]
-    lines = []
-    lines.append(f"### 场景{scene_num}：{title}")
-    lines.append(f"| 人物: {', '.join(characters)}")
-    lines.append(f"| 主技法: {technique}")  # 记录在剧本头部，方便后续审查
-    lines.append("")
-
-    # 从参考文本生成镜头
-    # v4.0.10: 跳过三幕段元信息行（"- 建立（0-30s）：[beat:xxx]" 等 + 时间锚残片）
-    ref_lines = [
-        l.strip() for l in reference_text.split("\n")
-        if l.strip() and len(l.strip()) > 8
-        and not re.match(r"^\s*-\s*(建立|对抗|钩子结尾)", l)
-        and not re.match(r"^\d+-\d+s[）)]", l)  # 0-30s）：[beat:...] 残片
-    ]
-
-    # 按句拆成动作单位
-    shot_units = []
-    for rl in ref_lines:
-        # 去掉对话
-        rl_clean = re.sub(r'"([^"]*)"', "", rl)
-        rl_clean = re.sub(r'[\u201c\u201d][^\u201c\u201d]*[\u201c\u201d]', "", rl_clean)
-        # 拆句（含逗号：逗号是中文自然句子边界）
-        parts = re.split(r'[。！？…；，]', rl_clean)
-        for p in parts:
-            p = p.strip()
-            if len(p) > 5:
-                shot_units.append(p)
-
-    # 构建实际镜头
-    shots = []
-    empty_shots_needed = max(2, int(target_shots * tmpl["empty_ratio"]))
-    empty_placed = 0
-
-    for i, unit in enumerate(shot_units):
-        if len(shots) >= target_shots:
-            break
-        unit = unit.strip()
-
-        # 空镜分配：按比例插入（文本用调性感知的，比例用技法的）
-        if empty_placed < empty_shots_needed and i > 0 and i % 4 == 0:
-            shots.append(f"▲{_empty_texts[empty_placed % len(_empty_texts)]}")
-            empty_placed += 1
-            continue
-
-        # 构建动作行
-        verba_found = [v for v in SAFE_VERBS if v in unit]
-        if verba_found:
-            # 找到文本中最早出现的动词作为锚点（不是列表顺序）
-            anchor = min(verba_found, key=lambda v: unit.find(v))
-            # 截取包含该动词的短片段（窗口大小由主技法决定）
-            idx = unit.find(anchor)
-            win = tmpl["action_window"]
-            start = max(0, idx - int(win * 0.6))
-            end = min(len(unit), idx + int(win * 0.4))
-            snippet = unit[start:end].strip()
-
-            # 添加景别
-            shot_type = SAFE_SHOT_TYPES[i % len(SAFE_SHOT_TYPES)]
-            shot_line = f"▲({shot_type}) {snippet}"
-            if is_safe_action(shot_line):
-                shots.append(shot_line)
-            else:
-                # 不安全，改用安全替代
-                shots.append(f"▲({shot_type}) {snippet[:40]}——静止画面")
-        else:
-            # 没有安全动词，用通用描述
-            snippet = unit[:35]
-            shot_line = f"▲{snippet}"
-            if is_safe_action(shot_line):
-                shots.append(shot_line)
-
-    # 补足空镜（文本用调性感知的）
-    while empty_placed < empty_shots_needed and len(shots) < target_shots:
-        shots.append(f"▲{_empty_texts[empty_placed % len(_empty_texts)]}")
-        empty_placed += 1
-
-    # 补足不足的镜头数
-    while len(shots) < target_shots:
-        shots.append(f"▲{SAFE_SHOT_TYPES[len(shots) % len(SAFE_SHOT_TYPES)]} 角色站在原地，目光看着前方——静止画面")
-
-    # 只取target_shots镜
-    shots = shots[:target_shots]
-
-    lines.extend(shots)
-    lines.append("")
-
-    return "\n".join(lines)
-
-
-def parse_episode_three_acts(plan_text: str, ep_num: int) -> dict:
-    """从 episode_plan.md 提取当前集的"三幕详细分镜"段作为分镜骨架。
-
-    返回 dict {"前段": "建立+对抗", "末段": "钩子结尾"}
-    - 前段：包含 "建立" 和 "对抗" 两幕文本（适合分配给前 N-1 个 scene）
-    - 末段：包含 "钩子结尾" 幕文本（适合分配给最后 1 个 scene）
-
-    build_scene_block 会按行拆句作为分镜骨架。
-
-    Args:
-        plan_text: gen_episode_plan.py 输出的 episode_plan.md 全文
-        ep_num: 集号（1-5）
-
-    Returns:
-        {"前段": str, "末段": str}，未找到则返回空 dict。
-    """
-    if not plan_text:
-        return {"前段": "", "末段": ""}
-    # 匹配 "## 第 N 集：xxx" 到下一个 "## 第 M 集" 之间的内容
-    pattern = rf"## 第\s*{ep_num}\s*集[：:][^\n]*\n(.*?)(?=\n## 第\s*\d+\s*集[：:]|\Z)"
-    m = re.search(pattern, plan_text, re.DOTALL)
-    if not m:
-        return {"前段": "", "末段": ""}
-    section = m.group(1)
-    # 提取 "**三幕**：" 后的内容（到下一个 "**xxx**：" 小节或段落结束）
-    m2 = re.search(
-        r"\*\*三幕\*\*[：:](.*?)(?=\n\*\*[^*]+：\*\*|\Z)",
-        section,
-        re.DOTALL,
-    )
-    if not m2:
-        return {"前段": "", "末段": ""}
-    full_text = m2.group(1).strip()
-
-    # 按 "- 钩子结尾" 切分前段和末段
-    # 末段只取"钩子结尾"幕那一行（不含"爽点/钩子"等段落元信息）
-    m3 = re.search(r"-\s*钩子结尾", full_text)
-    if m3:
-        end_idx = m3.start()
-        end_text = full_text[end_idx:].rstrip()
-        # 切掉"钩子结尾"行后的"- **" 列表项（爽点/钩子）
-        next_section = re.search(r"\n\s*-\s*\*\*", end_text)
-        if next_section:
-            end_text = end_text[:next_section.start()].rstrip()
-        front = full_text[:end_idx].rstrip()
-        # v4.0.9 治标：三幕段每行是"0-5s...5-10s...10-30s..."多时间轴连写，
-        # build_scene_block 只按 [。！？…；] 拆句不切逗号，会把整段当一句
-        # 按时间锚（\d+-\d+s）前面插换行，让 build_scene_block 拆行时自然切开
-        front = re.sub(r"(\d+-\d+s)", r"\n\1", front)
-        end_text = re.sub(r"(\d+-\d+s)", r"\n\1", end_text)
-        return {"前段": front, "末段": end_text}
-    return {"前段": re.sub(r"(\d+-\d+s)", r"\n\1", full_text), "末段": ""}
+    return "\n".join(lines), env_offset + empty_used
 
 
 def build_episode(
@@ -920,156 +657,90 @@ def build_episode(
     project_root: str,
     output_dir: str | None = None,
 ) -> str:
-    """生成第EP集的剧本粗稿"""
+    """v4.0.17 治本：叙事块驱动的剧本生成。
+
+    改动：
+    - 不做 beat 机械展开。改从源小说按 episode_plan 的章节号提取完整叙事块。
+    - 叙事块内部保持原文连贯，不切碎、不随机插空镜。
+    - 块之间用空镜过渡。场景对应：前 N-1 块→场景1，后 N 块→场景2。
+    """
     # 读取设计
     design_path = Path(project_root) / "designs" / f"ep{ep_num:02d}_design.json"
     if not design_path.exists():
-        print(f"❌ 设计文件不存在: {design_path}")
+        print(f"设计文件不存在: {design_path}")
         sys.exit(1)
-
     design = load_json(str(design_path))
 
-    # 读取源小说（v4.0.9 治本：原文存档统一命名 source_novel.md，与 source.md 形成「提取的源/源小说」规范）
+    # 读取源小说
     novel_path = Path(project_root) / "source" / "source_novel.md"
-    if novel_path.exists():
-        chapters = load_novel_chunks(str(novel_path))
-    else:
-        chapters = []
+    chapters = load_novel_chunks(str(novel_path)) if novel_path.exists() else []
 
-    # 角色映射（从设计文件的 description 和 required_scenes 推断角色）
-    title = design.get("title", f"第{ep_num}集")
-    required_scenes = design.get("required_scenes", [])
-    core_conflict = design.get("core_conflict", "")
-    description = design.get("description", "")
-
-    # 从episode_plan获取角色出场规划
+    # 读取 episode_plan
     plan_path = Path(project_root) / "source" / "episode_plan.md"
-    plan_text = ""
-    if plan_path.exists():
-        plan_text = plan_path.read_text("utf-8")
+    plan_text = plan_path.read_text("utf-8") if plan_path.exists() else ""
 
-    # v4.0.9 治本：提取"三幕详细分镜"作为高密度分镜输入（优先于小说摘抄）
-    # 返回 dict {"前段": "建立+对抗", "末段": "钩子结尾"}，按 scene 分配
-    three_acts = parse_episode_three_acts(plan_text, ep_num)
+    # v4.0.17 治本：从源小说提取完整叙事块
+    narrative_blocks = extract_narrative_blocks(chapters, ep_num, plan_text)
 
-    # v4.0.12 治本：把"前段/末段"字符串解析成 beat 列表
-    # 每条 beat = {time, label, text}，是 episode_plan.md 里写好的画面描述
-    # 直接当分镜骨架，不再去 ref_text 里挖小说原句
-    front_beats, end_beats = parse_beats_from_acts(
-        three_acts.get("前段", ""),
-        three_acts.get("末段", ""),
-    )
-
-    # 从 project_spec.json 读取 chapter_per_episode
-    chapter_ratio = 1.5  # 默认
-
-    spec_path = Path(project_root) / "ctl" / "project_spec.json"
-    if spec_path.exists():
-        try:
-            spec = json.load(open(spec_path, encoding="utf-8"))
-            if spec.get("episode", {}).get("chapter_per_episode"):
-                chapter_ratio = float(spec["episode"]["chapter_per_episode"])
-        except Exception:
-            pass
-
-    # v4.0.11 治本：空镜文本改为从源小说实时抽取（不分调性、不绑题材）
-    # 一次性建索引，全集复用；v4.0.11a 优化：shuffle 一次让 scene 间不按顺序复用
+    # v4.0.11 空镜池：从源小说实时抽取
     novel_env_pool = build_novel_env_shot_index(str(novel_path) if chapters else "", project_root=Path(project_root))
     if novel_env_pool:
         random.shuffle(novel_env_pool)
 
-    # 角色映射——从 project_spec.json 动态加载
+    # 设计元数据
+    title = design.get("title", f"第{ep_num}集")
+    required_scenes = design.get("required_scenes", [])
+    core_conflict = design.get("core_conflict", "")
+    description = design.get("description", "")
+    mid_technique = design.get("mid_act_technique", "情绪段落化")
+    rhythm_density = design.get("rhythm_density", "中等")
+    has_paywall = design.get("has_paywall", False)
+
+    # 角色映射
     female_names, male_names = load_project_characters(project_root)
     all_named_chars = female_names + male_names
     heroine = female_names[0] if female_names else '女主角'
+    all_chars = [heroine] + [c for c in all_named_chars if c != heroine][:2]
 
-    # 从 design 的 required_scenes / core_conflict / end_hook 文本中提取出现的角色名
-    # + 女主角必定在场
-    def _chars_in_text(text: str) -> list[str]:
-        """从文本中匹配已知角色名"""
-        found = []
-        for name in all_named_chars:
-            if name in text:
-                found.append(name)
-        return found
-
-    # 全集角色：女主角 + 出现在冲突/钩子描述中的角色
-    design_texts = [core_conflict, description] + required_scenes
-    if design.get("end_hook"):
-        design_texts.append(design["end_hook"])
-    design_text_all = " ".join(design_texts)
-    scene_chars = _chars_in_text(design_text_all)
-    # 去重保序，女主角排第一
-    all_chars = [heroine]
-    for c in scene_chars:
-        if c != heroine and c not in all_chars:
-            all_chars.append(c)
-    # 兜底：至少2个角色（女主角+第一个配角）
-    if len(all_chars) < 2 and len(all_named_chars) > 1:
-        for c in all_named_chars:
-            if c != heroine and c not in all_chars:
-                all_chars.append(c)
-                break
-
-    # per-scene character suggestions（逐场景角色分配，基于 required_scenes 文本匹配）
-    scene_char_map = {}
+    # 场景数与镜头分配
     num_scenes = len(required_scenes)
+    if num_scenes < 1:
+        num_scenes = 2
+        required_scenes = ["场景1", "场景2"]
 
-    for i, scene_name in enumerate(required_scenes):
-        scene_found = _chars_in_text(scene_name)
-        if scene_found:
-            # 保证女主角在场
-            if heroine not in scene_found:
-                scene_found = [heroine] + scene_found
-            scene_char_map[i] = scene_found[:3]  # 最多3角色/场景
-        else:
-            # 无明确角色名 → 女主角 + 全集配角
-            scene_char_map[i] = all_chars[:min(2, len(all_chars))]
-
-    # 最后一场加全集角色（通常是高潮场景）
-    if num_scenes > 1:
-        last_idx = num_scenes - 1
-        for c in all_chars:
-            if c not in scene_char_map[last_idx]:
-                scene_char_map[last_idx].append(c)
-        scene_char_map[last_idx] = scene_char_map[last_idx][:3]
-
-    # 镜头分配：由主技法决定密度
-    mid_technique = design.get("mid_act_technique", "情绪段落化")
-    rhythm_density = design.get("rhythm_density", "中等")
-
-    # 主技法 → 镜头密度的默认映射
     TECHNIQUE_DENSITY = {
-        "情绪段落化": 25,   # 偏中
-        "能力展示": 30,     # 偏密
-        "场景递进": 26,     # 偏中
-        "反转堆叠": 28,     # 偏密
-        "混合": 27,          # 偏中（按主技法）+辅助技法加权
+        "情绪段落化": 25,
+        "能力展示": 30,
+        "场景递进": 26,
+        "反转堆叠": 28,
+        "混合": 27,
     }
-    # 节奏密度覆盖（如设计文件里写了高/低）
     if rhythm_density == "高":
         base_shots = 30
     elif rhythm_density == "低":
         base_shots = 22
     else:
         base_shots = TECHNIQUE_DENSITY.get(mid_technique, 25)
-
-    # 开场集少一些
-    if ep_num == 1:
-        target_shots = min(base_shots, 28)
-    else:
-        target_shots = max(20, base_shots)
+    target_shots = max(20, min(base_shots, 28) if ep_num == 1 else base_shots)
 
     shots_per_scene = [max(5, target_shots // num_scenes)] * num_scenes
-    # 将余数分配给第一个场景
     remainder = target_shots - sum(shots_per_scene)
     shots_per_scene[0] += remainder
 
-    # ── 开始构建 ──
-    # v4.0.11a 治本：按 scene 切片池子（不再每 scene 都从头取）
-    pool_offset = 0
+    # v4.0.17 治本：叙事块按顺序分配
+    # 前一半块→场景1，后一半→场景2（如果只有1场景则全部进场景1）
+    total_blocks = len(narrative_blocks)
+    if total_blocks == 0:
+        block_split = [[] for _ in range(num_scenes)]
+    elif num_scenes == 1:
+        block_split = [narrative_blocks]
+    else:
+        split_at = max(1, total_blocks // 2)
+        block_split = [narrative_blocks[:split_at], narrative_blocks[split_at:]]
+        while len(block_split) < num_scenes:
+            block_split.append([])
 
-    has_paywall = design.get("has_paywall", False)
+    # ── 构建输出 ──
     output = []
     output.append(f"# 第{ep_num:02d}集：{title}")
     output.append("")
@@ -1079,66 +750,42 @@ def build_episode(
         output.append(f"> 付费集: true")
     output.append("")
 
-    for i, scene_name in enumerate(required_scenes):
-        # v4.0.12 治本：scene 分配 beats
-        # 前 N-1 scene 用 front_beats（建立+对抗），最后 1 scene 用 end_beats（钩子结尾）
-        if front_beats or end_beats:
-            if i < len(required_scenes) - 1:
-                scene_beats = front_beats
-            else:
-                scene_beats = end_beats if end_beats else front_beats
-        else:
-            # 兜底：beats 为空时构造 1 个 stub beat 让函数走 fallback 分支
-            scene_beats = []
-
-        # v4.0.11a 治本：按 scene 切片池子，保证 scene 间不复用候选
-        target = shots_per_scene[i]
-        if novel_env_pool and target > 0:
-            scene_pool = novel_env_pool[pool_offset:pool_offset + target]
-            if not scene_pool:
-                # 池子用完，从头再来（保证不空）
-                scene_pool = novel_env_pool[:target]
-            pool_offset += target
-        else:
-            scene_pool = novel_env_pool
-
-        block = build_scene_block_from_beats(
+    env_offset = 0
+    for i in range(num_scenes):
+        scene_blocks = block_split[i] if i < len(block_split) else []
+        scene_output, env_offset = build_scene_from_narrative_blocks(
+            blocks=scene_blocks,
             scene_num=i + 1,
-            title=scene_name,
-            characters=scene_char_map.get(i, all_chars[:2]),
-            beats=scene_beats,
+            title=required_scenes[i] if i < len(required_scenes) else f"场景{i+1}",
+            characters=all_chars[:min(len(all_chars), 2 + i)],
             target_shots=shots_per_scene[i],
-            is_opening=(ep_num == 1 and i == 0),
             technique=mid_technique,
-            characters_all=all_chars,
-            env_shot_pool=scene_pool,
+            is_opening=(ep_num == 1 and i == 0),
+            env_shot_pool=novel_env_pool,
+            env_offset=env_offset,
         )
-        output.append(block)
+        output.append(scene_output)
 
-    # 额外台词行：从参考文本提取对话
+    # 额外台词行：从源小说提取关键对话（最后一场景1-2句）
     dialogue_used = False
-    for i, scene_name in enumerate(required_scenes):
-        keywords = [scene_name, title, core_conflict]
-        if chapters:
-            for ch in chapters:
-                ch_text = "\n".join(ch["lines"])
-                dialogues = extract_dialogue(ch_text)
-                if dialogues and not dialogue_used and i == len(required_scenes) - 1:
-                    # 在最后一场景插入1-2句关键对话
-                    for d_idx, d in enumerate(dialogues[:2]):
-                        # 用该场景对应的角色（第二个角色）作为说话者
-                        scene_chars_for_dialogue = scene_char_map.get(i, all_chars)
-                        speaker = scene_chars_for_dialogue[min(1, len(scene_chars_for_dialogue)-1)] if len(scene_chars_for_dialogue) > 1 else heroine
-                        # 语气词按技法推断，不硬编码
-                        tone = _dialogue_tone_for_technique(mid_technique)
-                        output.append(f"{speaker}（{tone}）")
-                        output.append(d)
-                    dialogue_used = True
-                    break
+    for i in reversed(range(num_scenes)):
+        if dialogue_used:
+            break
+        if not chapters:
+            break
+        for ch in chapters:
+            ch_text = "\n".join(ch["lines"])
+            dialogues = extract_dialogue(ch_text)
+            if dialogues:
+                for d_idx, d in enumerate(dialogues[:2]):
+                    speaker = all_chars[min(1, len(all_chars) - 1)] if len(all_chars) > 1 else heroine
+                    tone = _dialogue_tone_for_technique(mid_technique)
+                    output.append(f"{speaker}（{tone}）")
+                    output.append(d)
+                dialogue_used = True
+                break
 
-    # 最后一行——编辑器换行
     output.append("")
-
     return "\n".join(output)
 
 
@@ -1166,7 +813,7 @@ if __name__ == "__main__":
     detected = find_project_root(project_root)
     if detected:
         project_root = detected
-        print(f"📁 项目根目录: {project_root}")
+        print(f"项目根目录: {project_root}")
 
     if not output_dir:
         output_dir = str(Path(project_root) / "episodes")
@@ -1175,5 +822,5 @@ if __name__ == "__main__":
 
     out_path = Path(output_dir) / f"第{ep_num:02d}集.md"
     out_path.write_text(script, encoding="utf-8")
-    print(f"✅ 粗稿已生成: {out_path}")
-    print(f"   共 {script.count('▲')} 镜 | {len(re.findall(r'### 场景\d+', script))} 场景")
+    print(f"粗稿已生成: {out_path}")
+    print(f"   共 {script.count(chr(0x25b2))} 镜 | {len(re.findall(r'### 场景\d+', script))} 场景")
