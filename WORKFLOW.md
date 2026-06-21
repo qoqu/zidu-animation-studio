@@ -912,6 +912,9 @@ python scripts\orchestrator.py examples\demo_ep01
 - **v4.0.8** — Stage 0 伪需求硬约束降级 B 方案：`stage0_rules.py` 9 条规则统一参考值（不分档，flat 单值）+ 5 档时长档位元信息（30/60/90/120/300s）；`check_0_2_to_0_3.py` 4 visual FAIL→WARN（visual_density/core_conflict/hook/metadata 反逻辑修复）+ 6 reference 全 INFO + blocking False（word_count/scene_count/solo_ratio/dialogue_count/shuang_density/hook_density）；端到端验证：测试剧本 90s 集 663 字，Layer2 11 项全 INFO，Layer3 6 项全 INFO
 - **v4.0.7** — character_profiles.md n-gram 碎片治本：`adapt_novel.py` 白名单过滤（+91 行：`_load_character_whitelist` + `_filter_characters_by_whitelist` 三段式过滤）+ 6 真名恢复（4 前缀匹配 + 2 强制注入）；character_profiles.md 重建为 design 阶段产物（5 维人设标签富字段版）；责任划分（自渡拍板 B）：adapt_novel.py 归素材提取，富化归 design 阶段
 - **v4.0.6** — Stage 0.2 全集骨架生成器：`gen_episode_plan.py`（12.4KB / 219 行）OpenAI SDK + qwen3.7-plus 后端，4 类钩子选 1（hook_suspense/crisis/mystery/twist），不固定集数（5 集软约束），90s 标准集 / 120s 首集或付费点集；5 决策（时长 30s→90s/120s、钩子每集≥3→选 1 类、集数 80→5、首集"只埋钩子不打脸"、adapt_novel 长人名修复）
+- **v4.0.16** — 修真支持层：题材自动分类器（scripts/genre_classifier.py 不调 LLM 纯关键词统计）+ EP04-05 修真覆盖稳定性验证（修真覆盖 76/72/60/64/64% 平均 67.2%）
+- **v4.0.15** — 修真 FALLBACK 5→20 句 + 修真 positive 词表 237→303 词（源小说反推 66 词：景物+地点+器物+状态+人物，不含动作词）；修真覆盖 76/72/60% 平均 69% 超 v4.0.12b 17 个百分点
+- **v4.0.14** — 题材自适应空镜过滤治本：rules/genre_lexicon.json (5.8KB 5题材词表骨架) + scripts/genre_lexicon.py (2.6KB 三接口)；修真正负修真场景词显式收录"神识/识海/元神/丹田/本命法宝"；PSYCH 误杀修真场景从机制上消除
 - **v4.0.5** — Stage 0 SOP 修订：0.0 预检（12 项硬门禁）→ 0.1a 全文扫描 + 0.1b 冲突爽点钩子提取 + 0.1c 资产提取（三路并行）→ 反馈门禁 → 0.2 分集规划 → 0.3a 单集剧本 → 0.3b per-episode 资产挑选 → 0.4 视觉化 → 0.5 可生产性审查 → Stage 1
 - **v4.0.4** — novel_to_source 缓存层（_assets_cache.json）+ 名称模糊匹配（阈值 0.75）+ story 提取模式
 - **v4.0.3** — novel_to_source 默认模型切 qwen3.7-plus（qwen3.5 系列 403 free tier 耗尽）；17 资产定义写入 source.md

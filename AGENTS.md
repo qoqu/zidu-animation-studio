@@ -131,6 +131,9 @@
 - **v4.0.6** — Stage 0.2 全集骨架生成器（gen_episode_plan.py 12.4KB/219 行）+ 5 决策（时长 90s/120s、钩子选 1、集数 5 软约束、首集"只埋钩子不打脸"、adapt_novel 长人名修复）
 - **v4.0.5** — Stage 0 SOP 修订（adapt_novel.py 长人名提取修复 + 3 check 脚本优化 + 5 文档同步 v4.0.0 → v4.0.5）；Stage 编号修复（Stage 5 重复 5）
 - **v4.0.4** — novel_to_source 缓存层（_assets_cache.json）+ 名称模糊匹配（阈值 0.75）+ story 提取模式
+- **v4.0.16** — 题材自动分类器（不调 LLM 纯关键词统计）+ EP04-05 修真覆盖稳定性验证（平均 67.2%）
+- **v4.0.15** — 修真 FALLBACK 5→20 句 + 修真 positive 词表 237→303 词（源小说反推 66 词不含动作词）
+- **v4.0.14** — 题材自适应空镜过滤治本：rules/genre_lexicon.json + scripts/genre_lexicon.py；修真正负修真场景词显式收录
 - **v4.0.3** — novel_to_source 默认模型切 qwen3.7-plus（qwen3.5 系列 403 free tier 耗尽）；17 资产定义写入 source.md
 - **v4.0.2** — BailianModels 模型清单（28 image+29 chat）入库 common.py；默认 qwen3.5-flash；生成参数记录铁律
 - **v4.0.1** — SKILL.md 铁律：每小环节 SOP 自检 + 规则库调阅 + 交互确认（必须贴文件地址）
