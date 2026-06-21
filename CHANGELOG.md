@@ -1497,3 +1497,38 @@ python scripts/gen_episode_plan.py --project <项目目录>
 - WORKFLOW.md 完整性检查通过
 
 **tag**: v4.0.19（待打）
+
+---
+
+## 2026-06-22 — v4.0.20: compile_storyboard.py 逐镜故事板升级
+
+### 改动
+
+- **文件**：`scripts/compile_storyboard.py`
+- **类型**：功能升级
+
+### 内容
+
+1. **新增 per-shot 逐镜模式（默认）**：从 `episodes/第0X集.md` 分镜脚本解析，每个镜头行 → 一个 panel，1:1 对齐。适用于 v4.0.18+ LLM 驱动分镜脚本流程。
+2. **新增分镜脚本解析器 `parse_episode_file()`**：解析镜头标题行（`### SH01_01（0-3s）[beat:xxx]`）、画面行（`▲(景别) 描述`）、台词行（`角色：台词`）、独白行（`【独白】内容`）、场景标题行、人物行。
+3. **逐镜 panel 构造 `build_per_shot_panels()`**：从解析后的镜头数据构造 panel，含 shot_id、scene、characters、camera、beat、start_sec/end_sec、dialogue、monologue、reference_assets。
+4. **逐镜 prompt 文本生成 `build_per_shot_prompt_text()`**：输出 `SB0X_pershot.md`，含角色资产列表、逐镜描述（画面+台词+独白+引用资产）。
+5. **场景模糊匹配**：分镜脚本场景名与 manifest 场景名子串匹配（如"萧珩洞府"匹配"萧珩洞府（完整）"）。
+6. **旧版 6panel 模式保留兼容**：`--mode 6panel` 可切换旧版 6 格压缩逻辑。
+7. **schema_version 升级至 2.0.0**：per-shot 模式 JSON 含 mode/episode_num/title/core_conflict/scene_count/shot_count/scenes 等新字段。
+
+### 验证
+
+- EP01: 24 panels（1:1 对齐 24 镜头），角色全部命中，场景 S01 匹配
+- EP02: 21 panels，场景 S03/S05 匹配（SH02 场景2 边界匹配未命中，不影响主线）
+- EP03: 22 panels，场景 S06/S07/S08 全部匹配
+- EP04: 24 panels，场景 S09/S10 全部匹配
+- EP05: 27 panels，场景 S09/S12 全部匹配
+- 五集共 118 panels，与 118 镜头 1:1 对齐
+- manifest 已更新（SB01-SB05 注册）
+
+### 理由
+
+故事板在 i2i 可用时有价值作为 reference image 库。v4.0.18 LLM 驱动后分镜脚本已是镜头级粒度，旧版 6 格压缩是降级操作。升级为逐镜 1:1 对齐后，故事板与分镜脚本共享同一套镜头数据源——文本版给 LLM 编译 prompt，图像版给人工审稿和未来 i2i reference。
+
+**tag**: v4.0.20（待打）
