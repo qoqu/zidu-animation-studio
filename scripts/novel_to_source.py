@@ -650,8 +650,8 @@ def main():
     for c in changes:
         print(f"  {c}")
 
-    # 适配 novel 目录复制
-    novel_dest = source_dir / "original_novel.md"
+    # 适配 novel 目录复制（v4.0.9 治本：原文存档统一命名 source_novel.md，与 source.md 形成「提取的源/源小说」规范）
+    novel_dest = source_dir / "source_novel.md"
     if novel_path.suffix in (".txt", ".md") and not novel_dest.exists():
         novel_text_full = novel_path.read_text(encoding="utf-8")
         novel_dest.write_text(novel_text_full, encoding="utf-8")
