@@ -1,10 +1,10 @@
 """Stage 0.2 全集骨架生成器
 
-v4.0.6：基于 references/script-format-standard.md 全文规则 + novel _full_scan.md
+v4.0.8：基于 references/script-format-standard.md 全文规则 + novel _full_scan.md
 高潮段定位 + source.md 剧情段落 + character_profiles.md 角色，调用 LLM 拆出全集
 骨架。**不固定集数**——按核心剧情拆，看能拍多少集。
 
-**关键变更**（v4.0.5 → v4.0.6）：
+**关键变更**（v4.0.6 → v4.0.7）：
 - 取消"单集 30s 漫剧"硬约束 → 改为 90s/120s 分档（首集/付费点集 120s，普通 90s）
 - 取消"每集 6-8 镜头"硬约束 → 改为 20-30 镜（首集/付费集可放宽至 38 镜）
 - 注入 script-format-standard.md 全文规则到 SYSTEM_PROMPT
@@ -12,6 +12,10 @@ v4.0.6：基于 references/script-format-standard.md 全文规则 + novel _full_
 - 单镜物体数 ≤3、段内镜头密度 100字/5镜
 - beat 标签四组硬门禁
 - 不创造新剧情铁律
+
+**关键变更**（v4.0.7 → v4.0.8）：
+- 主表改为工具兼容格式（9列：集号/时长档/幕/核心冲突/爽点/钩/付费点/字数/镜数），下游 design_episode.py 无需 fallback 解析
+- 详细段保留完整元信息（核心情绪/对应高潮段/出场角色/场景/关键道具/三幕）
 
 输入：
   - <project>/source/_full_scan.md
@@ -132,14 +136,20 @@ SYSTEM_PROMPT = """你是漫剧集数规划师。你的任务：把核心剧情�
 - **打脸循环**：被低估→展示实力→打脸（至少1次完整循环）
 - **反转/揭露**：至少 1 个 reversal 或 reveal 标签
 
-## 14. 输出格式（Markdown）
+## 14. 输出格式（Markdown）—— v0.2 工具兼容版
 ```
 # 全集骨架（v0.X）
 
 ## 集数总览
-| 集 | 时长档 | 秒数 | 标题 | 核心情绪 | 强度 | 对应高潮段 | 关键道具 | 字数 | 镜数 |
-|----|--------|------|------|----------|------|------------|----------|------|------|
-| 1  | opening | 120s | xxx | 压抑 | 3/10 | 第1章 | 留音玉简 | 600 | 25 |
+| 集号 | 时长档 | 幕 | 核心冲突 | 爽点 | 钩 | 付费点 | 字数 | 镜数 |
+|------|--------|----|----------|------|----|--------|------|------|
+| 1    | opening | 建立 | 萧珩发现两年心血被毁，撞破道侣与大师兄私情，愤而脱离玄冰宫。 | 撕婚书脱身 | ✅ |  | 650 | 30 |
+| 2    | normal  | 对抗 | 萧珩凭残片求入器道宗，遭守门弟子轻视，最终被长老识破残片价值。 | 残片被识破 | ✅ |  | 550 | 25 |
+| 5    | paywall | 高潮 | 萧珩当众揭穿沈墨寒抄袭与私通，休妻打脸，心境圆满。 | 证据确凿反派身败名裂 | ✅ | ✅ | 680 | 35 |
+
+**表中标记规则**：
+- "爽点/钩/付费点"列：有则用 ✅ 标记（高光/打脸/重大事件），无则填空
+- 文本描述不必在表里写完整（详细描述在下面"第 X 集"详细段）
 
 ## 情绪曲线
 ```
@@ -156,10 +166,12 @@ SYSTEM_PROMPT = """你是漫剧集数规划师。你的任务：把核心剧情�
 
 ## 第 1 集：[标题]
 - **时长档**：opening (120s)
-- **核心冲突**：xxx
-- **出场角色**：xxx
-- **场景**：xxx
-- **关键道具**：xxx
+- **核心冲突**：xxx（详细描述）
+- **核心情绪**：压抑→决绝
+- **对应高潮段**：第5章、第4章
+- **出场角色**：萧珩、沈墨寒、柳如烟
+- **场景**：玄冰宫萧珩洞府（暗冷冰雪色调）
+- **关键道具**：碎玉简、婚书
 - **三幕**：
   - 建立（0-30s）：xxx 镜头
   - 对抗（30-80s）：xxx
@@ -300,7 +312,7 @@ def main():
 
     # 4. 写入 episode_plan.md
     plan_path = source_dir / 'episode_plan.md'
-    header = f'<!-- 自动生成于 {datetime.now().strftime("%Y-%m-%d %H:%M:%S")} | 工具: scripts/gen_episode_plan.py v4.0.7 | model: {model} | 含 script-format-standard.md 全文规范注入 -->\n\n'
+    header = f'<!-- 自动生成于 {datetime.now().strftime("%Y-%m-%d %H:%M:%S")} | 工具: scripts/gen_episode_plan.py v4.0.8 | model: {model} | 含 script-format-standard.md 全文规范注入 -->\n\n'
     plan_path.write_text(header + content, encoding='utf-8')
     print(f'  ✓ episode_plan.md 已保存: {plan_path}')
     print(f'    长度: {len(content)} 字符')

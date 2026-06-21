@@ -14,6 +14,7 @@ write_episode_from_design.py — 从设计JSON生成剧本粗稿
 import json
 from common import setup_utf8_stdout  # scripts/ 同目录（v1.1.10 注入已修，v2.1.0）  # GBK 保护 (PowerShell)
 import os
+import random
 import re
 import sys
 from pathlib import Path
@@ -298,6 +299,8 @@ def count_shots_in_text(text: str) -> int:
 SAFE_VERBS = [
     "站", "坐", "躺", "走", "停", "看", "转", "抬", "低", "握",
     "放", "靠", "闭", "睁", "抿", "呼", "吸", "抖", "颤",
+    # v4.0.10 治本：补充修真/打斗/情绪高频动作词
+    "推", "捡", "掏", "撕", "捏", "咬", "踏",
 ]
 
 # 安全景别词
@@ -319,74 +322,88 @@ def is_safe_action(text: str) -> bool:
     return True
 
 
+# ─── 通用空镜候选池（v4.0.11 治本：从源小说抽取，不再 hardcode 任何题材） ───
+# 通用景物关键词：跨题材通用（空间/自然/实物/色彩光影/声音/天气时辰 6 维度）
+ENV_SHOT_KEYWORDS = re.compile(
+    r"("
+    r"洞府|洞|石室|石屋|厅堂|殿堂|殿|堂|台|坛|广场|城|镇|山|峰|崖|谷|林|海|湖|泉|潭|河|溪|桥|塔|楼阁|院落|院子|屋|门|窗|墙|柱|石阶|石门|石道|石路|石桌|石椅|石壁|山路|山道|洞口|祠堂|山巅|山脚|山腰|山崖|山壁|山腹|崖壁|石台|石阵|禁地|秘境|废墟|残垣|祭坛|"
+    r"天|云|雾|霞|光|影|风|雨|雪|霜|雷|电|月|日|星|夜|晨|昏|朝|暮|阳|阴|气|灵气|真气|法力|灵力|仙气|寒气|杀气|死气|阴气|气机|气场|气浪|气流|气息|"
+    r"白|黑|红|青|蓝|紫|金|银|灰|碧|翠|墨|绯|血|苍白|惨白|雪白|灰白|暗红|暗紫|幽蓝|幽暗|明亮|黯淡|暗淡|幽|寒|冰冷|凛冽|灼热|炽热|灼|炽|闪|耀|晃|刺眼|眩目|幽光|寒光|冷光|暗光|"
+    r"声|响|音|鸣|啸|吼|喝|哼|吟|哀|嘶|轰|嗡|震|颤|抖|回响|回音|余音|脚步|风啸|剑鸣|钟声|鼓声|铃音|"
+    r"雪|雨|风|雾|霜|露|冰|寒|冷|热|暑|阴|晴|晨|朝|午|暮|夜|黄昏|黎明|拂晓|正午|深夜|子时|三更|五更|天明|天黑"
+    r")"
+)
+
+# 现代都市特指词（反过滤：源文里有这些词时跳过该句）
+MODERN_URBAN_REJECT = re.compile(
+    r"("
+    r"百叶窗|玻璃杯|办公桌|电梯|会议室|写字楼|地下车库|咖啡|红酒|霓虹|路灯|日光灯|混凝土|钢笔|文件夹|笔记本电脑|电脑|手机|地铁|公交|出租车|红绿灯|斑马线|天桥|地下通道|商场|超市|便利店|餐馆|餐厅|咖啡厅|酒吧|酒馆|夜店|街道|马路|公路|高速公路|小区|公寓|出租房|楼房|楼层|楼梯|扶手|电梯间|电梯门|楼层指示灯|指示灯|日光灯管|台灯|落地灯|吊灯|吸顶灯|灯管|灯罩|窗帘|纱帘|百叶|窗台|窗框|窗玻璃|玻璃门|玻璃窗|玻璃面|玻璃板|玻璃片|玻璃渣|玻璃碎|玻璃碎片|玻璃瓶|玻璃壶|玻璃罐|玻璃碗|玻璃盘|玻璃碟|玻璃盆|玻璃缸|玻璃箱|玻璃柜|玻璃桌|玻璃茶几|玻璃台面|玻璃面板|玻璃幕墙"
+    r")"
+)
+
+# 通用兜底（无候选池时使用，无题材特征）
+FALLBACK_ENV_SHOT = "（特写）角色站在原地，目光看着前方——静止画面"
+
+
+def build_novel_env_shot_index(novel_path: str) -> list[str]:
+    """v4.0.11 治本：从源小说抽取空镜候选池。
+
+    不绑定任何题材——通用景物关键词命中 + 现代都市特指词过滤。
+    科幻/古风/修仙/现代都市全部走同一套机制。
+    候选池按出现顺序返回，build_scene_block 按 i 索引取用。
+    """
+    if not novel_path or not Path(novel_path).exists():
+        return []
+    text = Path(novel_path).read_text("utf-8")
+    # 按中文标点切句
+    sentences = re.split(r"[。！？…\n]+", text)
+    pool: list[str] = []
+    seen: set[str] = set()
+    for s in sentences:
+        s = s.strip()
+        if len(s) < 8 or len(s) > 100:
+            continue
+        # 通用景物关键词必须命中
+        if not ENV_SHOT_KEYWORDS.search(s):
+            continue
+        # 现代都市特指词命中 → 跳过
+        if MODERN_URBAN_REJECT.search(s):
+            continue
+        # 去重
+        if s in seen:
+            continue
+        seen.add(s)
+        pool.append(s)
+    return pool
+
+
 # 主技法 → 镜头模板的路由（5 种技法 + 默认）
+# v4.0.11 治本：empty_texts 字段全部删除，由 build_novel_env_shot_index 从源小说实时抽取
 TECHNIQUE_TEMPLATES = {
     "情绪段落化": {
-        "empty_texts": [
-            "(空镜) 走廊尽头的窗户透进一轮冷白的月，光在地板上只画了一条细线——静止画面",
-            "(空镜) 桌上未动过的杯子，杯壁外侧结了一圈冷凝水珠——静止画面",
-            "(空镜) 走廊转角的灯管上一只飞蛾停了一夜，翅膀透亮——静止画面",
-            "(空镜) 桌面上一张纸被风扇吹起后落回原位，页角折了一个小角——静止画面",
-            "(空镜) 电梯间的金属按钮发暗，指示灯逐层亮起又熄灭——静止画面",
-        ],
         "action_window": 18,        # 动作片段前后窗口偏小（抓细节）
         "empty_ratio": 0.25,        # 空镜偏多
     },
     "能力展示": {
-        "empty_texts": [
-            "(空镜) 战报面板浮现在空气中央，等级变化金边闪烁后归位——静止画面",
-            "(空镜) 资源面板的数值从个位数跳到六位数，光粒倒卷入面板——静止画面",
-            "(空镜) 技能图标依次亮起，主技能光环一动，后面的技能逐个展开——静止画面",
-            "(空镜) 物品清单从背包里展开，又一格格填满——静止画面",
-            "(空镜) 称号列表翻滚，最后一行定格——静止画面",
-        ],
         "action_window": 30,        # 动作窗口偏大（允许技能/特效描述）
         "empty_ratio": 0.15,        # 空镜偏少
     },
     "场景递进": {
-        "empty_texts": [
-            "(空镜) 府外石阶从下往上拍，仰视镜头里门框逐渐升高——静止画面",
-            "(空镜) 走廊尽头的门一下下打开，每一扇后都是另一个房间——静止画面",
-            "(空镜) 楼梯护手从低处拍向高处，层数数字在拍上指示——静止画面",
-            "(空镜) 电梯楼层数字一个一个跳，金属门缝里的光变亮——静止画面",
-            "(空镜) 从窗口望出去，远处一栋大楼的顶层亮灯了——静止画面",
-        ],
         "action_window": 25,
         "empty_ratio": 0.20,
     },
     "反转堆叠": {
-        "empty_texts": [
-            "(空镜) 一封拆过的信被压在桌下，牌面在阴影中看不清字——静止画面",
-            "(空镜) 同一个走廊被拍第二次，灯坏了，门槛上多了一双鞋——静止画面",
-            "(空镜) 某个不起眼的小物件被拍了个特写，背景模糊化——静止画面",
-            "(空镜) 屏幕上的文件被定格在某一页，页脚被手指一捏折角——静止画面",
-            "(空镜) 同一扇门被拍第二次，门上的手纹在右下方——静止画面",
-        ],
         "action_window": 20,
         "empty_ratio": 0.30,        # 空镜最多（留白多）
     },
     "混合": {
-        "empty_texts": [
-            "(空镜) 走廊尽头的窗户透进一轮冷白的月，光在地板上只画了一条细线——静止画面",
-            "(空镜) 桌上未动过的杯子，杯壁外侧结了一圈冷凝水珠——静止画面",
-            "(空镜) 一封拆过的信被压在桌下，牌面在阴影中看不清字——静止画面",
-            "(空镜) 桌面上一张纸被风扇吹起后落回原位，页角折了一个小角——静止画面",
-            "(空镜) 电梯间的金属按钮发暗，指示灯逐层亮起又熄灭——静止画面",
-        ],
         "action_window": 22,        # 中等窗口（兼顾不同技法）
         "empty_ratio": 0.20,        # 取常见技法的中值
     },
 }
 
-# 默认模板（未识别主技法时）
+# 默认模板（未识别主技法时）—— v4.0.11 治本：empty_texts 字段删除
 DEFAULT_TEMPLATE = {
-    "empty_texts": [
-        "(空镜) 窗外天色渐亮，城市轮廓在薄雾中浮现——静止画面",
-        "(空镜) 会议室长桌表面倒映着天花板的灯光——静止画面",
-        "(空镜) 电梯门缓缓合上，楼层指示灯逐级跳动——静止画面",
-        "(空镜) 走廊尽头空无一人，日光灯管嗡嗡作响——静止画面",
-        "(空镜) 办公桌上翻开的文件页角被风轻轻掀起——静止画面",
-    ],
     "action_window": 20,
     "empty_ratio": 0.20,
 }
@@ -401,17 +418,18 @@ def build_scene_block(
     is_opening: bool = False,
     technique: str = "情绪段落化",
     characters_all: list[str] | None = None,
-    tone_empty_texts: list[str] | None = None,
+    env_shot_pool: list[str] | None = None,
 ) -> str:
     """生成一个场景块（Markdown格式）。
 
     - `technique` 决定空镜比例（empty_ratio）和动作窗口（action_window）。
-    - `tone_empty_texts` 决定空镜的文本内容（从 spec.json 的 narrative_tone 读取）。
-      未提供时回退到 TECHNIQUE_TEMPLATES 自带的空镜文本。
+    - `env_shot_pool` 决定空镜的文本内容（v4.0.11 治本：由 build_novel_env_shot_index
+      从源小说实时抽取，不绑定任何题材）。
+      未提供时回退到 FALLBACK_ENV_SHOT 通用兜底。
     """
     tmpl = TECHNIQUE_TEMPLATES.get(technique, DEFAULT_TEMPLATE)
-    # 调性空镜优先，技法空镜回退
-    _empty_texts = tone_empty_texts if tone_empty_texts else tmpl["empty_texts"]
+    # v4.0.11 治本：空镜文本从源小说候选池抽取，不再用 TECHNIQUE_TEMPLATES["empty_texts"]
+    _empty_texts = env_shot_pool if env_shot_pool else [FALLBACK_ENV_SHOT]
     lines = []
     lines.append(f"### 场景{scene_num}：{title}")
     lines.append(f"| 人物: {', '.join(characters)}")
@@ -419,7 +437,13 @@ def build_scene_block(
     lines.append("")
 
     # 从参考文本生成镜头
-    ref_lines = [l.strip() for l in reference_text.split("\n") if l.strip() and len(l.strip()) > 8]
+    # v4.0.10: 跳过三幕段元信息行（"- 建立（0-30s）：[beat:xxx]" 等 + 时间锚残片）
+    ref_lines = [
+        l.strip() for l in reference_text.split("\n")
+        if l.strip() and len(l.strip()) > 8
+        and not re.match(r"^\s*-\s*(建立|对抗|钩子结尾)", l)
+        and not re.match(r"^\d+-\d+s[）)]", l)  # 0-30s）：[beat:...] 残片
+    ]
 
     # 按句拆成动作单位
     shot_units = []
@@ -427,8 +451,8 @@ def build_scene_block(
         # 去掉对话
         rl_clean = re.sub(r'"([^"]*)"', "", rl)
         rl_clean = re.sub(r'[\u201c\u201d][^\u201c\u201d]*[\u201c\u201d]', "", rl_clean)
-        # 拆句
-        parts = re.split(r'[。！？…；]', rl_clean)
+        # 拆句（含逗号：逗号是中文自然句子边界）
+        parts = re.split(r'[。！？…；，]', rl_clean)
         for p in parts:
             p = p.strip()
             if len(p) > 5:
@@ -453,8 +477,8 @@ def build_scene_block(
         # 构建动作行
         verba_found = [v for v in SAFE_VERBS if v in unit]
         if verba_found:
-            # 找到一个安全动词，以此为锚点
-            anchor = verba_found[0]
+            # 找到文本中最早出现的动词作为锚点（不是列表顺序）
+            anchor = min(verba_found, key=lambda v: unit.find(v))
             # 截取包含该动词的短片段（窗口大小由主技法决定）
             idx = unit.find(anchor)
             win = tmpl["action_window"]
@@ -495,6 +519,60 @@ def build_scene_block(
     return "\n".join(lines)
 
 
+def parse_episode_three_acts(plan_text: str, ep_num: int) -> dict:
+    """从 episode_plan.md 提取当前集的"三幕详细分镜"段作为分镜骨架。
+
+    返回 dict {"前段": "建立+对抗", "末段": "钩子结尾"}
+    - 前段：包含 "建立" 和 "对抗" 两幕文本（适合分配给前 N-1 个 scene）
+    - 末段：包含 "钩子结尾" 幕文本（适合分配给最后 1 个 scene）
+
+    build_scene_block 会按行拆句作为分镜骨架。
+
+    Args:
+        plan_text: gen_episode_plan.py 输出的 episode_plan.md 全文
+        ep_num: 集号（1-5）
+
+    Returns:
+        {"前段": str, "末段": str}，未找到则返回空 dict。
+    """
+    if not plan_text:
+        return {"前段": "", "末段": ""}
+    # 匹配 "## 第 N 集：xxx" 到下一个 "## 第 M 集" 之间的内容
+    pattern = rf"## 第\s*{ep_num}\s*集[：:][^\n]*\n(.*?)(?=\n## 第\s*\d+\s*集[：:]|\Z)"
+    m = re.search(pattern, plan_text, re.DOTALL)
+    if not m:
+        return {"前段": "", "末段": ""}
+    section = m.group(1)
+    # 提取 "**三幕**：" 后的内容（到下一个 "**xxx**：" 小节或段落结束）
+    m2 = re.search(
+        r"\*\*三幕\*\*[：:](.*?)(?=\n\*\*[^*]+：\*\*|\Z)",
+        section,
+        re.DOTALL,
+    )
+    if not m2:
+        return {"前段": "", "末段": ""}
+    full_text = m2.group(1).strip()
+
+    # 按 "- 钩子结尾" 切分前段和末段
+    # 末段只取"钩子结尾"幕那一行（不含"爽点/钩子"等段落元信息）
+    m3 = re.search(r"-\s*钩子结尾", full_text)
+    if m3:
+        end_idx = m3.start()
+        end_text = full_text[end_idx:].rstrip()
+        # 切掉"钩子结尾"行后的"- **" 列表项（爽点/钩子）
+        next_section = re.search(r"\n\s*-\s*\*\*", end_text)
+        if next_section:
+            end_text = end_text[:next_section.start()].rstrip()
+        front = full_text[:end_idx].rstrip()
+        # v4.0.9 治标：三幕段每行是"0-5s...5-10s...10-30s..."多时间轴连写，
+        # build_scene_block 只按 [。！？…；] 拆句不切逗号，会把整段当一句
+        # 按时间锚（\d+-\d+s）前面插换行，让 build_scene_block 拆行时自然切开
+        front = re.sub(r"(\d+-\d+s)", r"\n\1", front)
+        end_text = re.sub(r"(\d+-\d+s)", r"\n\1", end_text)
+        return {"前段": front, "末段": end_text}
+    return {"前段": re.sub(r"(\d+-\d+s)", r"\n\1", full_text), "末段": ""}
+
+
 def build_episode(
     ep_num: int,
     project_root: str,
@@ -509,8 +587,8 @@ def build_episode(
 
     design = load_json(str(design_path))
 
-    # 读取源小说
-    novel_path = Path(project_root) / "source" / "source_novel.txt"
+    # 读取源小说（v4.0.9 治本：原文存档统一命名 source_novel.md，与 source.md 形成「提取的源/源小说」规范）
+    novel_path = Path(project_root) / "source" / "source_novel.md"
     if novel_path.exists():
         chapters = load_novel_chunks(str(novel_path))
     else:
@@ -528,34 +606,27 @@ def build_episode(
     if plan_path.exists():
         plan_text = plan_path.read_text("utf-8")
 
-    # 从 project_spec.json 读取 chapter_per_episode + narrative_tone
+    # v4.0.9 治本：提取"三幕详细分镜"作为高密度分镜输入（优先于小说摘抄）
+    # 返回 dict {"前段": "建立+对抗", "末段": "钩子结尾"}，按 scene 分配
+    three_acts = parse_episode_three_acts(plan_text, ep_num)
+
+    # 从 project_spec.json 读取 chapter_per_episode
     chapter_ratio = 1.5  # 默认
-    tone_color = None    # 调性颜色（冷调/暖调/暗色/灰调/明快）
+
     spec_path = Path(project_root) / "ctl" / "project_spec.json"
     if spec_path.exists():
         try:
             spec = json.load(open(spec_path, encoding="utf-8"))
             if spec.get("episode", {}).get("chapter_per_episode"):
                 chapter_ratio = float(spec["episode"]["chapter_per_episode"])
-            tone = spec.get("genre", {}).get("narrative_tone", {})
-            if tone and tone.get("color"):
-                tone_color = tone["color"]
         except Exception:
             pass
 
-    # 加载调性空镜文本（tone → concrete_shots）
-    tone_empty_texts = None
-    if tone_color:
-        skill_root = Path(__file__).resolve().parent.parent  # scripts/.. → skill dir
-        tone_templates_path = skill_root / "rules" / "tone_shot_templates.json"
-        if tone_templates_path.exists():
-            try:
-                tone_db = json.load(open(tone_templates_path, encoding="utf-8"))
-                tone_entry = tone_db.get(tone_color, tone_db.get("_fallback", {}))
-                if tone_entry.get("concrete_shots"):
-                    tone_empty_texts = tone_entry["concrete_shots"]
-            except Exception:
-                pass
+    # v4.0.11 治本：空镜文本改为从源小说实时抽取（不分调性、不绑题材）
+    # 一次性建索引，全集复用；v4.0.11a 优化：shuffle 一次让 scene 间不按顺序复用
+    novel_env_pool = build_novel_env_shot_index(str(novel_path) if chapters else "")
+    if novel_env_pool:
+        random.shuffle(novel_env_pool)
 
     # 角色映射——从 project_spec.json 动态加载
     female_names, male_names = load_project_characters(project_root)
@@ -645,6 +716,9 @@ def build_episode(
     shots_per_scene[0] += remainder
 
     # ── 开始构建 ──
+    # v4.0.11a 治本：按 scene 切片池子（不再每 scene 都从头取）
+    pool_offset = 0
+
     has_paywall = design.get("has_paywall", False)
     output = []
     output.append(f"# 第{ep_num:02d}集：{title}")
@@ -660,13 +734,33 @@ def build_episode(
         # 不同场景按场景名精确匹配
         keywords = [scene_name] + [core_conflict] + [all_chars[-1] if all_chars else ""]
         ref_text = ""
-        if chapters:
+        # v4.0.9 治本：优先用 episode_plan.md 的"三幕详细分镜"作为分镜骨架
+        # 三幕段是分镜级描述（时间轴+人物+动作+beat 标签），比小说摘抄质量高
+        # 按 scene 分配：前 N-1 个 scene 用"建立+对抗"段，最后 1 个 scene 用"钩子结尾"段
+        if three_acts.get("前段") or three_acts.get("末段"):
+            if i < len(required_scenes) - 1:
+                ref_text = three_acts.get("前段", "")
+            else:
+                # 最后 1 个 scene 优先用末段，没有末段则用前段
+                ref_text = three_acts.get("末段", "") or three_acts.get("前段", "")
+        elif chapters:
             ref_text = find_relevant_paragraphs(
                 chapters, ep_num, keywords, max_chars=2000,
                 scene_idx=i, num_scenes=len(required_scenes),
                 female_names=female_names, male_names=male_names,
                 chapter_ratio=chapter_ratio,
             )
+
+        # v4.0.11a 治本：按 scene 切片池子，保证 scene 间不复用候选
+        target = shots_per_scene[i]
+        if novel_env_pool and target > 0:
+            scene_pool = novel_env_pool[pool_offset:pool_offset + target]
+            if not scene_pool:
+                # 池子用完，从头再来（保证不空）
+                scene_pool = novel_env_pool[:target]
+            pool_offset += target
+        else:
+            scene_pool = novel_env_pool
 
         block = build_scene_block(
             scene_num=i + 1,
@@ -677,7 +771,7 @@ def build_episode(
             is_opening=(ep_num == 1 and i == 0),
             technique=mid_technique,
             characters_all=all_chars,
-            tone_empty_texts=tone_empty_texts,
+            env_shot_pool=scene_pool,
         )
         output.append(block)
 
