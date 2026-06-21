@@ -114,9 +114,9 @@ header .meta span{display:inline-block;margin:0 8px}
   <div class="meta">
     <span>📦 14 个 Stage</span>
     <span>🔧 43 个脚本</span>
-    <span>🚪 25 道门禁</span>
+    <span>🚪 21 道门禁</span>
     <span>📄 6 份参考文档</span>
-    <span>🔄 <span id="meta-date">2026-06-21 00:14</span></span>
+    <span>🔄 <span id="meta-date">2026-06-22 01:54</span></span>
   </div>
 </header>
 
@@ -125,7 +125,7 @@ header .meta span{display:inline-block;margin:0 8px}
 <div class="overview-grid">
   <div class="overview-card"><div class="num green">14</div><div class="label">管线阶段</div></div>
   <div class="overview-card"><div class="num accent">43</div><div class="label">可执行脚本</div></div>
-  <div class="overview-card"><div class="num purple">25</div><div class="label">门禁检查项</div></div>
+  <div class="overview-card"><div class="num purple">21</div><div class="label">门禁检查项</div></div>
   <div class="overview-card"><div class="num cyan">6</div><div class="label">参考文档</div></div>
 </div>
 
@@ -133,7 +133,7 @@ header .meta span{display:inline-block;margin:0 8px}
   <input type="text" id="search-input" placeholder="搜索 Stage / 脚本 / 门禁..." />
   <span class="badge" id="result-count">14 个</span>
   <span class="badge active">📋 v4.0.0</span>
-  <span class="badge green">🟢 编译: 2026-06-21 00:14</span>
+  <span class="badge green">🟢 编译: 2026-06-22 01:54</span>
 </div>
 
 <div class="pipeline" id="pipeline"></div>
@@ -172,91 +172,13 @@ const STAGES = [
     "bodyHtml": "\n<div style=\"display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin:8px 0\">\n  <div class=\"layer-card\" style=\"border-top:3px solid var(--accent)\">\n    <div class=\"lname\">Layer 1: 剧情线</div>\n    <code class=\"ltool\">adapt_novel.py</code>\n    <div class=\"ldesc\">从小说提取冲突、爽点、钩子，输出分析报告给写剧本的人用。</div>\n  </div>\n  <div class=\"layer-card\" style=\"border-top:3px solid var(--purple)\">\n    <div class=\"lname\">Layer 2: 资产定义线</div>\n    <code class=\"ltool\">novel_to_source.py</code>\n    <div class=\"ldesc\">从小说提取角色外貌、场景陈设、道具描述，输出 source.md（资产词典）。</div>\n  </div>\n  <div class=\"layer-card\" style=\"border-top:3px solid var(--green)\">\n    <div class=\"lname\">Layer 3: 生产过滤线</div>\n    <code class=\"ltool\">compile_asset_manifest + inherit_assets</code>\n    <div class=\"ldesc\">剧本指定本集用什么资产 → 只生成本集实际出现的角色/场景/道具。</div>\n  </div>\n</div>\n<div class=\"ldesc\" style=\"margin-top:8px\">\n  <strong>为什么这样分：</strong>\n  小说把 30 万字压缩到 30 秒剧本，角色外貌、场景细节第一个被砍。\n  但如果资产直接从小说全部生成又浪费——角色去了二十个场景，这集只用一个祠堂。\n  Layer 3 的过滤是必需的最后一道闸。\n</div>\n"
   },
   {
-    "id": "stage-neg1",
-    "num": "-1",
-    "title": "立项评估",
-    "subtitle": "判断项目是否值得做",
-    "layer": "l2",
-    "openDefault": false,
-    "detail": "题材、平台、目标受众、集数和时长、预算、风格方向、候选模型。六项全部通过才进入 Stage 0。",
-    "steps": [
-      {
-        "title": "① 成本估算",
-        "desc": "按总镜头数和单次生成成本算总预算，给出预算红线",
-        "meta": "写入: project_spec.budget"
-      },
-      {
-        "title": "② 模型能力审计",
-        "desc": "同 prompt 出 3-5 张 test shot，对比风格吻合度/成本",
-        "meta": "写入: project_spec.model_selection"
-      },
-      {
-        "title": "③ 角色一致性路线选择",
-        "desc": "i2i（图生图/主力） vs prompt_based（纯文生图/备用）",
-        "meta": "写入: project_spec.character_consistency_path"
-      },
-      {
-        "title": "④ 风格锚点定义与锁定",
-        "desc": "出 2-3 张风格 test shot，锁定后不可单独变更",
-        "meta": "写入: project_spec.style_anchor"
-      },
-      {
-        "title": "⑤ 市场竞争力评估",
-        "desc": "赛道竞争热度分析、人群匹配度、差异化空间、爆款潜力预估",
-        "meta": "写入: project_spec.market_position"
-      },
-      {
-        "title": "⑥ 原有评估",
-        "desc": "题材合规结论、平台适配分析、目标受众画像、风险清单",
-        "meta": "写入: project_spec.status"
-      }
-    ],
-    "gates": [
-      {
-        "name": "💰 预算",
-        "type": "block",
-        "desc": "budget.user_approved == true"
-      },
-      {
-        "name": "🤖 模型选择",
-        "type": "block",
-        "desc": "两个主力模型均已选定"
-      },
-      {
-        "name": "🎨 路线",
-        "type": "block",
-        "desc": "character_consistency_path 已选"
-      },
-      {
-        "name": "🔒 风格锁定",
-        "type": "block",
-        "desc": "style_anchor.locked && user_approved"
-      },
-      {
-        "name": "📊 市场",
-        "type": "block",
-        "desc": "market_position.user_approved == true"
-      },
-      {
-        "name": "✅ 总门禁",
-        "type": "block",
-        "desc": "①②③④⑤⑥ 全部通过 → 进入 Stage 0"
-      }
-    ],
-    "scripts": [
-      "init_project.py"
-    ],
-    "output": "ctl/project_spec.json · 风险清单 · 推荐路线 · 模型 benchmark 报告",
-    "bodyHtml": ""
-  },
-  {
     "id": "stage-0",
     "num": "0",
     "title": "故事与剧本整理",
     "subtitle": "把故事变成可生产的 source.md",
     "layer": "l2",
     "openDefault": true,
-    "detail": "核心环节：从小说到剧本的全流程治理。0.0 预检 → 0.1 素材提取 → 0.2 分集规划 → 0.3 单集剧本 → 0.4 视觉化 → 0.5 可生产性审查 → 0.6 最终输出。",
+    "detail": "核心环节：从小说到剧本的全流程治理。0.0 预检 → 0.1a/0.1b/0.1c 并行 → 0.2 分集规划 → 0.3a 单集剧本 → 0.3b 资产挑选 → 0.4 视觉化 → 0.5 可生产性审查 → 0.6 最终输出。",
     "steps": [
       {
         "title": "0.0 预检",
@@ -274,6 +196,11 @@ const STAGES = [
         "meta": "adapt_novel.py --phase extract"
       },
       {
+        "title": "0.1c 全量资产提取（与 0.1a/0.1b 并行）",
+        "desc": "提取角色/场景/道具全量定义写到 source.md 资产节。不判断是否主线",
+        "meta": "novel_to_source.py"
+      },
+      {
         "title": "⛩️ 0.1→0.2 Gate",
         "desc": "素材充分性闭环：核心冲突≥2、爽点密度≥0.3×集数、钩子≥0.5×集数、高张力≥3",
         "meta": "check_0_1_to_0_2.py"
@@ -281,7 +208,7 @@ const STAGES = [
       {
         "title": "0.2 分集规划",
         "desc": "用提取的冲突/爽点/钩子重新编排故事曲线。不是按小说章节分集",
-        "meta": "plan_episodes.py + write_episode.py"
+        "meta": "gen_episode_plan.py"
       },
       {
         "title": "⛩️ 0.2→0.3 Gate（v4.0 三层校验）",
@@ -289,14 +216,19 @@ const STAGES = [
         "meta": "check_0_2_to_0_3.py + beat_tags.py"
       },
       {
-        "title": "0.3 单集剧本写作",
-        "desc": "不要打开小说一句句翻译。用 0.1 提取的素材重构剧本",
+        "title": "0.3a 单集剧本写作",
+        "desc": "不要打开小说一句句翻译。用 0.1 提取的素材重构剧本。读 episode_plan.md 三幕分镜 + design.json 资产",
         "meta": "design_episode.py + write_episode_from_design.py"
+      },
+      {
+        "title": "0.3b per-episode 资产挑选",
+        "desc": "从 source.md 全集 grep 该集用到的 asset_id 写入该集 manifest。不是新生成",
+        "meta": "compile_asset_manifest.py --episode N"
       },
       {
         "title": "⛩️ 0.3→0.4 Gate",
         "desc": "❌动作已改写 + <3 个 ✗ 才通过；连续 2 次不通过人工介入",
-        "meta": "check_episode.py"
+        "meta": "write_episode.py --check-plan"
       },
       {
         "title": "0.4 视觉化检查",
@@ -349,8 +281,9 @@ const STAGES = [
     "scripts": [
       "check_stage0_readiness.py",
       "adapt_novel.py",
+      "novel_to_source.py",
       "check_0_1_to_0_2.py",
-      "plan_episodes.py",
+      "gen_episode_plan.py",
       "write_episode.py",
       "design_episode.py",
       "write_episode_from_design.py",
@@ -358,8 +291,7 @@ const STAGES = [
       "beat_tags.py",
       "check_visual.py",
       "check_producibility.py",
-      "stage0_rules.py",
-      "check_episode.py"
+      "stage0_rules.py"
     ],
     "output": "source/ (source.md · analysis_report.md · character_profiles.md · episode_plan.md · design.json · script files · 7 份 _check_*.json 报告)",
     "bodyHtml": ""
@@ -367,24 +299,65 @@ const STAGES = [
   {
     "id": "stage-1",
     "num": "1",
-    "title": "项目初始化",
-    "subtitle": "建立标准目录、状态文件和 Gate 文件",
+    "title": "项目初始化 + 初评",
+    "subtitle": "建立项目骨架，完成成本/模型/风格/市场/风险初评",
     "layer": "l3",
     "openDefault": false,
-    "detail": "一键创建项目骨架。",
-    "steps": [],
+    "detail": "一键创建项目骨架。原 Stage -1 立项评估已合并到本 Stage（v4.0.19）。项目都开始改编了不存在\"要不要做\"的问题——初评是帮定位的雷达，不是卡流程的闸。初评项不阻塞生产，评估结论写入 project_spec 供 Stage 12 数据复盘回照。",
+    "steps": [
+      {
+        "title": "1.A 项目初始化",
+        "desc": "运行 init_project.py 创建目录/状态/Gate 文件",
+        "meta": "写入: source.md + project_spec + pipeline_state + provider_gate"
+      },
+      {
+        "title": "1.B 成本估算（初评）",
+        "desc": "按总镜头数和单次生成成本算总预算，给出预算红线",
+        "meta": "写入: project_spec.budget · 初评项不阻塞生产"
+      },
+      {
+        "title": "1.C 模型能力审计（初评）",
+        "desc": "同 prompt 出 3-5 张 test shot，对比风格吻合度/成本",
+        "meta": "写入: project_spec.model_selection · 花钱的项可延后到出图前"
+      },
+      {
+        "title": "1.D 角色一致性路线（初评）",
+        "desc": "i2i（图生图/主力） vs prompt_based（纯文生图/备用）",
+        "meta": "写入: project_spec.character_consistency_path"
+      },
+      {
+        "title": "1.E 风格锚点锁定（初评）",
+        "desc": "出 2-3 张风格 test shot，锁定后不可单独变更",
+        "meta": "写入: project_spec.style_anchor · 花钱的项可延后到出图前"
+      },
+      {
+        "title": "1.F 市场竞争力评估（初评）",
+        "desc": "赛道竞争热度分析、人群匹配度、差异化空间、爆款潜力预估",
+        "meta": "写入: project_spec.market_position · 初评项不阻塞生产"
+      },
+      {
+        "title": "1.G 原有评估（初评）",
+        "desc": "题材合规结论、平台适配分析、目标受众画像、风险清单",
+        "meta": "写入: project_spec.status + risks · 初评项不阻塞生产"
+      }
+    ],
     "gates": [
       {
         "name": "📁 结构验证",
         "type": "block",
         "desc": "文件结构创建成功，validate_project.py 通过"
+      },
+      {
+        "name": "📋 初评完成",
+        "type": "warn",
+        "desc": "六项初评数据写入 project_spec（不阻塞生产）"
       }
     ],
     "scripts": [
       "init_project.py",
       "validate_project.py"
     ],
-    "output": "source/source.md · ctl/project_spec.json · ctl/pipeline_state.json · ctl/provider_gate.json",
+    "output": "source/source.md · ctl/project_spec.json（含初评数据）· ctl/pipeline_state.json · ctl/provider_gate.json",
     "bodyHtml": ""
   },
   {
@@ -702,6 +675,42 @@ const STAGES = [
       "stage8_video_batch.py"
     ],
     "output": "pipeline_state.json · spec.json · 跨集资产复制",
+    "bodyHtml": ""
+  },
+  {
+    "id": "stage-12",
+    "num": "12",
+    "title": "数据复盘",
+    "subtitle": "发布后真实数据回照初评，迭代评估模型",
+    "layer": "l7",
+    "openDefault": false,
+    "detail": "项目发布后拿真实市场反馈（播放量/完播率/互动数据/用户反馈）回照 Stage 1 六项初评，逐项对照偏差，输出校准结论。复盘是改进工具不是审批环节。校准结论累计跨项目迭代——第一个项目的复盘影响第二个项目的初评模型，形成闭环。",
+    "steps": [
+      {
+        "title": "12.1 数据收集",
+        "desc": "汇总发布平台数据：播放量、完播率、点赞/收藏/转发、评论区关键词、用户画像",
+        "meta": "写入: output/analytics_raw.json"
+      },
+      {
+        "title": "12.2 逐项对照",
+        "desc": "Stage 1 六项初评 vs 真实结果：成本/模型/路线/风格/市场/风险逐一对比偏差",
+        "meta": "6项对照表"
+      },
+      {
+        "title": "12.3 校准结论",
+        "desc": "哪些维度权重需调整、哪些评估方法需改进、哪些阈值需修正",
+        "meta": "写入: ctl/retrospective.json"
+      }
+    ],
+    "gates": [
+      {
+        "name": "🔄 闭环",
+        "type": "info",
+        "desc": "无阻塞门禁。复盘是改进工具不是审批环节"
+      }
+    ],
+    "scripts": [],
+    "output": "ctl/retrospective.json（逐项偏差 + 校准建议 + 评估模型版本号）",
     "bodyHtml": ""
   }
 ];

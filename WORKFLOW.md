@@ -101,75 +101,6 @@ python scripts/compile_asset_manifest.py <项目目录>
 ---
 
 
-## Stage -1：立项评估
-
-目标：判断项目是否值得做，以及用什么方式做。
-
-输入：题材、平台、目标受众、集数和时长、预算、风格方向、候选模型
-输出：`ctl/project_spec.json`、风险清单、推荐路线、模型 benchmark 报告
-
-### ① 成本估算
-
-| 环节 | 说明 |
-|------|------|
-| 我呈现 | 按总镜头数和单次生成成本（约2-3元/视频，0.1-0.3元/图）算出总预算范围，加上预估重出率，给出预算红线和推荐预留 |
-| 你决策 | 确认预算上限 X 元，或提出调整要求 |
-| 写入 | 确认结果写入 project_spec.budget（total_budget_yuan, user_approved） |
-| 门禁 | budget.user_approved == true |
-
-### ② 模型能力审计
-
-| 环节 | 说明 |
-|------|------|
-| 我呈现 | 列出候选图像模型和视频模型。用同一 prompt 出 3-5 张 test shot，对比每模型的风格吻合度、角色一致性、动作可实现性、单张成本。展示对比表格 |
-| 你决策 | 选择 1 个图像主力模型和 1 个视频主力模型 |
-| 写入 | 选择结果写入 project_spec.model_selection（image_model, video_model, benchmark_notes） |
-| 门禁 | model_selection 两个主力模型均已选定 |
-
-### ③ 角色一致性路线选择
-
-**两条路线，项目启动时必选其一：**
-
-| 路线 | 状态 | 用在哪 | 特点 |
-|------|------|--------|------|
-| i2i（图生图） | 主力 | 精品管线、角色一致性要求高的项目 | 用已 approved 角色图/场景图作为参考图再生成。非 pro 模型（如 wan2.7-image）质量稳定，但依赖固定底图。每角色需备3张以上参考图（正/侧/3/4角） |
-| prompt_based（纯文生图） | 备用/快速管线 | 素材不足或周期短的项目 | 靠定妆三件套（Headshot/Costume/Accessory）的精确关键词驱动。角色一致性波动风险高，需人工审查崩脸/性转 |
-
-选择结果写入 project_spec.character_consistency_path（i2i / prompt_based）。
-
-### ④ 风格锚点定义与锁定
-
-| 环节 | 说明 |
-|------|------|
-| 我呈现 | 用已选模型出 2-3 张风格 test shot（至少覆盖 1 角色 + 1 场景），展示效果图 |
-| 你决策 | 从 test shot 中选择并锁定风格；或要求调整方向后重出；锁定后不可单独变更，变更则退回产线重出所有资产 |
-| 写入 | 锁定结果写入 project_spec.style_anchor（description, keywords, test_shot_files, user_approved, locked=true, lock_date=now） |
-| 门禁 | style_anchor.locked == true && style_anchor.user_approved == true |
-
-### ⑤ 市场竞争力评估
-
-目标：判断这个题材有没有爆款潜力，避免在饱和赛道白费力气。
-
-| 环节 | 说明 |
-|------|------|
-| 我呈现 | 展示赛道竞争热度分析、人群匹配度、差异化空间、爆款潜力预估 |
-| 你决策 | 确认题材有竞争力，或提出方向调整 |
-| 写入 | 评估结果写入 project_spec.market_position（niche, differentiation, hot_ranking, user_approved） |
-| 门禁 | market_position.user_approved == true |
-
-### ⑥ 原有评估
-
-| 环节 | 说明 |
-|------|------|
-| 我呈现 | 展示题材合规结论、平台适配分析、目标受众画像、风险清单 |
-| 你决策 | 确认项目可行或提出顾虑 |
-| 写入 | 评估结果写入 project_spec.status（draft / approved）, risks 字段 |
-| 门禁 | project_spec.status == "approved" |
-
-**总门禁**：①②③④⑤⑥六项全部通过，即 project_spec.status=="approved"、budget.user_approved==true、character_consistency_path已选、style_anchor.locked==true、market_position.user_approved==true → 进入 Stage 0。
-
----
-
 ## Stage 0：故事与剧本整理
 
 目标：把故事（或小说原文）变成可生产输入 `source/source.md`。
@@ -536,9 +467,13 @@ python scripts\check_producibility.py --episode 01
 
 ---
 
-## Stage 1：项目初始化
+## Stage 1：项目初始化 + 初评
 
-目标：建立标准目录、状态文件和 Gate 文件。
+目标：建立标准目录、状态文件和 Gate 文件，同时完成项目初评（成本/模型/风格/市场/风险）。
+
+> **设计变更说明（v4.0.19）**：原 Stage -1 立项评估已合并到本 Stage。项目都开始改编小说了，不存在"要不要做"的问题——初评是帮定位的雷达，不是卡流程的闸。初评项不阻塞生产流程，但评估结论会写入 project_spec.json 供 Stage 12 数据复盘回照。
+
+### 1.A 项目初始化
 
 | 环节 | 说明 |
 |------|------|
@@ -546,6 +481,70 @@ python scripts\check_producibility.py --episode 01
 | 你决策 | 确认项目名称和目录位置 |
 | 写入 | source/source.md + ctl/project_spec.json + ctl/pipeline_state.json + ctl/provider_gate.json + 目录结构 |
 | 门禁 | 文件结构创建成功，validate_project.py 通过 |
+
+### 1.B 初评：成本估算
+
+| 环节 | 说明 |
+|------|------|
+| 我呈现 | 按总镜头数和单次生成成本（约2-3元/视频，0.1-0.3元/图）算出总预算范围，加上预估重出率，给出预算红线和推荐预留 |
+| 你决策 | 确认预算上限 X 元，或提出调整要求 |
+| 写入 | 确认结果写入 project_spec.budget（total_budget_yuan, user_approved） |
+| 说明 | 初评项，不阻塞生产。预算超支时预警但不强制停线 |
+
+### 1.C 初评：模型能力审计
+
+| 环节 | 说明 |
+|------|------|
+| 我呈现 | 列出候选图像模型和视频模型。用同一 prompt 出 3-5 张 test shot，对比每模型的风格吻合度、角色一致性、动作可实现性、单张成本。展示对比表格 |
+| 你决策 | 选择 1 个图像主力模型和 1 个视频主力模型 |
+| 写入 | 选择结果写入 project_spec.model_selection（image_model, video_model, benchmark_notes） |
+| 说明 | 初评项。模型可在生产过程中迭代更换，但每次更换需重出所有依赖资产 |
+
+### 1.D 初评：角色一致性路线选择
+
+**两条路线，项目启动时选其一：**
+
+| 路线 | 状态 | 用在哪 | 特点 |
+|------|------|--------|------|
+| i2i（图生图） | 主力 | 精品管线、角色一致性要求高的项目 | 用已 approved 角色图/场景图作为参考图再生成。非 pro 模型（如 wan2.7-image）质量稳定，但依赖固定底图。每角色需备3张以上参考图（正/侧/3/4角） |
+| prompt_based（纯文生图） | 备用/快速管线 | 素材不足或周期短的项目 | 靠定妆三件套（Headshot/Costume/Accessory）的精确关键词驱动。角色一致性波动风险高，需人工审查崩脸/性转 |
+
+选择结果写入 project_spec.character_consistency_path（i2i / prompt_based）。
+
+### 1.E 初评：风格锚点定义与锁定
+
+| 环节 | 说明 |
+|------|------|
+| 我呈现 | 用已选模型出 2-3 张风格 test shot（至少覆盖 1 角色 + 1 场景），展示效果图 |
+| 你决策 | 从 test shot 中选择并锁定风格；或要求调整方向后重出；锁定后不可单独变更，变更则退回产线重出所有资产 |
+| 写入 | 锁定结果写入 project_spec.style_anchor（description, keywords, test_shot_files, user_approved, locked=true, lock_date=now） |
+| 说明 | 初评项。风格锚点锁定后建议尽快出图验证，长时间不锁定会增加后期返工风险 |
+
+### 1.F 初评：市场竞争力评估
+
+目标：判断这个题材有没有爆款潜力，避免在饱和赛道白费力气。
+
+| 环节 | 说明 |
+|------|------|
+| 我呈现 | 展示赛道竞争热度分析、人群匹配度、差异化空间、爆款潜力预估 |
+| 你决策 | 确认题材有竞争力，或提出方向调整 |
+| 写入 | 评估结果写入 project_spec.market_position（niche, differentiation, hot_ranking, user_approved） |
+| 说明 | 初评项。市场评估结论供 Stage 12 数据复盘对照，不阻塞生产 |
+
+### 1.G 初评：原有评估
+
+| 环节 | 说明 |
+|------|------|
+| 我呈现 | 展示题材合规结论、平台适配分析、目标受众画像、风险清单 |
+| 你决策 | 确认项目可行或提出顾虑 |
+| 写入 | 评估结果写入 project_spec.status（draft / approved）, risks 字段 |
+| 说明 | 初评项。合规风险标记后跟踪，不阻塞生产 |
+
+### 1.H 初评总结
+
+初评六项（1.B-1.G）完成后，project_spec.json 应包含完整的初评数据。这些数据不是门禁，是 Stage 12 数据复盘的基准线——发布后拿真实市场反馈回来一一对照，迭代评估模型准确率。
+
+初评项中花钱的（模型审计 test shot、风格锚点 test shot）可以在进入 Stage 3 出图前再执行，不强制前置。
 
 ---
 
@@ -904,6 +903,57 @@ python scripts\orchestrator.py examples\demo_ep01
 
 **11.2 9 步 → 10 步更新**：在 Step 7 之后加 Step 8 视频生成。
 
+
+---
+
+## Stage 12：数据复盘
+
+目标：项目发布后，拿真实市场反馈回照 Stage 1 初评，迭代评估模型准确率。
+
+输入：Stage 1 初评报告（project_spec.json 中的 budget / model_selection / market_position / style_anchor / risks 字段）+ 发布后真实数据（播放量、完播率、互动数据、用户反馈）
+输出：`ctl/retrospective.json`（复盘报告，含逐项对照结论和校准建议）
+
+### 12.1 数据收集
+
+| 环节 | 说明 |
+|------|------|
+| 我呈现 | 汇总发布平台数据：播放量、完播率、点赞/收藏/转发、评论区关键词、用户画像分布 |
+| 你决策 | 确认数据采集周期（如发布后 7 天 / 30 天），补充定性反馈 |
+| 写入 | 原始数据存入 `output/analytics_raw.json` |
+| 说明 | 数据来源包括平台后台、第三方工具、评论区人工抽样 |
+
+### 12.2 逐项对照
+
+将 Stage 1 六项初评与真实结果逐一对比：
+
+| 对照项 | 初评内容 | 真实结果 | 偏差分析 |
+|--------|----------|----------|----------|
+| 成本估算 | 预算 X 元 | 实际花费 Y 元 | 超支/节约原因 |
+| 模型选择 | 选了 A 模型 | 出图成功率/废片率 | 模型是否合适 |
+| 角色一致性路线 | i2i / prompt_based | 崩脸率/返工率 | 路线是否选对 |
+| 风格锚点 | 锁定风格描述 | 用户反馈/调性匹配度 | 风格是否命中受众 |
+| 市场评估 | 竞争热度/差异化空间 | 实际播放量/同类对比 | 评估是否准确 |
+| 原有评估 | 合规/平台/受众/风险 | 实际表现 | 风险是否兑现 |
+
+### 12.3 校准结论
+
+| 环节 | 说明 |
+|------|------|
+| 我呈现 | 基于逐项对照，输出校准建议：哪些初评维度权重需调整、哪些评估方法需改进、哪些阈值需修正 |
+| 你决策 | 确认校准方向，决定是否更新评估模板 |
+| 写入 | `ctl/retrospective.json`（含逐项偏差、校准建议、评估模型版本号） |
+| 说明 | 校准结论累计跨项目迭代——第一个项目的复盘结论影响第二个项目的初评模型，形成闭环 |
+
+### 12.4 闭环说明
+
+数据复盘是整个 SOP 的反馈闭环。Stage 1 初评 → Stage 0-11 生产 → Stage 12 复盘 → 下一项目 Stage 1 初评（已校准）。每一轮项目的初评准确率应当高于上一轮。如果连续两个项目某维度偏差方向一致，说明评估模型在该维度有系统性偏差，需修正评估方法本身。
+
+| 环节 | 说明 |
+|------|------|
+| 我呈现 | 展示复盘报告摘要，标注高偏差项 |
+| 你决策 | 确认校准方向，拍板是否更新评估模板 |
+| 写入 | retrospective.json + 评估模板更新记录 |
+| 门禁 | 无阻塞门禁。复盘是改进工具不是审批环节 |
 
 ---
 

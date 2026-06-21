@@ -1456,3 +1456,44 @@ python scripts/gen_episode_plan.py --project <项目目录>
 - commit + tag v4.0.18 待执行
 
 **tag**: v4.0.18（待打）
+
+---
+
+## 2026-06-22 — Stage -1 合并 + Stage 12 数据复盘 (v4.0.19)
+
+**时间**: 2026-06-22 01:49
+**类型**: 架构重构（流程设计层）
+
+### 改动内容
+1. **WORKFLOW.md**
+   - 删除 Stage -1（立项评估）整节
+   - Stage 1 改名为"项目初始化 + 初评"，原 Stage -1 六项降级为初评项（1.B-1.G）合并到 Stage 1
+   - 初评项不阻塞生产流程，"门禁"改为"说明"（初评项不阻塞生产/花钱的项可延后）
+   - 新增 Stage 12：数据复盘（发布后真实数据回照初评，迭代评估模型准确率）
+   - Stage 12 含三个子节：12.1 数据收集、12.2 逐项对照、12.3 校准结论 + 12.4 闭环说明
+2. **scripts/compile_sop_html.py**
+   - STAGES 列表：删除 stage-neg1 条目
+   - stage-1 条目重写：title 改为"项目初始化 + 初评"，steps 从空改为 7 项（1.A-1.G），gates 加初评完成 warn 项
+   - 新增 stage-12 条目：数据复盘，3 个 steps，1 个 info gate
+   - 重新生成 sop_pipeline.html：14 个 Stage（原 15 含 -1），43 脚本，21 门禁
+3. **SKILL.md**
+   - "Core Stage -1 Gates" 段落改为"Stage 1 初评（原 Stage -1，v4.0.19 合并）"
+   - 六项从"mandatory pre-production checks"改为"初评项不阻塞生产"
+
+### 原因
+- 自渡拍板：都开始改编小说了项目肯定做，Stage -1 不是"要不要做"的决策门，是"做的过程中提前摸底"的初评
+- Stage -1 编号在 Stage 0 后面但编号暗示"还没开始"，实际执行顺序是 0→(部分-1)→1→2，矛盾
+- 加 Stage 12 数据复盘形成反馈闭环：初评→生产→复盘→下一项目初评（已校准），每轮准确率递增
+
+### 影响
+- Stage -1 概念取消，原六项门禁降级为初评项不卡生产
+- Stage 1 职责扩展：从纯初始化变为初始化+初评
+- Stage 12 新增：发布后复盘，输出 retrospective.json
+- SOP 可视化 HTML 14 个 Stage（减少 1 个 -1，增加 1 个 12）
+
+### 验证
+- compile_sop_html.py 运行成功：14 Stage / 43 scripts / 21 gates
+- Stage ID 列表：stage-0,1,2,3,35,4,5,6,7,8,9,10,11,12（无 stage-neg1）
+- WORKFLOW.md 完整性检查通过
+
+**tag**: v4.0.19（待打）

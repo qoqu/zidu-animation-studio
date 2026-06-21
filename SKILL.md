@@ -17,15 +17,17 @@ Read these files first:
 
 If the user provides a novel/text for adaptation, read `references/market-rules.md` first for market compliance, then `references/novel-adaptation-rules.md` for adaptation methodology before Stage 0.
 
-### Core Stage -1 Gates (read before any production)
+### Stage 1 初评（原 Stage -1，v4.0.19 合并）
 
-These are mandatory pre-production checks defined in WORKFLOW.md Stage -1:
-1. **成本估算** — estimate generation costs, user confirms budget
+项目初始化时完成初评，不阻塞生产流程。评估结论写入 project_spec.json 供 Stage 12 数据复盘回照：
+1. **成本估算** — estimate generation costs, write to project_spec.budget
 2. **模型能力审计** — benchmark candidate models, select optimal one
-3. **风格锚点定义与锁定** — user locks visual style via test shots, written to project_spec.style_anchor
-4. **原有评估** — genre, platform, audience, risk checklist
+3. **角色一致性路线选择** — i2i vs prompt_based
+4. **风格锚点定义与锁定** — user locks visual style via test shots
+5. **市场竞争力评估** — genre, platform, audience, risk checklist
+6. **原有评估** — compliance, platform fit, target audience, risks
 
-All four must pass before entering Stage 0.
+花钱的项（模型审计 test shot、风格锚点 test shot）可延后到出图前再执行。初评不是门禁，是帮定位的雷达。
 
 ### 剧本生成子模块（独立运行）
 

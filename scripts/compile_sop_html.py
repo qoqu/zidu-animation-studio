@@ -98,40 +98,6 @@ STAGES: list[dict] = [
 """
     ),
 
-    # ─── Stage -1 ───
-    dict(
-        id="stage-neg1",
-        num="-1",
-        title="立项评估",
-        subtitle="判断项目是否值得做",
-        layer="l2",
-        detail="题材、平台、目标受众、集数和时长、预算、风格方向、候选模型。六项全部通过才进入 Stage 0。",
-        steps=[
-            dict(title="① 成本估算", desc="按总镜头数和单次生成成本算总预算，给出预算红线",
-                 meta="写入: project_spec.budget"),
-            dict(title="② 模型能力审计", desc="同 prompt 出 3-5 张 test shot，对比风格吻合度/成本",
-                 meta="写入: project_spec.model_selection"),
-            dict(title="③ 角色一致性路线选择", desc="i2i（图生图/主力） vs prompt_based（纯文生图/备用）",
-                 meta="写入: project_spec.character_consistency_path"),
-            dict(title="④ 风格锚点定义与锁定", desc="出 2-3 张风格 test shot，锁定后不可单独变更",
-                 meta="写入: project_spec.style_anchor"),
-            dict(title="⑤ 市场竞争力评估", desc="赛道竞争热度分析、人群匹配度、差异化空间、爆款潜力预估",
-                 meta="写入: project_spec.market_position"),
-            dict(title="⑥ 原有评估", desc="题材合规结论、平台适配分析、目标受众画像、风险清单",
-                 meta="写入: project_spec.status"),
-        ],
-        gates=[
-            dict(name="💰 预算", type="block", desc="budget.user_approved == true"),
-            dict(name="🤖 模型选择", type="block", desc="两个主力模型均已选定"),
-            dict(name="🎨 路线", type="block", desc="character_consistency_path 已选"),
-            dict(name="🔒 风格锁定", type="block", desc="style_anchor.locked && user_approved"),
-            dict(name="📊 市场", type="block", desc="market_position.user_approved == true"),
-            dict(name="✅ 总门禁", type="block", desc="①②③④⑤⑥ 全部通过 → 进入 Stage 0"),
-        ],
-        scripts=["init_project.py"],
-        output="ctl/project_spec.json · 风险清单 · 推荐路线 · 模型 benchmark 报告",
-    ),
-
     # ─── Stage 0 ───
     dict(
         id="stage-0",
@@ -189,16 +155,34 @@ STAGES: list[dict] = [
     dict(
         id="stage-1",
         num="1",
-        title="项目初始化",
-        subtitle="建立标准目录、状态文件和 Gate 文件",
+        title="项目初始化 + 初评",
+        subtitle="建立项目骨架，完成成本/模型/风格/市场/风险初评",
         layer="l3",
-        detail="一键创建项目骨架。",
-        steps=[],
+        detail="一键创建项目骨架。原 Stage -1 立项评估已合并到本 Stage（v4.0.19）。"
+               "项目都开始改编了不存在\"要不要做\"的问题——初评是帮定位的雷达，不是卡流程的闸。"
+               "初评项不阻塞生产，评估结论写入 project_spec 供 Stage 12 数据复盘回照。",
+        steps=[
+            dict(title="1.A 项目初始化", desc="运行 init_project.py 创建目录/状态/Gate 文件",
+                 meta="写入: source.md + project_spec + pipeline_state + provider_gate"),
+            dict(title="1.B 成本估算（初评）", desc="按总镜头数和单次生成成本算总预算，给出预算红线",
+                 meta="写入: project_spec.budget · 初评项不阻塞生产"),
+            dict(title="1.C 模型能力审计（初评）", desc="同 prompt 出 3-5 张 test shot，对比风格吻合度/成本",
+                 meta="写入: project_spec.model_selection · 花钱的项可延后到出图前"),
+            dict(title="1.D 角色一致性路线（初评）", desc="i2i（图生图/主力） vs prompt_based（纯文生图/备用）",
+                 meta="写入: project_spec.character_consistency_path"),
+            dict(title="1.E 风格锚点锁定（初评）", desc="出 2-3 张风格 test shot，锁定后不可单独变更",
+                 meta="写入: project_spec.style_anchor · 花钱的项可延后到出图前"),
+            dict(title="1.F 市场竞争力评估（初评）", desc="赛道竞争热度分析、人群匹配度、差异化空间、爆款潜力预估",
+                 meta="写入: project_spec.market_position · 初评项不阻塞生产"),
+            dict(title="1.G 原有评估（初评）", desc="题材合规结论、平台适配分析、目标受众画像、风险清单",
+                 meta="写入: project_spec.status + risks · 初评项不阻塞生产"),
+        ],
         gates=[
             dict(name="📁 结构验证", type="block", desc="文件结构创建成功，validate_project.py 通过"),
+            dict(name="📋 初评完成", type="warn", desc="六项初评数据写入 project_spec（不阻塞生产）"),
         ],
         scripts=["init_project.py", "validate_project.py"],
-        output="source/source.md · ctl/project_spec.json · ctl/pipeline_state.json · ctl/provider_gate.json",
+        output="source/source.md · ctl/project_spec.json（含初评数据）· ctl/pipeline_state.json · ctl/provider_gate.json",
     ),
 
     # ─── Stage 2 ───
@@ -415,6 +399,32 @@ STAGES: list[dict] = [
                  "video_provider.py", "stage8_video_batch.py"],
         output="pipeline_state.json · spec.json · 跨集资产复制",
     ),
+    # ─── Stage 12 ───
+    dict(
+        id="stage-12",
+        num="12",
+        title="数据复盘",
+        subtitle="发布后真实数据回照初评，迭代评估模型",
+        layer="l7",
+        detail="项目发布后拿真实市场反馈（播放量/完播率/互动数据/用户反馈）"
+               "回照 Stage 1 六项初评，逐项对照偏差，输出校准结论。"
+               "复盘是改进工具不是审批环节。校准结论累计跨项目迭代——"
+               "第一个项目的复盘影响第二个项目的初评模型，形成闭环。",
+        steps=[
+            dict(title="12.1 数据收集", desc="汇总发布平台数据：播放量、完播率、点赞/收藏/转发、评论区关键词、用户画像",
+                 meta="写入: output/analytics_raw.json"),
+            dict(title="12.2 逐项对照", desc="Stage 1 六项初评 vs 真实结果：成本/模型/路线/风格/市场/风险逐一对比偏差",
+                 meta="6项对照表"),
+            dict(title="12.3 校准结论", desc="哪些维度权重需调整、哪些评估方法需改进、哪些阈值需修正",
+                 meta="写入: ctl/retrospective.json"),
+        ],
+        gates=[
+            dict(name="🔄 闭环", type="info", desc="无阻塞门禁。复盘是改进工具不是审批环节"),
+        ],
+        scripts=[],
+        output="ctl/retrospective.json（逐项偏差 + 校准建议 + 评估模型版本号）",
+    ),
+
 ]
 
 # ──────────────────────────────────────────────────────────────
