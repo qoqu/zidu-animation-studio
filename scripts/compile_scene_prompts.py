@@ -26,7 +26,6 @@ from compile_common import (  # noqa: E402
     load_prompt_template,
     fill_template,
     scene_prompt_path,
-    extract_character_names,
 )
 
 
@@ -36,10 +35,10 @@ def build_scene_prompt(
     project_style: str,
     visual_style: str,
 ) -> str:
-    """构造单个场景提示词文本
+    """构造单个场景提示词文本 v2.0
 
-    选项 A+B 落地：优先用 source structured 字段（多行格式），
-    回退到 description 文本 + extract_scene_dimensions 抽取。
+    v2.0 新增：场景叙事、六宫格细节面板、全景+俯视布局
+    优先用 source structured 字段，回退到 description 抽取。
     """
     scene_id = scene_asset["asset_id"]
     scene_name = scene_asset["name"]
@@ -79,7 +78,6 @@ def build_scene_prompt(
 
     # 组装「场景来源」和「核心主体」为不同内容
     if structured:
-        # 多行格式：场景来源 = 所有 structured 拼合；核心主体 = 建筑 + 内部元素
         scene_source = "；".join(f"{k}：{v}" for k, v in structured.items())
     else:
         scene_source = source_ref
@@ -89,7 +87,12 @@ def build_scene_prompt(
         source_ref.split("，")[0] if "，" in source_ref else source_ref
     )
 
-    integrated_board_layout = _infer_integrated_layout(source_ref, source_parsed)
+    # ── v2.0 新增：场景叙事 ──
+    scene_narrative = _build_scene_narrative(scene_name, structured, source_ref)
+
+    # ── v2.0 新增：六宫格细节面板 ──
+    detail_panels = _build_detail_panels(scene_name, structured, source_ref)
+
     fg, mg, bg = _infer_visual_layers(source_ref)
     mood_lighting = _infer_mood_lighting(source_ref, visual_style)
 
@@ -100,7 +103,8 @@ def build_scene_prompt(
         name=scene_name,
         source_ref=scene_source,
         core_subject=core_subject,
-        integrated_board_layout=integrated_board_layout,
+        scene_narrative=scene_narrative,
+        detail_panels=detail_panels,
         foreground_details=fg,
         midground_details=mg,
         background_details=bg,
@@ -109,28 +113,59 @@ def build_scene_prompt(
     )
 
 
-def _infer_integrated_layout(source_ref: str, source_parsed: dict) -> str:
-    """推断综合场景母图的排版描述"""
-    char_names = extract_character_names(source_parsed)
-    has_chars = any(c in source_ref for c in char_names)
-    is_complex = any(kw in source_ref for kw in ["建筑", "屋", "房", "街", "店", "市", "广场", "站"])
-
+def _build_scene_narrative(
+    scene_name: str, structured: dict, source_ref: str,
+) -> str:
+    """构建场景叙事——这个场景在故事中的功能与情绪"""
     parts = []
-    if is_complex:
-        parts.append("- 主场景大图：16:9 空间基准，覆盖场景核心结构。")
-        parts.append("- 多机位小图：入口、内景、俯瞰、侧向回望（按场景选 2-3 个）。")
-        parts.append("- 建筑/地貌细节：屋顶、门窗、台阶、关键结构。")
+    atmosphere = structured.get("氛围", "")
+    if atmosphere:
+        parts.append(f"氛围：{atmosphere}")
+    lighting = structured.get("灯光", "")
+    if lighting:
+        parts.append(f"光照：{lighting}")
+    visual_anchor = structured.get("视觉锚点", "")
+    if visual_anchor:
+        parts.append(f"视觉锚点：{visual_anchor}")
+    if not parts:
+        parts.append(f"{scene_name}：{source_ref[:200] if source_ref else ''}")
+    return "；".join(parts)
+
+
+def _build_detail_panels(
+    scene_name: str, structured: dict, source_ref: str,
+) -> str:
+    """构建六宫格细节面板（3×2）描述"""
+    building = structured.get("建筑", "")
+    objects = structured.get("内部元素", structured.get("道具", ""))
+    lighting = structured.get("灯光", "")
+    atmosphere = structured.get("氛围", "")
+
+    panels = []
+    # ① 主入口/建筑外观
+    if building:
+        panels.append(f"① 主建筑外观：{building}的结构特征、材质、色彩")
     else:
-        parts.append("- 主场景大图：16:9 空间基准。")
-        parts.append("- 关键细节特写：场景特征元素。")
+        panels.append(f"① 场景入口：{scene_name}的主要入口与身份标识")
+    # ② 核心功能区域
+    if objects:
+        panels.append(f"② 核心功能区域：{objects}的布局与状态")
+    else:
+        panels.append(f"② 核心活动区域：场景主要功能空间")
+    # ③ 材质纹理细节
+    panels.append(f"③ 材质纹理：墙壁、地面、建筑表面的材质与磨损细节")
+    # ④ 光影效果
+    if lighting:
+        panels.append(f"④ 光影效果：{lighting}在空间中的分布与氛围")
+    else:
+        panels.append(f"④ 光影效果：自然光或人工光在场景中的分布")
+    # ⑤ 环境植被/装饰
+    atmosphere_text = atmosphere if atmosphere else "环境装饰"
+    panels.append(f"⑤ 环境植被/装饰：{atmosphere_text}相关的环境元素")
+    # ⑥ 远景/纵深
+    panels.append(f"⑥ 远景纵深：场景向远处延伸的空间感与背景")
 
-    parts.append("- 材质色彩：主材质、辅材质、主色、光色、雾色。")
-    parts.append("- 植物/环境季节：符合场景描述的状态。")
-    parts.append("- 光影气氛：符合情绪与时间。")
-    if has_chars:
-        parts.append("- 角色活动位：场景中可能出现的角色位置（不画角色，仅留位置）。")
-
-    return "\n".join(parts)
+    return "\n".join(panels)
 
 
 def _infer_visual_layers(source_ref: str) -> tuple[str, str, str]:

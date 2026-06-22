@@ -1532,3 +1532,54 @@ python scripts/gen_episode_plan.py --project <项目目录>
 故事板在 i2i 可用时有价值作为 reference image 库。v4.0.18 LLM 驱动后分镜脚本已是镜头级粒度，旧版 6 格压缩是降级操作。升级为逐镜 1:1 对齐后，故事板与分镜脚本共享同一套镜头数据源——文本版给 LLM 编译 prompt，图像版给人工审稿和未来 i2i reference。
 
 **tag**: v4.0.20（待打）
+
+
+---
+
+## 2026-06-22 — v4.0.21：角色图+场景图 prompt 模板 v2.0
+
+### 改动
+
+- **文件**：
+  - `prompts/character_identity_sheet.md`（重写，v1 to v2.0）
+  - `prompts/scene_key_visual.md`（重写，v1 to v2.0）
+  - `scripts/compile_character_prompts.py`（新增9个函数，build_character_prompt 签名变更）
+  - `scripts/compile_scene_prompts.py`（新增2个函数，删除 _infer_integrated_layout，清理 import）
+
+### 内容
+
+**角色图模板 v2.0**（八段式）：
+1. 人物分析（身份/性格/服装/视觉锚点 + DNA因果链：核心欲望/最大恐惧/人生经历/行为习惯/成长环境/社会阶层）
+2. 视觉DNA（视觉符号/发型/服装状态/配饰/身体特征/面部特征/气质关键词）
+3. 玄幻角色专用补全（修炼体系/血脉/力量来源/战斗风格/图腾纹样/能量纹路）
+4. 角色差异化检查（多角色对比防撞脸）
+5. 画面输出规格（多角度设定图：正面/侧面/背面/3-4/半身/表情/放松站姿/服装细节/配色方案）
+6. 画质与渲染（8K/CG建模/真实材质/磨损细节/摄影棚灯光）
+7. 文字防乱码
+8. Avoid负面清单（禁模板脸/禁空洞描述/禁anime style/禁多角色重叠）
+
+**场景图模板 v2.0**（七段式）：
+1. 场景描述（来源/核心主体/场景叙事）
+2. 画面构图与排版（左全景+俯视，右六宫格3x2细节图带序号标注）
+3. 近/中/远景空间层次
+4. 光影氛围（时间/天气/光源方向/暖冷对比/空气透视）
+5. 风格与画质（8K/CG渲染/真实材质/建筑结构准确）
+6. 文字防乱码
+7. Avoid负面清单（禁现代物品/禁人物特写/禁卡通感/默认无人物/禁建筑变形）
+
+**编译脚本新增函数**：
+- compile_character_prompts.py: _build_character_dna / _infer_visual_symbol / _infer_hair_style / _infer_clothing_state / _infer_body_features / _infer_facial_features / _build_xianxia_supplement / _build_differentiation_check / _build_integrated_description (9个)
+- compile_scene_prompts.py: _build_scene_narrative / _build_detail_panels (2个)
+
+### 验证
+
+- C01 萧珩 prompt 生成成功，DNA因果链+玄幻补全+差异化检查全到位
+- S01 萧珩洞府 prompt 生成成功，全景+俯视+六宫格+光影+Avoid全到位
+- 6角色全部编译通过
+- 12场景全部编译通过
+
+### 理由
+
+自渡提供6份外部prompt模板。分析差距后整合为两套模板：角色图走DNA因果链+Panel级描述+色值材质+差异化检查+玄幻补全五合一，场景图走全景+俯视+六宫格细节+风格声明+光影+Avoid+防乱码六段式。旧模板问题：角色图缺DNA因果链、缺差异化检查、缺玄幻补全；场景图缺全景+俯视+六宫格布局、缺风格声明、缺光影指定、缺Avoid清单、缺人物限制（S08陌生人影根因）、缺防乱码条款。
+
+**tag**: v4.0.21（待打）
