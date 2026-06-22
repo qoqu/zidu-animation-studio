@@ -93,8 +93,8 @@ def build_scene_prompt(
     # ── v2.0 新增：六宫格细节面板 ──
     detail_panels = _build_detail_panels(scene_name, structured, source_ref)
 
-    fg, mg, bg = _infer_visual_layers(source_ref)
-    mood_lighting = _infer_mood_lighting(source_ref, visual_style)
+    fg, mg, bg = _infer_visual_layers(source_ref, structured)
+    mood_lighting = _infer_mood_lighting(source_ref, visual_style, structured)
 
     template = load_prompt_template("scene_key_visual.md")
     return fill_template(
@@ -118,12 +118,18 @@ def _build_scene_narrative(
 ) -> str:
     """构建场景叙事——这个场景在故事中的功能与情绪"""
     parts = []
+    time_of_day = structured.get("时间", "")
+    if time_of_day:
+        parts.append(f"时间：{time_of_day}")
     atmosphere = structured.get("氛围", "")
     if atmosphere:
         parts.append(f"氛围：{atmosphere}")
-    lighting = structured.get("灯光", "")
-    if lighting:
-        parts.append(f"光照：{lighting}")
+    core_elements = structured.get("核心元素", "")
+    if core_elements:
+        parts.append(f"核心元素：{core_elements}")
+    color_tone = structured.get("色调", "")
+    if color_tone:
+        parts.append(f"色调：{color_tone}")
     visual_anchor = structured.get("视觉锚点", "")
     if visual_anchor:
         parts.append(f"视觉锚点：{visual_anchor}")
@@ -136,74 +142,153 @@ def _build_detail_panels(
     scene_name: str, structured: dict, source_ref: str,
 ) -> str:
     """构建六宫格细节面板（3×2）描述"""
-    building = structured.get("建筑", "")
-    objects = structured.get("内部元素", structured.get("道具", ""))
-    lighting = structured.get("灯光", "")
+    core_elements = structured.get("核心元素", "")
+    color_tone = structured.get("色调", "")
     atmosphere = structured.get("氛围", "")
+    time_of_day = structured.get("时间", "")
+
+    # 从核心元素拆分出具体物件
+    elements_list = [e.strip() for e in core_elements.replace("，", ",").split(",") if e.strip()] if core_elements else []
 
     panels = []
-    # ① 主入口/建筑外观
-    if building:
-        panels.append(f"① 主建筑外观：{building}的结构特征、材质、色彩")
+    # ① 主入口/建筑外观——用第一个元素或场景名
+    if elements_list:
+        panels.append(f"① 主建筑外观/入口：{elements_list[0]}，展示场景身份标识")
     else:
         panels.append(f"① 场景入口：{scene_name}的主要入口与身份标识")
-    # ② 核心功能区域
-    if objects:
-        panels.append(f"② 核心功能区域：{objects}的布局与状态")
+
+    # ② 核心功能区域——用剩余元素
+    if len(elements_list) > 1:
+        panels.append(f"② 核心功能区域：{'、'.join(elements_list[1:])}，展示主要活动空间布局")
+    elif core_elements:
+        panels.append(f"② 核心功能区域：{core_elements}，展示主要活动空间布局")
     else:
-        panels.append(f"② 核心活动区域：场景主要功能空间")
+        panels.append(f"② 核心活动区域：{scene_name}主要功能空间")
+
     # ③ 材质纹理细节
-    panels.append(f"③ 材质纹理：墙壁、地面、建筑表面的材质与磨损细节")
-    # ④ 光影效果
-    if lighting:
-        panels.append(f"④ 光影效果：{lighting}在空间中的分布与氛围")
+    panels.append("③ 材质纹理：墙壁、地面、建筑表面的材质与磨损细节，体现年代感与使用痕迹")
+
+    # ④ 光影效果——用色调和时间
+    light_parts = []
+    if time_of_day:
+        light_parts.append(time_of_day)
+    if color_tone:
+        light_parts.append(color_tone)
+    if light_parts:
+        panels.append(f"④ 光影效果：{'、'.join(light_parts)}在空间中的分布与氛围呈现")
     else:
-        panels.append(f"④ 光影效果：自然光或人工光在场景中的分布")
-    # ⑤ 环境植被/装饰
-    atmosphere_text = atmosphere if atmosphere else "环境装饰"
-    panels.append(f"⑤ 环境植被/装饰：{atmosphere_text}相关的环境元素")
+        panels.append("④ 光影效果：自然光或人工光在场景中的分布")
+
+    # ⑤ 环境氛围细节——用氛围词
+    if atmosphere:
+        panels.append(f"⑤ 环境氛围细节：体现{atmosphere}的环境元素与陈设")
+    else:
+        panels.append("⑤ 环境装饰：与场景氛围一致的环境元素")
+
     # ⑥ 远景/纵深
-    panels.append(f"⑥ 远景纵深：场景向远处延伸的空间感与背景")
+    panels.append("⑥ 远景纵深：场景向远处延伸的空间感与背景，大气透视")
 
     return "\n".join(panels)
 
 
-def _infer_visual_layers(source_ref: str) -> tuple[str, str, str]:
-    """从场景描述推断近/中/远景细节（启发式）"""
-    fg = "近景：场景身份特征细节（门牌、招牌、关键道具）。"
-    mg = "中景：主要活动空间，符合场景描述。"
+def _infer_visual_layers(source_ref: str, structured: dict | None = None) -> tuple[str, str, str]:
+    """从场景描述+结构化字段推断近/中/远景细节"""
+    structured = structured or {}
+    core_elements = structured.get("核心元素", "")
+    atmosphere = structured.get("氛围", "")
+    color_tone = structured.get("色调", "")
+    scene_name = structured.get("名称", "")
 
-    if any(kw in source_ref for kw in ["雨", "夜", "灯", "霓虹"]):
-        bg = "远景：城市轮廓 / 自然环境，雨夜光晕与反射。"
-    elif any(kw in source_ref for kw in ["山", "林", "野", "海"]):
-        bg = "远景：自然地貌延伸，天际线与大气透视。"
-    elif any(kw in source_ref for kw in ["屋", "房", "店", "室", "内"]):
-        bg = "远景：建筑纵深，墙面、走廊延伸感。"
+    # 近景：从核心元素中提取最具辨识度的细节
+    if core_elements:
+        # 取核心元素的第一个逗号分隔项作为近景焦点
+        first_element = core_elements.split(",")[0].split("，")[0].strip()
+        fg = f"近景：{first_element}——场景最具辨识度的细节，需清晰可辨。"
     else:
-        bg = "远景：场景环境纵深与背景延伸。"
+        fg = "近景：场景身份特征细节（门牌、招牌、关键道具），需清晰可辨。"
+
+    # 中景：核心活动空间，用氛围词修饰
+    if core_elements:
+        remaining = core_elements.split("，", 1)[1] if "，" in core_elements else core_elements
+        mg = f"中景：{remaining}。" + (f"氛围体现{atmosphere}。" if atmosphere else "")
+    else:
+        mg = f"中景：主要活动空间{(f'，体现{atmosphere}') if atmosphere else ''}。"
+
+    # 远景：根据场景类型推断纵深
+    if any(kw in source_ref for kw in ["山", "峰", "崖", "巅"]):
+        bg = "远景：连绵山脉与天际线，大气透视增强纵深感。"
+    elif any(kw in source_ref for kw in ["广场", "广场", "高台"]):
+        bg = "远景：广场纵深，人群轮廓与周围建筑围合感。"
+    elif any(kw in source_ref for kw in ["洞府", "洞", "室", "屋", "内"]):
+        bg = "远景：空间纵深，石壁/墙面延伸感，通往更深处的入口或通道。"
+    elif any(kw in source_ref for kw in ["窗", "门", "外"]):
+        bg = "远景：窗外/门外远景，自然或建筑环境延伸。"
+    else:
+        bg = "远景：场景环境纵深与背景延伸，大气透视。"
+
+    if color_tone:
+        bg += f"色调倾向：{color_tone}。"
 
     return fg, mg, bg
 
 
-def _infer_mood_lighting(source_ref: str, visual_style: str) -> str:
-    """推断情绪与光线描述"""
+def _infer_mood_lighting(source_ref: str, visual_style: str, structured: dict | None = None) -> str:
+    """从结构化字段+场景描述推断情绪与光线"""
+    structured = structured or {}
+    time_of_day = structured.get("时间", "")
+    atmosphere = structured.get("氛围", "")
+    color_tone = structured.get("色调", "")
+    core_elements = structured.get("核心元素", "")
+
     parts = []
-    if "雨" in source_ref:
+
+    # 时间
+    if time_of_day:
+        parts.append(f"- 时间：{time_of_day}。")
+    elif "雨" in source_ref:
         parts.append("- 时间与天气：雨夜（湿润地面、水迹反光）。")
     elif "夜" in source_ref:
         parts.append("- 时间：夜晚。")
-    elif "日" in source_ref or "午" in source_ref:
-        parts.append("- 时间：白天。")
     else:
         parts.append("- 时间：按场景描述推断。")
 
-    if "灯" in source_ref or "霓虹" in source_ref:
-        parts.append("- 光源：人工光（冷白灯或霓虹）。")
+    # 光源——从核心元素和色调推断
+    light_keywords = {
+        "炉火": "炉火暖橘色光源",
+        "火": "火焰光源",
+        "月光": "冷月光",
+        "月": "冷月光",
+        "灯": "灯光",
+        "光": "发光元素光源",
+    }
+    light_sources = []
+    for kw, desc in light_keywords.items():
+        if kw in (core_elements + source_ref):
+            light_sources.append(desc)
+    if light_sources:
+        parts.append(f"- 光源：{'、'.join(light_sources)}。")
     else:
         parts.append("- 光源：自然光 / 环境光。")
 
-    if visual_style:
+    # 色调
+    if color_tone:
+        parts.append(f"- 色调：{color_tone}。")
+
+    # 氛围
+    if atmosphere:
+        parts.append(f"- 整体氛围：{atmosphere}。")
+    elif visual_style:
         parts.append(f"- 整体氛围：{visual_style}。")
+
+    # 光影行为——从核心元素推断
+    if "碎" in core_elements or "反光" in core_elements:
+        parts.append("- 光影行为：碎片反光、冷光折射增强戏剧感。")
+    elif "炉火" in core_elements or "火星" in core_elements:
+        parts.append("- 光影行为：炉火动态光影，火星四溅的体积光效果。")
+    elif "窗" in core_elements or "月光" in core_elements:
+        parts.append("- 光影行为：光透过窗纸/入口形成光柱，冷暖光交界。")
+    else:
+        parts.append("- 光影行为：光遵循物理逻辑（透射、反射、散射）。")
 
     return "\n".join(parts)
 
