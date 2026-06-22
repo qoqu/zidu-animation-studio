@@ -1689,3 +1689,59 @@ source.md解析后structured有`时间`/`氛围`/`核心元素`/`色调`4个字�
 - 12场景全部编译通过
 
 **tag**: v4.0.21a（待打）
+
+
+---
+
+## 2026-06-23 — v4.0.23: scene_prefix 拆分治本（场景图不再画人物身份板）
+
+### 改动
+
+- **文件**：`prompts/_style_baselines/style_baselines.json` (27.8KB, +2 行)
+- **类型**：资产（基底数据结构升级）
+- **改动**：
+  - 基底 `realistic_costume_drama` 新增两个字段：`role_prefix`（角色图专用，保留"定妆人像"等 5 个角色特征词）和 `scene_prefix`（场景图专用，去掉这 5 个词）
+  - 5 个 role-specific 词：定妆人像 / 粗麻汉服清晰布料肌理 / 根根分明写实长发 / 细腻真实皮肤纹理 / 面部细微伤痕质感
+  - 保留原 `prefix` 字段作为向后兼容 fallback
+  - 修复 `style_positioning` 字段的 JSON 语法错（双引号未转义）
+- **原因**：v4.0.22 `_inject_baseline_13.py` 无差别注入 12 张场景 prompt，导致 S01 test shot 输出"萧珩定妆人像+9 宫格身份板"而非场景设定图
+- **影响**：场景图与角色图同模型同风格，画风统一真正落地
+
+- **文件**：`scripts/style_baseline.py` (7.8KB, +39/-24 行)
+- **类型**：代码（CLI 工具）
+- **改动**：
+  - 抽出 `detect_asset_type(stem)` 函数：从文件名前缀 C*/S*/P*/SB*/SH* 判定资产类型
+  - 抽出 `pick_prefix(baseline, asset_type)` 函数：按类型选 role_prefix/scene_prefix/prop_prefix，回退到 prefix
+  - `cmd_apply` 改用 `pick_prefix` 构造前缀，scene 类型追加 scene_supplement
+  - `cmd_validate` 验证时也按文件类型选 prefix 做指纹匹配
+- **影响**：后续 `--type` 参数可强制指定类型，自动模式准确选 prefix
+
+- **文件**：`scripts/apply_style_baseline_prefix.py` (5.4KB, 新增)
+- **类型**：代码（一次性修正工具）
+- **改动**：A 方案治本的执行入口。读取 style_baselines.json，根据文件类型选 role_prefix/scene_prefix，替换 `【美术基底前缀】` 段。支持 `--dry-run` / `--baseline` / `--type` 参数。
+- **影响**：v4.0.22 注入错误的 18 个 prompt 文件一键修正
+
+### 治本执行链路
+
+1. `style_baselines.json` 修复 JSON 语法错 → 拆出 role_prefix + scene_prefix 两个新字段
+2. `apply_style_baseline_prefix.py` 一次性脚本 → dry-run 18/18 PASS → 正式 apply 18/18 PASS
+3. `style_baseline.py` 升级支持按文件类型选 prefix（detect_asset_type + pick_prefix）
+4. 12 张 S0* 场景 prompt 验证：prefix 段的"定妆人像"等 4 词已移除，"中式写实仙侠建筑"等场景词到位
+5. S01 test shot 重跑 → 17.2s / 1977KB / ¥0.20 → 治本成功
+
+### 验证
+
+- S01_baseline23_test.png：3D 写实古风洞府全景+6 宫格场景细节，纯场景无人物
+- 飞檐翘角/宝顶/木柱/石灯笼/玉石阵台/冰封废墟/地面玉简碎片——基底 13 期望全中
+- 6 宫格里"宗祖倚""海神祭"是模型造字不准（中文渲染常见问题），不影响场景画本身
+- C01-C07 角色图 prefix 不受影响（仍用 role_prefix，保留"定妆人像"等角色特征词）
+- validate 18/18 PASS（按文件类型选 prefix 校验通过）
+
+### 关键方法论
+
+- **prefix 必须按文件类型分版**：role_prefix 含"定妆人像"等角色特征词，scene_prefix 必须去除，否则场景图会被强制画人物身份板
+- **基底注入不能一锅炖**：同一 baseline 不同文件类型 prefix 拆开是治本核心
+- **"中式写实仙侠建筑"是 scene_prefix 关键字段**：避免欧式/哥特式输出，确保东方建筑形制
+- **模型造字问题属于文字渲染层**：与场景画本身无关，独立 SOP 处理
+
+**tag**: v4.0.23（待打）

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""style_baseline.py — 美术基底 CLI 工具 v4.0.22
+"""style_baseline.py — 美术基底 CLI 工具 v4.0.23
 
 命令:
   list                              列出 13 套基底
   show <baseline_id>                显示某套基底详情
   validate --project <path>         自检项目所有 prompt 是否含所选基底
   apply --project <path> --baseline <id> --file <path> [--type scene|character|prop|storyboard|shot]
-                                    注入基底前缀到指定 prompt 文件
+                                    注入基底前缀到指定 prompt 文件（v4.0.23：按类型选 role_prefix/scene_prefix）
 
 参考:
   - prompts/_style_baselines/style_baselines.json
@@ -65,6 +65,32 @@ def cmd_show(args):
     print(data["global_suffix"])
     print("=" * 70)
 
+def detect_asset_type(stem: str) -> str:
+    """根据文件名前缀判定资产类型（v4.0.23）"""
+    if stem.startswith("C"):
+        return "character"
+    elif stem.startswith("S") and not stem.startswith("SB") and not stem.startswith("SH"):
+        return "scene"
+    elif stem.startswith("P"):
+        return "prop"
+    elif stem.startswith("SB"):
+        return "storyboard"
+    elif stem.startswith("SH"):
+        return "shot"
+    return "generic"
+
+
+def pick_prefix(baseline: dict, asset_type: str) -> str:
+    """根据资产类型选 prefix；优先用专用字段，回退到 prefix（v4.0.23）"""
+    if asset_type == "character" and "role_prefix" in baseline:
+        return baseline["role_prefix"]
+    if asset_type == "scene" and "scene_prefix" in baseline:
+        return baseline["scene_prefix"]
+    if asset_type == "prop" and "prop_prefix" in baseline:
+        return baseline["prop_prefix"]
+    return baseline["prefix"]
+
+
 def cmd_validate(args):
     data = load_baselines()
     project_path = Path(args.project)
@@ -82,11 +108,10 @@ def cmd_validate(args):
         print(f"ERROR: 选定基底 {baseline_id} 不在 13 套中")
         sys.exit(1)
     b = data["baselines"][baseline_id]
-    prefix_keyword = b["prefix"][:30]  # 用前 30 字作为指纹
 
     print(f"项目: {project_path}")
     print(f"选定基底: {baseline_id} ({b['name']})")
-    print(f"指纹: {prefix_keyword}...")
+    print(f"指纹策略: v4.0.23 按文件类型选 role_prefix/scene_prefix")
     print()
 
     # 扫描所有 prompt 文件
@@ -110,11 +135,14 @@ def cmd_validate(args):
     for pf in prompt_files:
         with open(pf, "r", encoding="utf-8") as f:
             content = f.read()
+        asset_type = detect_asset_type(pf.stem)
+        prefix = pick_prefix(b, asset_type)
+        prefix_keyword = prefix[:30]  # 用前 30 字作为指纹
         if prefix_keyword in content:
-            print(f"  PASS {pf.name}")
+            print(f"  PASS {pf.name:30s} [{asset_type:10s}]")
             pass_count += 1
         else:
-            print(f"  FAIL {pf.name} - 缺少基底前缀")
+            print(f"  FAIL {pf.name:30s} [{asset_type:10s}] - 缺少基底前缀 ({prefix_keyword}...)")
             fail_count += 1
 
     print(f"\n=== 验证结果 ===")
@@ -146,25 +174,14 @@ def cmd_apply(args):
 
     # 自动判定类型
     if asset_type == "auto":
-        fn = file_path.stem  # e.g. C01_key_visual
-        if fn.startswith("C"):
-            asset_type = "character"
-        elif fn.startswith("S"):
-            asset_type = "scene"
-        elif fn.startswith("P"):
-            asset_type = "prop"
-        elif fn.startswith("SB"):
-            asset_type = "storyboard"
-        elif fn.startswith("SH"):
-            asset_type = "shot"
-        else:
-            asset_type = "generic"
+        asset_type = detect_asset_type(file_path.stem)
 
-    # 构造新前缀
+    # 构造新前缀（v4.0.23：按文件类型选 role_prefix/scene_prefix）
+    base_prefix = pick_prefix(b, asset_type)
     if asset_type == "scene":
-        new_prefix = f"{b['prefix']}，{b['scene_supplement']}，{data['global_suffix']}"
+        new_prefix = f"{base_prefix}，{b['scene_supplement']}，{data['global_suffix']}"
     else:
-        new_prefix = f"{b['prefix']}，{data['global_suffix']}"
+        new_prefix = f"{base_prefix}，{data['global_suffix']}"
 
     # 替换 prompt 文件的 prompt 段（从 "# Prompt" 标题后开始）
     # 假设文件结构: 标题 → 概述 → ## Prompt → 大段文本
@@ -194,7 +211,7 @@ def cmd_apply(args):
         print(f"OK: 更新 {spec_file} style_baseline={baseline_id}")
 
 def main():
-    parser = argparse.ArgumentParser(description="美术基底 CLI v4.0.22")
+    parser = argparse.ArgumentParser(description="美术基底 CLI v4.0.23")
     subparsers = parser.add_subparsers(dest="command", help="子命令")
 
     p_list = subparsers.add_parser("list", help="列出 13 套基底")
