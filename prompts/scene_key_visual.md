@@ -77,9 +77,15 @@
 ═══════════════════════════════════════════════════
 第七段：Avoid 负面清单
 ═══════════════════════════════════════════════════
-避免：不要现代建筑，不要现代物品，不要人物特写，不要卡通感，不要建筑变形，不要透视错误，不要多余文字，不要水印，不要模糊，不要杂乱无章。
-避免：anime style、cartoon style、watercolor style、impressionist style。
-场景中默认无人物出现。除非剧本明确要求该场景有人物活动，否则不绘制任何人物。
+【禁人词 v4.0.24】negative prompt 显式列出：人物，角色，人影，人物剪影，人物半身像，人物背影，人物特写，character, person, people, human, silhouette, figure, portrait, bust, crowd, mob, pedestrians, onlookers, protagonist face。
+
+【禁止画风】避免：anime style、cartoon style、watercolor style、impressionist style。
+【禁止现代】避免：不要现代建筑，不要现代物品。
+【禁止西式】避免：Western architecture, Gothic style, European medieval stone hall, 哥特式建筑, 西式石殿, 罗马拱, 尖拱。
+【禁止变形】避免：不要建筑变形，不要透视错误，不要多余杂物，不要模糊，不要杂乱无章。
+【禁止水印】不要水印，不要多余文字。
+
+【场景默认无人物】场景中默认无人物出现。除非剧本明确要求该场景有人物活动，否则不绘制任何人物、人物剪影、人物背影、人物侧面、人物半身像。这一条是硬规则，覆盖所有装饰性人物（如路人、远景小人、模糊人影）。模型加人物 = 整图作废。
 不加入剧本未出现的招牌、文字、道具或额外角色。
 不让装饰细节遮挡主体空间关系。
 场景母图中的中文栏目标题、编号、标签、题字、字幕均强制后期合成，不要求模型生成任何中文文字。

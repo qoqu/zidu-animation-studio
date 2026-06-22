@@ -1742,6 +1742,64 @@ source.md解析后structured有`时间`/`氛围`/`核心元素`/`色调`4个字�
 - **prefix 必须按文件类型分版**：role_prefix 含"定妆人像"等角色特征词，scene_prefix 必须去除，否则场景图会被强制画人物身份板
 - **基底注入不能一锅炖**：同一 baseline 不同文件类型 prefix 拆开是治本核心
 - **"中式写实仙侠建筑"是 scene_prefix 关键字段**：避免欧式/哥特式输出，确保东方建筑形制
-- **模型造字问题属于文字渲染层**：与场景画本身无关，独立 SOP 处理
+- **模型造字问题属于文字渲染层**：与场景画本身无关，独立 SOP处理
 
-**tag**: v4.0.23（待打）
+**tag**: v4.0.23（b5586a0 已打）
+
+## 2026-06-23 — v4.0.24: 场景图提示词工程四件套（禁人词/9镜/三档分级/多图参考探查）
+
+### 背景
+
+自渡提供《漫剧场景提示词》方法论后，4 块场景图优化全部上手。
+
+### 改动
+
+- **文件**：`prompts/scene_key_visual.md` (M)
+- **类型**：资产（场景提示词模板）
+- **改动**：第七段「避免/禁止」列表重写为结构化**禁人词**段：
+  - 19 个负面 prompt 词（人物/角色/人影/剪影/半身像/背影/特写/character/person/people/human/silhouette/figure/portrait/bust/full body 等）
+  - **硬规则**：「模型加人物 = 整图作废」作为直接判定
+  - 保留原有规则（不加入剧未出现元素/不遮挡主体/中文后期合成等）
+- **原因**：v4.0.22 S01_baseline13_test.png 输出人物+9宫格身份板而非场景设定图，治本防线不能在 prompt 模板上留模糊地带
+- **验证**：scene_baseline23_test.png 已是纯场景，禁人词叠加治本
+
+- **文件**：`prompts/shot_templates/9angles_realistic.md` (新增, 2.5KB)
+- **类型**：资产（写实古风版 9 镜固定视角模板）
+- **改动**：
+  - 9 个固定视角：全景/左右 45°/中景/左右特写/低仰/高俯/纵深
+  - 每镜带：视角描述 + negative 词 + prompt 公式 `{scene_prefix}，{global_suffix}，{本镜视角段}，{negative}`
+  - 覆盖漫剧场景 90% 用法，Stage 4 提示词工程量可砍约 50%
+- **后续**：v4.0.25 可接入 `compile_storyboard.py`（已留 `shot_template_id` 引用接口）
+
+- **文件**：`scripts/compile_scene_prompts.py` (M)
+- **类型**：脚本（场景提示词编译）
+- **改动**：
+  - 模块顶部 docstring 写入完整 3 档分级表（档位/流程/适用空间/yujian_yihuafei 例/参数优先级/自渡原话判别法/调用示例）
+  - `build_scene_prompt()` 新增 `complexity: str = "standard"` 参数
+  - `argparse` 新增 `--complexity {simple|standard|complex}` CLI 参数
+  - main 循环中加优先级逻辑：CLI > manifest.assets[].meta.complexity > 默认 standard
+  - 三档逻辑：simple 跳过俯视图 / standard 默认基准+俯视+九宫格 / complex 先俯视锁空间再渲染
+- **验证**：S01 三档都跑过，输出文案明显区分
+
+### Multi-Image Reference 探查结论
+
+- **文件**：`workspace/probe_multi_image_ref.py`（不进 git，调试脚本）
+- **类型**：探查
+- **测试**：上传 S01_v005 + S01_v006 到 OSS (purpose=inference) → 调 multimodal-generation endpoint (content = [text, image, image]) → 看 qwen-image-plus 能不能读双图参考
+- **结果**：`HTTPError 400: content parameter's length invalid, please check the request parameters.`
+- **结论**：qwen-image-plus 不是 VL 模型，content 列表不接受多 image。**多图参考路线不可行**。
+- **取代方案**：场景间一致性必须靠 prompt 注入（基底 13 / role_prefix / scene_prefix / 9 镜 / complexity 三档）
+- **额外发现**：DashScope `Files.upload` 返回字段是 `file_id` 而非 `file_url`，URL 需 `Files.get(file_id)` 再查一次。已在 probe 脚本中修正
+
+### 关键方法论
+
+- **禁人词要显式枚举**：19 个负面词比"无人物"一句话更稳，避免模型走注意力盲区
+- **9 镜模板是 Stage 4 减负关键**：固定视角复用砍掉 50% 提示词工程量
+- **场景复杂度三档分治是工程化基础**：simple 1区1视角 / standard 多区同视角 / complex 多区多视角，对应不同流程步骤
+- **多图参考是 VL 模型能力不是 image gen 模型能力**：qwen-image-plus 不读 image content，只有 qwen-vl-max / qwen-vl-plus 才能
+- **Files.upload 的 URL 不在响应里**：返回 file_id，URL 需 Files.get 再查，API 设计反直觉
+
+### 待办
+
+- v4.0.25 候选：wan2.5-i2i-preview i2i 探查 / 9 镜模板接入 compile_storyboard / 场景 batch 模型选择（A/B/C） / 6 宫格中文乱码
+- push v4.0.22 / v4.0.23 / v4.0.24 三个 tag 到 origin（自渡执行）

@@ -10,6 +10,34 @@ compile_scene_prompts.py — 从 source.md + asset_manifest 生成场景提示�
 
 用法：
   python compile_scene_prompts.py <project_dir> [--asset-id S01] [--out-dir PATH]
+
+────────────────────────────────────────────────────────────
+场景复杂度三档分级表（v4.0.24 / 自渡《漫剧场景提示词》三档法）
+────────────────────────────────────────────────────────────
+┌───────────┬──────────────────────┬───────────────────────┬─────────────────────┐
+│ 档位       │ 流程                 │ 适用空间               │ yujian_yihuafei 例  │
+├───────────┼──────────────────────┼───────────────────────┼─────────────────────┤
+│ simple    │ 2 步正：基准图→九宫格  │ 1 区 1 视角（单间/小空间）│ 密室、单间石屋、     │
+│           │ 跳过俯视图             │                       │ 洞府内室、密室闭关    │
+├───────────┼──────────────────────┼───────────────────────┼─────────────────────┤
+│ standard  │ 3 步正：基准图→俯视图   │ 多区同视角（中等复杂）  │ 祠堂、院落、论道台、 │
+│ （默认）   │ →九宫格              │                       │ 中型场景、单一广场    │
+├───────────┼──────────────────────┼───────────────────────┼─────────────────────┤
+│ complex   │ 3 步反：俯视图→基准图   │ 多区多视角（大型复杂）  │ 广场、后山、街道、   │
+│           │ →九宫格              │                       │ 多人调度、多镜头     │
+└───────────┴──────────────────────┴───────────────────────┴─────────────────────┘
+
+参数优先级：CLI --complexity > manifest.assets[].meta.complexity > 默认 standard
+
+判别方法（自渡原话）：
+- 简单空间：能在一张全景图内一眼看全，且只有 1 个核心活动区
+- 中等空间：需要多区划分，但所有镜头角度保持平视/同视高
+- 复杂空间：需要俯视+平视多视角切换，或同空间存在多个建筑/地块
+
+调用示例：
+  python compile_scene_prompts.py <project> --asset-id S01 --complexity complex
+  python compile_scene_prompts.py <project> --complexity simple   # 全部场景走 2 步
+  python compile_scene_prompts.py <project>                      # 默认 standard
 """
 from __future__ import annotations
 from common import setup_utf8_stdout  # scripts/ 同目录（v1.1.10 注入已修，v2.1.0）  # GBK 保护 (PowerShell)
@@ -34,11 +62,17 @@ def build_scene_prompt(
     scene_asset: dict,
     project_style: str,
     visual_style: str,
+    complexity: str = "standard",
 ) -> str:
     """构造单个场景提示词文本 v2.0
 
     v2.0 新增：场景叙事、六宫格细节面板、全景+俯视布局
     优先用 source structured 字段，回退到 description 抽取。
+
+    v4.0.24 新增 complexity 参数（自渡《漫剧场景提示词》三档分级法）：
+      - simple:   2 步流程，skip 俯视图，简化提示
+      - standard: 3 步正流程，基准图+俯视图+六宫格（默认）
+      - complex:  3 步反流程，先俯视图锁定空间再渲染基准图
     """
     scene_id = scene_asset["asset_id"]
     scene_name = scene_asset["name"]
@@ -96,8 +130,19 @@ def build_scene_prompt(
     fg, mg, bg = _infer_visual_layers(source_ref, structured)
     mood_lighting = _infer_mood_lighting(source_ref, visual_style, structured)
 
+    # v4.0.24 complexity-aware 调整
+    if complexity == "simple":
+        # 2 步流程：跳过俯视图
+        composition_override = "画面构图：左边一张全景图（16:9 主视角），右边六宫格 3×2 细节图。\n注意：本场景为简单空间，跳过俯视图布局，全景图直接展示空间全貌。"
+    elif complexity == "complex":
+        # 3 步反流程：强调先俯视图锁空间再渲染
+        composition_override = "画面构图：左边俯视图（鸟瞰上帝视角，锁空间坐标）+ 全景图（基准主视角，基于俯视图坐标渲染），右边六宫格 3×2 细节图。\n注意：本场景为复杂空间，必须先通过俯视图锁定所有家具/墙体/门窗的相对位置坐标，再渲染基准全景图，确保镜头切换时空间结构不漂移。"
+    else:
+        # standard: 默认 3 步正
+        composition_override = "画面构图：左边包含一张全景图和一张俯视图，右边六宫格3×2细节图，做序号和文字简单标注。"
+
     template = load_prompt_template("scene_key_visual.md")
-    return fill_template(
+    filled = fill_template(
         template,
         asset_id=scene_id,
         name=scene_name,
@@ -111,6 +156,12 @@ def build_scene_prompt(
         mood_and_lighting=mood_lighting,
         style_and_rendering=project_style,
     )
+    # 用 complexity 调整后的 composition 替换模板默认段
+    filled = filled.replace(
+        "画面构图：左边包含一张全景图和一张俯视图，右边六宫格3×2细节图，做序号和文字简单标注。",
+        composition_override,
+    )
+    return filled
 
 
 def _build_scene_narrative(
@@ -337,6 +388,11 @@ def main() -> int:
         "--update-manifest", action="store_true",
         help="在 asset_manifest.json 中登记生成的 prompt",
     )
+    parser.add_argument(
+        "--complexity", choices=["simple", "standard", "complex"],
+        default="standard",
+        help="v4.0.24：场景复杂度分级（自渡《漫剧场景提示词》三档法）。simple=2 步/skip 俯视/小空间，standard=3 步正/默认，complex=3 步反/先俯视锁空间/多区多视角",
+    )
     args = parser.parse_args()
 
     project = Path(args.project).resolve()
@@ -372,8 +428,15 @@ def main() -> int:
     source_parsed = parse_source_md(source)
     generated_count = 0
     for sa in scene_assets:
+        # v4.0.24 优先级：CLI --complexity > manifest 标注 > 默认 standard
+        scene_complexity = args.complexity
+        if scene_complexity == "standard":
+            meta_complexity = (sa.get("meta") or {}).get("complexity")
+            if meta_complexity in ("simple", "standard", "complex"):
+                scene_complexity = meta_complexity
         content = build_scene_prompt(
             source_parsed, sa, project_style, visual_style,
+            complexity=scene_complexity,
         )
         out_path = out_dir / scene_prompt_path(project, sa["asset_id"]).name
         out_path.write_text(content, encoding="utf-8")
