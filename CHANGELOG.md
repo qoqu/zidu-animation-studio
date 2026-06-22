@@ -1,5 +1,80 @@
 # 修改日志 (CHANGELOG)
 
+## 2026-06-22 — v4.0.22 美术基底锁定体系（画风统一治本）
+
+### 13:10-15:30 新增 13 套美术基底锁定体系
+
+- **文件**：`prompts/_style_baselines/style_baselines.json` (14.5KB)
+- **类型**：资产（项目级美术基底结构化定义）
+- **改动**：将 6 大类 + 7 个细分基底 13 套全部结构化（prefix/negative/scene_supplement/core_features/suitable_genres/parameters）
+- **原因**：yujian_yihuafei 跨模型/跨 prompt 画风分裂沉没成本 ¥8.40（v002-v006 4+ 小时试错），根因是未在立项时锁定美术基底
+- **影响**：项目级美术风格治本锁，跨 Stage 跨资产跨 prompt 统一
+- **验证**：13 套全部 + 6 大类映射可读
+
+- **文件**：`references/visual_style_baselines.md` (7.4KB)
+- **类型**：文档（人类可读版 13 套美术基底）
+- **改动**：完整复制 13 套基底 prefix/negative/scene_supplement + 选基底速查表
+- **影响**：人类阅读/选基底速查
+
+- **文件**：`references/visual_style_unification_strategy.md` (3.3KB)
+- **类型**：文档（治本总论）
+- **改动**：诊断三类画风分裂根因 + 治本三统一 + 5 项决策 + 当前项目落地
+- **影响**：沉淀方法论，避免重蹈覆辙
+
+- **文件**：`scripts/style_baseline.py` (7.6KB)
+- **类型**：代码（CLI 工具）
+- **改动**：4 个子命令 list/show/validate/apply，自检项目所有 prompt 是否含所选基底
+- **影响**：自动化基底校验 + 注入
+
+### 13:14-13:48 Stage 0/1 Rules 升级 v4.0.8 → v4.0.22
+
+- **文件**：`scripts/stage0_rules.py`
+- **类型**：代码（门禁规则）
+- **改动**：
+  - STAGE0_RULES_VERSION '4.0.8' → '4.0.22'
+  - 新增 STAGE1_GATES 7 项清单（6 项原 Stage 1 评估 + 第 7 门禁「美术基底锁定」）
+  - 新增 STYLE_BASELINE_IDS 13 套清单
+  - 新增 is_valid_baseline() 校验函数
+  - 新增 style_baseline_gate_check(project_spec) 自检函数
+- **原因**：美术基底是 Stage 1 立项必做项，但不阻塞生产（v4.0.19 原则）
+- **影响**：自检项目 ctl/project_spec.json 的 style_baseline 字段
+- **验证**：yujian_yihuafei 立项第 7 门禁自检 pass=True
+
+### 14:00-15:30 yujian_yihuafei 项目基底注入
+
+- **文件**：`yujian_yihuafei/ctl/project_spec.json`
+- **类型**：项目配置
+- **改动**：新增 style_baseline="realistic_costume_drama" + style_baseline_meta 元数据
+- **影响**：项目锁定基底 13（古装剧真人摄影级写实国风基底）
+
+- **文件**：`yujian_yihuafei/prompts/formal_prompts/{C01..C05,C07,S01..S12}_*.md` (18 文件)
+- **类型**：prompt 资产
+- **改动**：注入「美术基底声明（项目级锁定 v4.0.22）」段到 18 个 prompt 文件
+- **影响**：所有 6 角色 + 12 场景 prompt 共用基底 13 prefix + global_suffix + negative
+- **验证**：scripts/style_baseline.py validate 18/18 PASS
+
+- **文件**：`yujian_yihuafei/_inject_baseline_13.py` (3.3KB)
+- **类型**：临时脚本（不入 commit，按用户工作规则保持硬盘存在）
+- **改动**：批量注入基底声明段到项目 prompt 文件
+- **影响**：幂等设计，已注入的文件自动跳过
+
+### 沉淀教训
+
+- 跨模型/跨 prompt 画风分裂 = 跨 ¥8.40 沉没成本教训
+- 美术基底锁定必须在 Stage 1 立项时一次性定
+- 不能在 Stage 3/4 才发现风格不统一再回头改 prompt
+- 13 套基底提供"题材→基底"决策支持，避免主观拍板
+
+### 待办（需用户拍板）
+
+- [ ] `style_anchor` 字段升级为 locked（当前 status=pending）
+- [ ] `model_selection.image_model` 从 `qwen-image-plus-2026-01-09`（带日期后缀）改为 `qwen-image-plus`（裸名，probe 验证 74% 额度可用）
+- [ ] `provider_gate.image_model` 同样修正
+- [ ] 18 张已 approved/作废母图是否需要按基底 13 重跑（成本 ¥3.60）
+- [ ] Stage 5 道具母图 P01-P06 + Stage 6 故事板镜头图 + Stage 7 视频，按基底 13 走
+
+---
+
 > 本文件记录 `zidu-animation-studio` 项目的所有代码、配置、文档改动。
 > 规则：每条修改都记录 ①时间 ②文件 ③类型 ④改动内容 ⑤原因 ⑥影响 ⑦验证状态
 >

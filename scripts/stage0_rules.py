@@ -335,8 +335,82 @@ HOOK_KEYWORDS = {
 # ============================================================
 # 六、当前版本与来源说明
 # ============================================================
-STAGE0_RULES_VERSION = '4.0.8'
-SOURCE = 'v4.0.8 伪需求硬约束降级（B 方案）：9 条规则统一参考值 + 5 档时长元信息保留（自渡拍板 2026-06-21 09:29）'
+STAGE0_RULES_VERSION = '4.0.22'
+SOURCE = (
+    'v4.0.8 伪需求硬约束降级（B 方案）：9 条规则统一参考值 + 5 档时长元信息保留（自渡拍板 2026-06-21 09:29）。\n'
+    'v4.0.22 新增 Stage 1 立项第 7 门禁「美术基底锁定」：项目立项时必须从 13 套基底中选 1 套（详见 prompts/_style_baselines/style_baselines.json），\n'
+    '避免跨模型/跨 prompt 画风分裂（yujian_yihuafei 沉没成本 ¥8.40 教训）。'
+)
+
+
+# ============================================================
+# 七、Stage 1 立项第 7 门禁（v4.0.22 新增）
+# ============================================================
+# 背景：
+#   - 2026-06-22 yujian_yihuafei 项目跨模型/跨 prompt 画风分裂，沉没成本 ¥8.40
+#   - 根因：未在立项时锁定美术基底，导致角色/场景 prompt 模型不统一
+# 治本：
+#   - 项目立项时从 13 套标准美术基底中选 1 套（参考 prompts/_style_baselines/style_baselines.json）
+#   - 写 project_spec.json.style_baseline = '<baseline_id>'
+#   - 所有 prompt 强制注入该基底 prefix + global_suffix + 该基底 negative
+#   - 跨 Stage 切基底 = 警告，可由 user override 但需记录理由
+# 位置：
+#   - Stage 1 初评（不阻塞生产，但作为质量自检项必做）
+STAGE1_GATES = [
+    'cost_estimate',              # 1. 成本估算
+    'model_audit',                # 2. 模型能力审计
+    'character_consistency_path', # 3. 角色一致性路线选择
+    'style_baseline_locked',      # 4. 美术基底锁定（v4.0.22 新增）
+    'market_competition',         # 5. 市场竞争评估
+    'compliance_check',           # 6. 合规检查
+]
+
+# v4.0.22 美术基底可用清单（保持与 style_baselines.json 一致）
+STYLE_BASELINE_IDS = [
+    'anime_tv_standard',          # 1. 标准赛璐璐动画原画
+    'anime_tv_ghibli',            # 2. 吉卜力剧场版精致动画基底
+    'shonen_jump',                # 3. 周刊少年Jump彩漫基底
+    'shojo_romance',              # 4. 日系少女漫画基底
+    'korean_modern',              # 5. 标准韩式彩色薄涂条漫基底
+    'korean_painterly',           # 6. 韩漫厚涂写实基底
+    'guofeng_2d',                 # 7. 二次元国风二维动画基底
+    'guofeng_ink',                # 8. 国风条漫水墨彩漫基底
+    'retro_ova',                  # 9. 90年代复古日系OVA老动画胶片基底
+    'cinematic_realistic',        # 10. 电影感写实影视漫基底
+    'flat_illustration',          # 11. 扁平日系插漫基底
+    'q版_chibi',                  # 12. Q版卡通漫基底
+    'realistic_costume_drama',    # 13. 古装剧真人摄影级写实国风基底
+]
+
+
+def is_valid_baseline(baseline_id: str) -> bool:
+    """校验美术基底 ID 是否在 13 套标准清单中"""
+    return baseline_id in STYLE_BASELINE_IDS
+
+
+def style_baseline_gate_check(project_spec: dict) -> dict:
+    """Stage 1 立项第 7 门禁自检
+
+    Args:
+        project_spec: 项目 ctl/project_spec.json 内容
+
+    Returns:
+        dict: {'pass': bool, 'baseline': str|None, 'reason': str|None}
+    """
+    baseline = project_spec.get('style_baseline')
+    if not baseline:
+        return {
+            'pass': False,
+            'baseline': None,
+            'reason': 'project_spec.json 缺少 style_baseline 字段。Stage 1 立项必须从 13 套基底中选 1 套。'
+        }
+    if not is_valid_baseline(baseline):
+        return {
+            'pass': False,
+            'baseline': baseline,
+            'reason': f'style_baseline={baseline} 不在 13 套标准清单中。可用: {", ".join(STYLE_BASELINE_IDS)}'
+        }
+    return {'pass': True, 'baseline': baseline, 'reason': None}
 
 
 if __name__ == '__main__':

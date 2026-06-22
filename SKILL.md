@@ -24,8 +24,33 @@ If the user provides a novel/text for adaptation, read `references/market-rules.
 2. **模型能力审计** — benchmark candidate models, select optimal one
 3. **角色一致性路线选择** — i2i vs prompt_based
 4. **风格锚点定义与锁定** — user locks visual style via test shots
-5. **市场竞争力评估** — genre, platform, audience, risk checklist
+5. **市场竞争评估** — genre, platform, audience, risk checklist
 6. **原有评估** — compliance, platform fit, target audience, risks
+
+#### 7. **美术基底锁定**（v4.0.22 新增）— 跨模型/跨 prompt 画风统一治本
+
+从 13 套标准美术基底中选 1 套（详细定义见 `prompts/_style_baselines/style_baselines.json`），写 `project_spec.json.style_baseline = "<baseline_id>"`。
+
+**6 大类 + 13 套基底速查**：
+- 日系 TV 动画：anime_tv_standard（标准赛璐璐） / anime_tv_ghibli（吉卜力剧场）
+- 少年Jump / 少女漫画：shonen_jump / shojo_romance
+- 韩式薄涂 / 厚涂：korean_modern / korean_painterly
+- 国风 2D / 水墨：guofeng_2d / guofeng_ink
+- 复古 OVA / 电影写实：retro_ova / cinematic_realistic
+- 扁平插漫 / Q版：flat_illustration / q版_chibi
+- **古装写实**：realistic_costume_drama（古装剧真人摄影级写实国风基底，yujian_yihuafei 已选）
+
+**为什么必需**：跨模型/跨 prompt 画风分裂是漫剧生产的主要沉没成本来源（yujian_yihuafei v002-v006 4+ 小时试错/¥8.40 沉没）。立项时锁定基底 = 跨 Stage 跨资产跨 prompt 风格天然对齐。
+
+**Stage 1 不阻塞生产**（v4.0.19 原则），但若未锁定：
+- `python scripts/stage0_rules.py style_baseline_gate_check` 自检返回 False
+- Stage 3 母图生成前必须补做
+
+**CLI 工具**（`scripts/style_baseline.py`）：
+- `python scripts/style_baseline.py list` — 列出 13 套
+- `python scripts/style_baseline.py show <baseline_id>` — 看某套详情
+- `python scripts/style_baseline.py validate --project <path>` — 自检项目所有 prompt 是否含所选基底
+- `python scripts/style_baseline.py apply --project <path> --baseline <id> --file <path>` — 注入基底到指定文件
 
 花钱的项（模型审计 test shot、风格锚点 test shot）可延后到出图前再执行。初评不是门禁，是帮定位的雷达。
 
