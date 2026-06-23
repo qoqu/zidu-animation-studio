@@ -12,6 +12,39 @@ compile_scene_prompts.py — 从 source.md + asset_manifest 生成场景提示�
   python compile_scene_prompts.py <project_dir> [--asset-id S01] [--out-dir PATH]
 
 ────────────────────────────────────────────────────────────
+v4.0.25 --mode 工作流分支表（自渡 6/23 三种方法）
+────────────────────────────────────────────────────────────
+┌────────────────────┬────────────────────────┬─────────────────────────────┐
+│ --mode             │ 流程                   │ 适用场景                    │
+├────────────────────┼────────────────────────┼─────────────────────────────┤
+│ single（默认）     │ 只出 1 张基准图         │ 一次性快跑，预算紧          │
+│                    │ 用 hero_base.md 模板    │                             │
+├────────────────────┼────────────────────────┼─────────────────────────────┤
+│ grid_method_1      │ 基准图→俯视图→9 镜     │ 氛围优先型（气势/光线优先） │
+│                    │ （先定调再锁空间再分镜） │ 玄冰宫论道台、大殿广场     │
+├────────────────────┼────────────────────────┼─────────────────────────────┤
+│ grid_method_2      │ 俯视图→基准图→9 镜     │ 空间优先型（结构复杂）     │
+│                    │ （先锁空间再定调再分镜） │ 多进院落、街道、建筑群     │
+├────────────────────┼────────────────────────┼─────────────────────────────┤
+│ grid_method_3      │ 基准图→9 镜（跳俯视）  │ 简化型（小空间）            │
+│                    │ 2 步流程，最快          │ 密室、单间石屋、洞府内室  │
+├────────────────────┼────────────────────────┼─────────────────────────────┤
+│ grid_method_1_i2i  │ grid_method_1 + i2i   │ 强一致性需求（i2i 已验证）│
+│ grid_method_2_i2i  │ grid_method_2 + i2i   │ 强一致性需求               │
+│ grid_method_3_i2i  │ grid_method_3 + i2i   │ 强一致性需求               │
+└────────────────────┴────────────────────────┴─────────────────────────────┘
+
+i2i 模式说明：基准图（grid_method_1/2 的 Step 1/2）作为后续 9 镜的 i2i 输入，
+prompt 层只控视角增量。需要 qwen-image-plus i2i probe 通过后才能用。
+
+调用示例：
+  python compile_scene_prompts.py <project> --asset-id S01 --complexity complex
+  python compile_scene_prompts.py <project> --complexity simple   # 全部场景走 2 步
+  python compile_scene_prompts.py <project>                      # 默认 standard
+  python compile_scene_prompts.py <project> --mode grid_method_3  # S01 密室试跑
+  python compile_scene_prompts.py <project> --mode grid_method_1 --asset-id S05  # 论道台氛围优先
+
+────────────────────────────────────────────────────────────
 场景复杂度三档分级表（v4.0.24 / 自渡《漫剧场景提示词》三档法）
 ────────────────────────────────────────────────────────────
 ┌───────────┬──────────────────────┬───────────────────────┬─────────────────────┐
@@ -162,6 +195,208 @@ def build_scene_prompt(
         composition_override,
     )
     return filled
+
+
+def build_hero_base_prompt(
+    source_parsed: dict,
+    scene_asset: dict,
+    project_style: str,
+    visual_style: str,
+) -> str:
+    """构造基准图 prompt（hero_base.md 模板）
+
+    基准图是 9 镜派生的"锚点图"——单张 16:9 平视全景图。
+    输出 1 个 prompt 文件：{asset_id}_base.txt
+    """
+    scene_id = scene_asset["asset_id"]
+    scene_name = scene_asset["name"]
+
+    scene_info = next(
+        (s for s in source_parsed["scenes"] if s["asset_id"] == scene_id),
+        None,
+    )
+    structured = scene_info.get("structured", {}) if scene_info else {}
+
+    # 核心布置：取 3-5 个最关键的空间元素
+    core_elements = structured.get("核心元素", "")
+    building = structured.get("建筑", "")
+    objects = structured.get("内部元素", "") + structured.get("道具", "")
+
+    layout_parts = [p for p in [building, core_elements, objects] if p][:3]
+    layout = "；".join(layout_parts) if layout_parts else scene_name
+
+    # 9 镜镜 1 视角段（复用 v4.0.25 模板）
+    shot1 = (
+        "平视标准远景镜头，构图居中，16:9 完整展现整个场景的纵深与边界。"
+        "所有家具/墙体/门窗位置锁定，柔和自然光，场景身份标识清晰。"
+    )
+
+    # 禁人词前缀（来自 scene_key_visual.md 第七段）
+    forbidden = (
+        "【禁人词】人物，角色，人影，人物剪影，人物半身像，人物背影，"
+        "人物特写，character, person, people, human, silhouette, figure, "
+        "portrait, bust, crowd, mob, pedestrians, onlookers, protagonist face。"
+        "【禁止】modern architecture, Western architecture, Gothic style, "
+        "anime style, cartoon style, water mark。"
+    )
+
+    # 负面
+    negative = "人物，近景裁切，道具错位，画面倾斜，光影突兀。"
+
+    return f"{project_style}。{layout}。{shot1}{forbidden}负面：{negative}"
+
+
+def build_top_down_prompt(
+    source_parsed: dict,
+    scene_asset: dict,
+    project_style: str,
+) -> str:
+    """构造俯视图 prompt（top_down.md 模板）
+
+    俯视图是空间坐标锚点——正交投影，无透视，无光影，无人物。
+    输出 1 个 prompt 文件：{asset_id}_topdown.txt
+    """
+    scene_id = scene_asset["asset_id"]
+    scene_name = scene_asset["name"]
+
+    scene_info = next(
+        (s for s in source_parsed["scenes"] if s["asset_id"] == scene_id),
+        None,
+    )
+    structured = scene_info.get("structured", {}) if scene_info else {}
+
+    # 空间元素：所有布局相关字段
+    building = structured.get("建筑", "")
+    internal = structured.get("内部元素", "")
+    objects = structured.get("道具", "")
+    spatial_parts = [p for p in [building, internal, objects] if p]
+
+    # 强调位置描述
+    spatial = "。".join(spatial_parts) if spatial_parts else scene_name
+    spatial += "。所有家具/墙体/门窗必须给出明确空间位置（东南角/中央/北墙靠左等）。"
+
+    # 禁人词
+    forbidden = (
+        "【禁人词】人物，角色，人影，人物剪影，人物半身像，人物背影，"
+        "character, person, people, human, silhouette, figure。"
+    )
+
+    negative = "透视变形，光影渐变，材质纹理，装饰细节，人物，文字标注。"
+
+    return (
+        f"{project_style}。top-down orthographic projection，鸟瞰正交俯视，"
+        f"无透视无变形。{spatial}{forbidden}负面：{negative}"
+    )
+
+
+def build_9_shot_prompts(
+    source_parsed: dict,
+    scene_asset: dict,
+    project_style: str,
+    visual_style: str,
+) -> list[str]:
+    """构造 9 镜 prompt 列表（9angles_realistic.md v4.0.25 模板）
+
+    返回 9 个 prompt 字符串，对应镜 1-9。
+    公式：{scene_prefix} + {垫图锁定空间布局} + {本镜视角段} + {负面}
+
+    9 镜共用同一份"垫图锁定空间布局"段（同场景布局一致）。
+    """
+    scene_id = scene_asset["asset_id"]
+    scene_name = scene_asset["name"]
+
+    scene_info = next(
+        (s for s in source_parsed["scenes"] if s["asset_id"] == scene_id),
+        None,
+    )
+    structured = scene_info.get("structured", {}) if scene_info else {}
+
+    # 垫图段（所有 9 镜共用）
+    core_elements = structured.get("核心元素", "")
+    building = structured.get("建筑", "")
+    layout_parts = [p for p in [building, core_elements] if p][:3]
+    anchor = (
+        f"场景核心布置：{'；'.join(layout_parts) if layout_parts else scene_name}。"
+        "所有家具/墙体/门窗相对位置锁定，与基准图一致。"
+    )
+
+    # 禁人词前缀（9 镜共用）
+    forbidden = (
+        "【禁人词】人物，角色，人影，人物剪影，人物半身像，人物背影，"
+        "人物特写，character, person, people, human, silhouette, figure, "
+        "portrait, bust, crowd, mob, pedestrians。"
+    )
+
+    # 9 镜视角段（v4.0.25 修正版）
+    shots = [
+        # 镜 1：全景平视远景
+        (
+            "平视标准远景镜头，构图居中，16:9 完整展现整个场景的纵深与边界。"
+            "所有家具/墙体/门窗位置锁定，柔和自然光，场景身份标识清晰。",
+            "人物，近景裁切，道具错位，画面倾斜，光影突兀。",
+        ),
+        # 镜 2：左侧 45° 斜侧远景
+        (
+            "左前方 45 度斜视角远景，轻微透视，完整房间空间。"
+            "镜头微微拉远，构图均衡，能同框容纳 2-3 个活动区域。"
+            "所有家具位置锁定不动。",
+            "道具移位，墙体扭曲，色调变化，透视夸张。",
+        ),
+        # 镜 3：右侧 45° 斜侧远景
+        (
+            "右前方 45 度斜视角远景，稳定透视。"
+            "所有家具位置和俯视图完全匹配，构图均衡。"
+            "适合多人同框、对话切换镜头。",
+            "物品增减，光影突兀，色调漂移。",
+        ),
+        # 镜 4：正面平视中景
+        (
+            "平视中景镜头，聚焦房间中心区域，保留四周环境。"
+            "单人对话镜头首选，浅景深柔和虚化背景边缘。"
+            "环境元素保留作为人物活动空间。",
+            "画面裁切严重，结构变形，背景崩坏。",
+        ),
+        # 镜 5：左侧近景特写环境
+        (
+            "左区域近景镜头，保留局部家具，背景完整不崩坏。"
+            "浅景深，柔和虚化远处，强调场景左侧的关键道具或装饰。"
+            "电影级特写质感。",
+            "空间错乱，道具消失，背景崩坏。",
+        ),
+        # 镜 6：右侧近景特写环境
+        (
+            "右区域近景镜头，局部场景细化。"
+            "整体空间结构不变，统一光影明暗。"
+            "电影级特写质感，与镜 5 互补使用。",
+            "色彩跑偏，物体扭曲，光影不一致。",
+        ),
+        # 镜 7：轻微低角度仰拍全景（v4.0.25 修正：轻微而非极低）
+        (
+            "轻微低仰角镜头，镜头微微抬高。"
+            "天花板完整可见，墙体垂直不变形，氛围感镜头。"
+            "适合大殿、洞穴入口、高耸建筑等需要压迫感的场景。",
+            "透视夸张，家具浮空，墙体变形。",
+        ),
+        # 镜 8：轻微高角度俯拍中景（v4.0.25 修正：轻微而非纯俯视）
+        (
+            "轻微高角度俯拍中景镜头，能看清地面布局。"
+            "不是纯平面图，保留自然透视。"
+            "适合多人调度、地面仪式、队形变化等场景。",
+            "完全俯视平面，物体扁平化，丧失立体感。",
+        ),
+        # 镜 9：纵深尽头镜头
+        (
+            "镜头看向场景深处，纵深透视。"
+            "前后道具远近层次分明，空间尺寸不变。"
+            "适合作为场景结尾镜头，营造深远感或悬念。",
+            "纵深压缩，家具大小错乱，透视断裂。",
+        ),
+    ]
+
+    return [
+        f"{project_style}。{anchor}{forbidden}{view}负面：{neg}"
+        for view, neg in shots
+    ]
 
 
 def _build_scene_narrative(
@@ -393,6 +628,16 @@ def main() -> int:
         default="standard",
         help="v4.0.24：场景复杂度分级（自渡《漫剧场景提示词》三档法）。simple=2 步/skip 俯视/小空间，standard=3 步正/默认，complex=3 步反/先俯视锁空间/多区多视角",
     )
+    parser.add_argument(
+        "--mode",
+        choices=[
+            "single",
+            "grid_method_1", "grid_method_2", "grid_method_3",
+            "grid_method_1_i2i", "grid_method_2_i2i", "grid_method_3_i2i",
+        ],
+        default="single",
+        help="v4.0.25：生成模式。single=只出1张基准图（默认），grid_method_1/2/3=9 镜三种方法（详见模块顶部表格），含 _i2i 后缀的表示该方法的 i2i 强一致性版本（需 probe 通过）",
+    )
     args = parser.parse_args()
 
     project = Path(args.project).resolve()
@@ -415,6 +660,20 @@ def main() -> int:
     project_style = spec.get("style", {}).get("visual", "")
     visual_style = spec.get("style", {}).get("color", "")
 
+    # v4.0.25：优先用 style_baseline 的 scene_prefix，回退到 style.visual
+    baseline_id = spec.get("style_baseline")
+    if baseline_id:
+        try:
+            baselines_path = Path(__file__).resolve().parent.parent / "prompts" / "_style_baselines" / "style_baselines.json"
+            if baselines_path.exists():
+                baselines_data = read_json(baselines_path)
+                baseline_def = baselines_data.get("baselines", {}).get(baseline_id, {})
+                baseline_prefix = baseline_def.get("scene_prefix", "")
+                if baseline_prefix:
+                    project_style = baseline_prefix
+        except Exception:
+            pass  # 读不到 baseline 时回退 project_style
+
     scene_assets = [a for a in manifest["assets"] if a["type"] == "scene"]
     if args.asset_id:
         scene_assets = [a for a in scene_assets if a["asset_id"] == args.asset_id]
@@ -434,18 +693,65 @@ def main() -> int:
             meta_complexity = (sa.get("meta") or {}).get("complexity")
             if meta_complexity in ("simple", "standard", "complex"):
                 scene_complexity = meta_complexity
-        content = build_scene_prompt(
-            source_parsed, sa, project_style, visual_style,
-            complexity=scene_complexity,
-        )
-        out_path = out_dir / scene_prompt_path(project, sa["asset_id"]).name
-        out_path.write_text(content, encoding="utf-8")
-        print(f"OK {sa['asset_id']} ({sa['name']}) → {rel_display(out_path)}")
+
+        # v4.0.25 mode 分发
+        scene_id = sa["asset_id"]
+        scene_name_safe = sa["name"].replace(" ", "_")
+
+        if args.mode == "single":
+            # 默认：单张基准图（用 scene_key_visual.md 模板，行为不变）
+            content = build_scene_prompt(
+                source_parsed, sa, project_style, visual_style,
+                complexity=scene_complexity,
+            )
+            out_path = out_dir / scene_prompt_path(project, scene_id).name
+            out_path.write_text(content, encoding="utf-8")
+            print(f"OK {scene_id} (single/{scene_complexity}) → {rel_display(out_path)}")
+            generated_count += 1
+        else:
+            # 9 镜模式（grid_method_1/2/3 + 可选 _i2i）
+            is_i2i = args.mode.endswith("_i2i")
+            method = args.mode.replace("_i2i", "")
+
+            # Step A: 基准图（grid_method_3 直接到 B）
+            base_path = out_dir / f"{scene_id}_base.txt"
+            base_content = build_hero_base_prompt(
+                source_parsed, sa, project_style, visual_style,
+            )
+            base_path.write_text(base_content, encoding="utf-8")
+            print(f"OK {scene_id} (hero base) → {rel_display(base_path)}")
+            generated_count += 1
+
+            # Step B: 俯视图（grid_method_1/2 才有，grid_method_3 跳过）
+            if method in ("grid_method_1", "grid_method_2"):
+                td_path = out_dir / f"{scene_id}_topdown.txt"
+                td_content = build_top_down_prompt(
+                    source_parsed, sa, project_style,
+                )
+                td_path.write_text(td_content, encoding="utf-8")
+                print(f"OK {scene_id} (top-down) → {rel_display(td_path)}")
+                generated_count += 1
+
+            # Step C: 9 镜（所有 grid_method_* 都有）
+            shots = build_9_shot_prompts(
+                source_parsed, sa, project_style, visual_style,
+            )
+            for i, shot_content in enumerate(shots, 1):
+                shot_path = out_dir / f"{scene_id}_shot{i}.txt"
+                shot_path.write_text(shot_content, encoding="utf-8")
+                print(f"OK {scene_id} (shot {i}) → {rel_display(shot_path)}")
+                generated_count += 1
+
+            i2i_note = " + i2i" if is_i2i else ""
+            print(
+                f"  → {scene_id} {method}{i2i_note} 完成"
+                f"（{len(shots) + 2 if method in ('grid_method_1', 'grid_method_2') else len(shots) + 1} 个文件）"
+            )
+
         if args.update_manifest:
             update_manifest_with_prompt(
-                manifest, sa["asset_id"], rel_display(out_path),
+                manifest, sa["asset_id"], rel_display(out_dir),
             )
-        generated_count += 1
 
     if args.update_manifest:
         write_json(manifest_path, manifest)
