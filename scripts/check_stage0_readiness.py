@@ -1,4 +1,4 @@
-﻿"""Stage 0.0 预检 — 检查小说素材就绪度，阻塞不通过则不进入 0.1
+"""Stage 0.0 预检 — 检查小说素材就绪度，阻塞不通过则不进入 0.1
 
 v3.1 Stage 0 治本改造产物
 
@@ -430,6 +430,41 @@ def check_narrative_technique(project_dir: Path) -> dict:
         }
 
 
+def ensure_project_skeleton(project_dir: Path, novel_path: Path) -> bool:
+    """自动 init 引导：发现 ctl/project_spec.json 缺失时建最小骨架
+    
+    Returns:
+        True  = 骨架已自动建好（新项目）
+        False = 骨架原本存在（老项目）
+    """
+    ctl_dir = project_dir / 'ctl'
+    spec_path = ctl_dir / 'project_spec.json'
+    
+    if spec_path.exists():
+        return False
+    
+    # 自动建骨架
+    ctl_dir.mkdir(parents=True, exist_ok=True)
+    skeleton = {
+        '_comment': '由 check_stage0_readiness.py 自动生成，请填写以下关键字段后再跑：genre.freq (female/male) + genre.freq_reviewed=true；genre.narrative_tone.label + genre.narrative_tone.user_confirmed=true；narrative.technique',
+        'genre': {
+            'freq': None,
+            'freq_reviewed': False,
+            'narrative_tone': {
+                'label': None,
+                'user_confirmed': False
+            }
+        },
+        'narrative': {
+            'technique': None
+        }
+    }
+    spec_path.write_text(json.dumps(skeleton, ensure_ascii=False, indent=2), encoding='utf-8')
+    print(f'[AUTO-INIT] 已自动建 ctl/project_spec.json 骨架: {spec_path}')
+    print(f'[AUTO-INIT] 请填 genre.freq / genre.narrative_tone / narrative.technique 后重跑')
+    return True
+
+
 def main():
     # GBK 终端保护（必须在 print 之前）
     try:
@@ -453,6 +488,9 @@ def main():
     if not project_dir.exists():
         print(f'❌ 项目目录不存在: {project_dir}', file=sys.stderr)
         sys.exit(1)
+
+    # 自动 init 引导：新项目自动建 ctl/project_spec.json 骨架
+    ensure_project_skeleton(project_dir, novel_path)
 
     checks = [
         check_novel_wordcount(novel_path),

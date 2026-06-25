@@ -1,16 +1,19 @@
-"""0.3→0.4 反馈门禁：9项快速自检（所有10集）"""
+"""0.3→0.4 反馈门禁：9项快速自检"""
 import sys, re, json, argparse
+from pathlib import Path
 import os
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+from common import get_episode_count
 
 ap = argparse.ArgumentParser(description='Stage 0.3→0.4 反馈门禁')
 ap.add_argument('--project', required=True, help='项目目录')
 args = ap.parse_args()
 
 PROJ = os.path.abspath(args.project)
+EP_COUNT = get_episode_count(PROJ)
 RESULTS = {}
 
-for ep in range(1, 11):
+for ep in range(1, EP_COUNT + 1):
     path = f'{PROJ}/episodes/第{ep:02d}集.md'
     text = open(path, 'r', encoding='utf-8').read()
     results = {}

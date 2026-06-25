@@ -1,6 +1,8 @@
 """0.3b: 逐集从 source.md 挑选本集用到的 asset_id，写入 episodes/manifest/EPxx_assets.json"""
 import sys, re, json, os, glob, argparse
+from pathlib import Path
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+from common import get_episode_count
 
 ap = argparse.ArgumentParser(description='Stage 0.3b per-episode asset picking')
 ap.add_argument('--project', required=True, help='项目目录')
@@ -9,6 +11,7 @@ args = ap.parse_args()
 PROJ = os.path.abspath(args.project)
 SOURCE = os.path.join(PROJ, 'source', 'source.md')
 OUT_DIR = os.path.join(PROJ, 'episodes', 'manifest')
+EP_COUNT = get_episode_count(PROJ)
 
 # ---- 1. 解析 source.md 资产清单 ----
 src = open(SOURCE, 'r', encoding='utf-8').read()
@@ -91,7 +94,7 @@ def extract_asset_ids(text):
 # ---- 3. 逐集处理 ----
 os.makedirs(OUT_DIR, exist_ok=True)
 
-for ep in range(1, 11):
+for ep in range(1, EP_COUNT + 1):
     ep_path = f'{PROJ}/episodes/第{ep:02d}集.md'
     if not os.path.exists(ep_path):
         print(f'EP{ep:02d}: 文件不存在，跳过')
@@ -118,7 +121,7 @@ for ep in range(1, 11):
 # ---- 4. 汇总 ----
 print('\n===== 0.3b 汇总 =====')
 total_assets = 0
-for ep in range(1, 11):
+for ep in range(1, EP_COUNT + 1):
     m = json.load(open(f'{OUT_DIR}/ep{ep:02d}_assets.json', 'r', encoding='utf-8'))
     print(f'EP{ep:02d}: {m["total"]} 资产 (角色{m["characters"]} 场景{m["scenes"]} 道具{m["props"]})')
     total_assets += m['total']

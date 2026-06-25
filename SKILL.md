@@ -17,6 +17,18 @@ Read these files first:
 
 If the user provides a novel/text for adaptation, read `references/market-rules.md` first for market compliance, then `references/novel-adaptation-rules.md` for adaptation methodology before Stage 0.
 
+### PowerShell 必设
+
+首次使用前：PowerShell 默认 GBK 编码导致脚本 stdout 中文乱码。一次性设置：
+
+```powershell
+$OutputEncoding = [System.Text.Encoding]::UTF8
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+chcp 65001 | Out-Null
+```
+
+保存到 profile 永久生效：`notepad $PROFILE`，把上面三行加进去。脚本内部已设 `sys.stdout.reconfigure(encoding='utf-8')`，但 PowerShell 的 `$OutputEncoding` 是独立的，必须 shell 端设。
+
 ### Stage 1 初评（原 Stage -1，v4.0.19 合并）
 
 项目初始化时完成初评，不阻塞生产流程。评估结论写入 project_spec.json 供 Stage 12 数据复盘回照：

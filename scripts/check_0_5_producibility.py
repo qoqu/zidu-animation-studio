@@ -1,12 +1,15 @@
-"""Stage 0.5 可生产性审查 — 适配当前项目结构"""
+"""Stage 0.5 可生产性审查"""
 import sys, re, json, argparse, os
+from pathlib import Path
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+from common import get_episode_count
 
 ap = argparse.ArgumentParser(description='Stage 0.5 可生产性审查')
 ap.add_argument('--project', required=True, help='项目目录')
 args = ap.parse_args()
 
 PROJ = os.path.abspath(args.project)
+EP_COUNT = get_episode_count(PROJ)
 EPISODE_DIR = os.path.join(PROJ, 'episodes')
 MANIFEST_DIR = os.path.join(PROJ, 'episodes', 'manifest')
 OUT_DIR = os.path.join(PROJ, 'source')
@@ -130,7 +133,7 @@ def check_one(ep):
 
 # 跑10集
 reports = []
-for ep in range(1, 11):
+for ep in range(1, EP_COUNT + 1):
     r = check_one(ep)
     reports.append(r)
     

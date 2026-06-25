@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """
 novel_to_source.py — 小说→资产定义 桥梁脚本
 

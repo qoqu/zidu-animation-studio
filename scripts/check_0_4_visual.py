@@ -1,12 +1,15 @@
-"""Stage 0.4 视觉化审查 — 适配当前剧本格式（05/EP/markdown 格式）"""
+"""Stage 0.4 视觉化审查"""
 import sys, re, json, argparse, os
+from pathlib import Path
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+from common import get_episode_count
 
 ap = argparse.ArgumentParser(description='Stage 0.4 视觉化审查')
 ap.add_argument('--project', required=True, help='项目目录')
 args = ap.parse_args()
 
 PROJ = os.path.abspath(args.project)
+EP_COUNT = get_episode_count(PROJ)
 EPISODE_DIR = os.path.join(PROJ, 'episodes')
 OUT_DIR = os.path.join(PROJ, 'source')
 
@@ -67,7 +70,7 @@ def parse_episode(text):
 def run():
     all_reports = []
     
-    for ep in range(1, 11):
+    for ep in range(1, EP_COUNT + 1):
         ep_str = f'{ep:02d}'
         path = f'{EPISODE_DIR}/第{ep_str}集.md'
         text = open(path, 'r', encoding='utf-8').read()

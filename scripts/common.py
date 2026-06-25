@@ -213,3 +213,15 @@ def find_git_root(start: Path) -> Path | None:
             return None
         cur = cur.parent
     return None
+
+
+def get_episode_count(project_dir: str | Path) -> int:
+    """从 source/episode_plan.md 中统计 ## Episode 标题个数，确定实际集数。
+    这是单一日志入口：集数只在 stage 0.2 episode_plan.md 中定义，脚本不替它做主。
+    """
+    plan = Path(project_dir) / "source" / "episode_plan.md"
+    if not plan.exists():
+        return 10  # fallback：兼容无 episode_plan 的旧项目
+    text = plan.read_text("utf-8", errors="replace")
+    count = len(re.findall(r"^## Episode\s+\d+", text, re.MULTILINE))
+    return max(count, 1)  # 至少 1 集

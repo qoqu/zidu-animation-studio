@@ -1,5 +1,8 @@
 # Stage 0 SOP（铁律版）
 
+> **集号规范**：所有集号、镜头号用两位零填充（01-99 集，SH01_01 ~ SH99_99）。
+> 100+ 集需把位宽扩到 3 位（`{ep:03d}`、文件名 `第001集.md`）。当前 SOP 默认支持 1-99 集。
+
 ## 总则
 
 所有门禁按优先级执行：**结构FAIL阻塞 > 视觉WARN不阻塞 > 密度参考INFO不拦截**。
@@ -170,8 +173,8 @@ python scripts/check_0_1_to_0_2.py --project <项目目录>
 
 **工具**：
 ```
-python scripts/beat_tags.py --project <项目目录> --episode NN
-python scripts/check_0_2_to_0_3.py --project <项目目录> --episode NN
+python scripts/beat_tags.py --project <项目目录> --episode NN（NN=01-99 零填充）
+python scripts/check_0_2_to_0_3.py --project <项目目录> --episode NN（NN=01-99 零填充）
 ```
 
 ---
@@ -186,7 +189,7 @@ python scripts/check_0_2_to_0_3.py --project <项目目录> --episode NN
 
 **工具**：
 ```
-python scripts/write_episode_from_design.py --project <项目目录> --episode NN
+python scripts/write_episode_from_design.py --project <项目目录> --episode NN（NN=01-99 零填充）
 ```
 
 **剧本格式铁律**：
@@ -217,7 +220,7 @@ python scripts/write_episode_from_design.py --project <项目目录> --episode N
 
 **工具**：
 ```
-python scripts/per_episode_assets.py --project <项目目录> --episode NN
+python scripts/per_episode_assets.py --project <项目目录> --episode NN（NN=01-99 零填充）
 ```
 
 ---
@@ -242,7 +245,7 @@ python scripts/per_episode_assets.py --project <项目目录> --episode NN
 
 **工具**：
 ```
-python scripts/check_0_3_to_0_4.py --project <项目目录> --episode NN
+python scripts/check_0_3_to_0_4.py --project <项目目录> --episode NN（NN=01-99 零填充）
 ```
 
 ---
@@ -288,7 +291,7 @@ python scripts/check_0_4_visual.py --project <项目目录>
 
 **工具**：
 ```
-python scripts/check_producibility.py --project <项目目录> --episode NN
+python scripts/check_0_5_producibility.py --project <项目目录> --episode NN（NN=01-99 零填充）
 ```
 
 ---

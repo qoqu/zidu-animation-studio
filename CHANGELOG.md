@@ -1,5 +1,46 @@
 # 修改日志 (CHANGELOG)
 
+## 2026-06-25 — v4.0.29 拆分 skill 独立运行 + PowerShell 必设
+
+### Stage 0 拆分独立 skill
+
+**背景**：自渡 22:14 要求将 Stage 0-0.6 剧本改编拆分为独立 skill（`novel-to-manga-studio`），主 skill 不动。
+
+**拆分范围**：
+- 15 个脚本（check_/stage0_/novel_to_source/write_episode/beat_tags/per_episode_assets 等）
+- 资源：config/beat_tags_enum.json、rules/genre_lexicon.json、references/stage0-sop.md
+- 独立 SKILL.md + 4 文档同步
+
+**主要修复**：
+- 3 个脚本漏 import `from pathlib import Path`（check_0_3_to_0_4、check_0_4_visual、check_0_5_producibility、per_episode_assets）
+- 3 个脚本 BOM 头未除（check_0_1_to_0_2、check_stage0_readiness、novel_to_source）
+- 1 个转义警告（write_episode_from_design `\*`）
+- 批量脚本去硬编码 `range(1, 11)` → `get_episode_count(Path(PROJ)) + 1`（`common.py` 新增 `get_episode_count()`）
+- 集号规范统一：NN=01-99 零填充
+
+**端到端验证**：拆分 skill 跑 qingchun_fuhou_fuhou 项目 6 道门禁（0.0/0.1→0.2/0.2→0.3 10集/0.3→0.4/0.4/0.5）结果与主 skill 完全一致。
+
+### 新项目自动 init 引导（check_stage0_readiness.py）
+
+**问题**：新项目第一次跑 Stage 0.0 预检，会被 `ctl/project_spec.json 不存在` 直接卡死，UX 差。
+
+**修复**：加 `ensure_project_skeleton()` 函数，检测 ctl/project_spec.json 缺失时自动建 ctl/ 目录 + 写最小骨架（genre.freq=null、narrative.technique=null），并提示用户填字段。老项目不受影响。
+
+**两套 skill 同步**：`skills/novel-to-manga-studio/scripts/check_stage0_readiness.py` 和 `skills/zidu-animation-studio/scripts/check_stage0_readiness.py` 均已加。
+
+### PowerShell 必设段落（治本乱码）
+
+**问题**：PowerShell 默认 GBK 编码导致脚本 stdout 中文乱码（落盘 JSON 正常，终端打印乱）。
+
+**根因**：Python 内部 `sys.stdout.reconfigure(encoding='utf-8')` 只管 Python 半边，PowerShell 的 `$OutputEncoding` 是独立设置，默认 GBK。两边必须都设。
+
+**两套 skill SKILL.md 新增"PowerShell 必设"段落**，给一次性设置命令：
+```powershell
+$OutputEncoding = [System.Text.Encoding]::UTF8
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+chcp 65001 | Out-Null
+```
+
 ## 2026-06-23 — v4.0.25 场景图 9 镜三方法工作流（自渡 6/23 三方法论落地）
 
 ### 12:20-12:55 场景图 9 镜生成三种方法论落地
