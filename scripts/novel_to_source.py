@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """
 novel_to_source.py — 小说→资产定义 桥梁脚本
 
@@ -27,6 +27,21 @@ from common import setup_utf8_stdout  # noqa: E402
 setup_utf8_stdout()
 
 DEFAULT_MODEL = "qwen3.7-plus"  # 2026-06-19 验证有额度；qwen3.5 系列 403 free tier，qwen3.7-plus 可用
+
+# 模型降级链：免费额度绑单个模型，后缀时间的快照版本算独立模型
+# 403 (FreeTierOnly) 或超时时自动切下一个
+TEXT_MODEL_FALLBACK_CHAIN = [
+    "qwen3.7-plus",
+    "qwen3.7-plus-2026-05-26",
+    "qwen3.7-max-preview",
+    "qwen3.6-plus-2026-04-02",
+    "qwen3.6-max-preview",
+    "qwen3.6-flash",
+    "qwen3.6-27b",
+    "qwen3.5-plus",
+    "qwen3.5-flash",
+]
+
 CACHE_FILENAME = "_assets_cache.json"
 NAME_MATCH_THRESHOLD = 0.75  # name 模糊匹配同一人阈值，可调
 
@@ -259,14 +274,64 @@ def load_novel(novel_path: Path) -> str:
     return text
 
 
+def _call_llm_with_fallback(messages: list[dict], fallback_chain: list[str],
+                             label: str = "") -> str | None:
+    """带模型降级链的 LLM 调用
+
+    messages: OpenAI messages 格式
+    fallback_chain: 从优先到备选的模型名列表
+    label: 日志标签
+
+    返回 content 字符串；全部失败返回 None。
+    """
+    from openai import OpenAI
+
+    client = OpenAI(
+        api_key=os.environ.get("DASHSCOPE_API_KEY", ""),
+        base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
+    )
+
+    for model_name in fallback_chain:
+        for attempt in range(2):
+            try:
+                resp = client.chat.completions.create(
+                    model=model_name,
+                    messages=messages,
+                    temperature=0.3,
+                    response_format={"type": "json_object"},
+                    timeout=120,
+                )
+                ut = resp.usage
+                tok = f" ({ut.completion_tokens}/{ut.total_tokens} tok)" if ut else ""
+                print(f" {label}{model_name}{tok}", end="", flush=True)
+                return resp.choices[0].message.content
+            except Exception as e:
+                code = getattr(e, 'status_code', None) or getattr(e, 'code', None) or type(e).__name__
+                is_free_tier = "AllocationQuota.FreeTierOnly" in str(e) or "403" in str(code)
+                if attempt == 0:
+                    if is_free_tier:
+                        print(f" {label}{model_name} 403(no quota)->", end="", flush=True)
+                        break  # 免费额度用完，不重试直接切下一个模型
+                    else:
+                        import time; time.sleep(5)
+                        continue
+                else:
+                    print(f" {label}{model_name} retry fail->", end="", flush=True)
+                    break
+        else:
+            break
+    else:
+        print(f" {label}全部模型不可用!")
+        return None
+    return None
+
+
 def call_llm_for_extraction(novel_text: str, extract_type: str) -> dict[str, Any]:
     """调用 LLM 提取结构化资产定义
 
     extract_type: 'characters' | 'scenes' | 'props'
     返回 JSON 列表。
     """
-    from openai import OpenAI
-
     prompts = {
         "characters": """你是一个小说→漫剧资产定义专家。
 请从小说中提取所有主要角色（2-8个），输出 JSON 数组，每个元素包含：
@@ -332,24 +397,19 @@ def call_llm_for_extraction(novel_text: str, extract_type: str) -> dict[str, Any
 输出纯 JSON，不要 markdown 包裹。""",
     }
 
-    client = OpenAI(
-        api_key=os.environ.get("DASHSCOPE_API_KEY", ""),
-        base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
-    )
-
     print(f"  ⏳ 提取 {extract_type}...", end="", flush=True)
-    resp = client.chat.completions.create(
-        model=DEFAULT_MODEL,
+    raw = _call_llm_with_fallback(
         messages=[
             {"role": "system", "content": prompts[extract_type]},
             {"role": "user", "content": f"小说内容：\n\n{novel_text[:25000]}"},
         ],
-        temperature=0.3,
-        response_format={"type": "json_object"},
+        fallback_chain=TEXT_MODEL_FALLBACK_CHAIN,
+        label=f"提取 {extract_type}: ",
     )
-    print(f" done ({resp.usage.completion_tokens}/{resp.usage.total_tokens} tokens)" if resp.usage else " done")
-
-    raw = resp.choices[0].message.content
+    if raw is None:
+        print(f"")
+        print(f"  [FAIL] 所有文本模型不可用")
+        return []
     # 去掉可能的 markdown 包裹
     raw = re.sub(r'^```(?:json)?\n', '', raw.strip())
     raw = re.sub(r'\n```$', '', raw)
@@ -406,24 +466,19 @@ def call_llm_for_story(novel_text: str, model: str) -> dict:
 
 输出纯 JSON，不要 markdown 包裹。"""
 
-    client = OpenAI(
-        api_key=os.environ.get("DASHSCOPE_API_KEY", ""),
-        base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
-    )
-
     print(f"  ⏳ 提取 story...", end="", flush=True)
-    resp = client.chat.completions.create(
-        model=model,
+    raw = _call_llm_with_fallback(
         messages=[
             {"role": "system", "content": prompt},
             {"role": "user", "content": f"小说内容：\n\n{novel_text[:25000]}"},
         ],
-        temperature=0.3,
-        response_format={"type": "json_object"},
+        fallback_chain=TEXT_MODEL_FALLBACK_CHAIN,
+        label="story: ",
     )
-    print(f" done ({resp.usage.completion_tokens}/{resp.usage.total_tokens} tokens)" if resp.usage else " done")
-
-    raw = resp.choices[0].message.content
+    if raw is None:
+        print(f"")
+        print(f"  [FAIL] 所有文本模型不可用")
+        return {}
     raw = re.sub(r'^```(?:json)?\n', '', raw.strip())
     raw = re.sub(r'\n```$', '', raw)
 

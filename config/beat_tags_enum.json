@@ -1,0 +1,53 @@
+{
+  "version": "v4.0.28",
+  "description": "beat标签枚举表 — 纯功能标签体系，不依赖题材判断。所有读取端从本文件统一加载，代码、LLM prompt、文档三端自动对齐。",
+  "groups": [
+    {
+      "name": "开篇组",
+      "constraint": "必选1，第一个镜头必须标注",
+      "tags": {
+        "opening_conflict": "强冲突开场",
+        "opening_wonder": "视觉奇观",
+        "opening_shock": "震惊开场",
+        "opening_mystery": "神秘开场",
+        "opening_info": "信息开场",
+        "opening_action": "动作开场",
+        "opening_emotional": "情绪开场",
+        "opening_reveal": "反转开场"
+      }
+    },
+    {
+      "name": "叙事组",
+      "constraint": "中段镜头，按实际剧情标注",
+      "tags": {
+        "推进": "故事推进",
+        "contrast": "反差人设",
+        "reversal": "剧情反转",
+        "reveal": "真相揭露"
+      }
+    },
+    {
+      "name": "高潮组",
+      "constraint": "高潮段落标注，可多个",
+      "tags": {
+        "climax": "情绪高潮"
+      }
+    },
+    {
+      "name": "钩子组",
+      "constraint": "必选1，最后一个镜头必须标注",
+      "tags": {
+        "hook_suspense": "悬念钩子",
+        "hook_crisis": "危机钩子",
+        "hook_mystery": "神秘钩子",
+        "hook_twist": "反转钩子",
+        "hook_shock": "震惊钩子",
+        "hook_info": "信息钩子",
+        "hook_emotional": "情绪钩子",
+        "hook_reveal": "揭露钩子",
+        "hook_tragedy": "悲剧钩子",
+        "hook_ending": "结尾钩子"
+      }
+    }
+  ]
+}

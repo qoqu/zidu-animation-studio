@@ -1,7 +1,7 @@
 """Stage 0.2→0.3 反馈门禁 — v4.0 三层校验体系
 
 v4.0 重新设计：
-  第一层 结构骨架校验（FAIL 硬门禁）：5 条，beat 标签校验
+  第一层 结构骨架校验（FAIL 硬门禁）：4 条，beat 标签校验（v4.0.28 去掉体裁特异的打脸循环）
   第二层 视觉可拍性校验（WARN 软门禁）：7 条，不阻塞
   第三层 节奏密度参考（INFO 纯信息）：6 条+，不拦截
 
@@ -43,53 +43,61 @@ if str(_HERE) not in sys.path:
 
 
 def get_episode_duration(episode_path: Path) -> float:
-    """从集元信息表读取 duration（秒）"""
+    """从最后一个 SH 镜头的时间戳推算 duration（秒）
+    
+    如 SH03_18（115-120s） -> 120
+    """
     text = episode_path.read_text(encoding='utf-8')
-    m = re.search(r'\|\s*duration\s*\|\s*([\d.]+)s?\s*\|', text)
-    if m:
-        return float(m.group(1))
-    return 30.0  # 默认 30s
+    # 找所有 SH 镜头行的时间区间
+    ranges = re.findall(r'[（(]\s*(\d+)\s*[-~]\s*(\d+)\s*s', text)
+    if ranges:
+        # 取最后一个时间段的止秒
+        return float(ranges[-1][1])
+    return 90.0  # 回退默认90s
 
 
 def count_scenes(episode_path: Path) -> int:
-    """统计场景数：每段`场景：`行的场景代号去重数"""
+    """统计场景数：数 `### 场景N：` 标题行"""
     text = episode_path.read_text(encoding='utf-8')
-    scenes = re.findall(r'\*\*场景\*\*[：:]\s*(\w+)', text)
-    return len(set(scenes))
+    scenes = re.findall(r'^###\s+场景\d+', text, re.MULTILINE)
+    return len(scenes)
 
 
 def count_dialogue_lines(episode_path: Path) -> int:
-    """统计台词数：只数真正对话行（- 角色（时间）：对话 格式，排除 **字幕** 等元信息行）"""
+    """统计台词数：数 `角色名：台词` 格式的行，排除 `【独白】` 和镜头描述行"""
     text = episode_path.read_text(encoding='utf-8')
-    # 逐行扫描，隔离在 **对话** 段内
     lines = text.split('\n')
-    in_dialogue_section = False
     count = 0
     for line in lines:
         stripped = line.strip()
-        # **对话**： 或 - **对话**： 都算进入对话段
-        # 注意：lstrip 不能用 '*-' 一起 strip（会 strip 掉 **）
-        if re.match(r'^\s*[-*]?\s*\*\*对话\*\*\s*[：:]', stripped):
-            in_dialogue_section = True
-            continue
-        # 遇到其他 **xxx** 标题（不在对话/旁白 列表内），退出对话段
-        if in_dialogue_section:
-            tags = ['**字幕**', '**音效', '**镜头语言', '**难度等级', '**画面时间轴', '**旁白**']
-            if any(t in stripped for t in tags):
-                in_dialogue_section = False
-        if in_dialogue_section:
-            # 真正对话行：- <角色>（<时间区间>）：对话 或 - <角色>（<时间区间>）: 对话
-            # 角色名可能含空格（"执事 A"）和中文，用 [\S ]+ 允许一个空格
-            if re.match(r'\s*[-*]\s*[\S ]+[（(][\d.\-]+\s*[-~]\s*[\d.\-]+\s*s?[）)]\s*[：:]\s*\S', line):
-                count += 1
+        # 匹配 `角色名：` 开头且不是独白不是镜头描述的行
+        # 角色名是中文名（2-4个中文字），后面跟中文冒号
+        if re.match(r'^[\u4e00-\u9fff]{2,4}[：:]\s*\S', stripped):
+            # 排除 `【独白】` 段落（虽然独白是 `【独白】` 开头不是角色名开头）
+            # 排除 `▲` 开头的镜头行
+            count += 1
     return count
 
 
 def count_narration_duration(episode_path: Path) -> float:
     """统计旁白时长（独角戏近似）"""
     text = episode_path.read_text(encoding='utf-8')
-    # 找 **旁白**（字幕）下的时间区间
-    pattern = r'\*\*旁白\*\*\s*[\uff08(]字幕[\uff09)]\s*[：:]?\s*\n((?:\s*[-*]\s*[^\n]+\n)+)'
+    # 找 `【独白】` 段落，按该镜时间区间估算
+    # 每个 `【独白】` 行属于前一个 SH 镜头，取该镜的时长
+    total = 0.0
+    # 先找所有 SH 镜头行的时间区间
+    shot_ranges = re.findall(r'###\s+SH\d+_\d+\s*\((\d+)\s*-\s*(\d+)s\)', text)
+    # 找所有【独白】行，数个数
+    mono_count = len(re.findall(r'【独白】', text))
+    if shot_ranges and mono_count > 0:
+        # 取每个独白约占最后那个镜头的时长
+        # 简单估：按比例分配
+        total_duration = sum(int(e)-int(s) for s, e in shot_ranges)
+        total_shots = len(shot_ranges)
+        # 假设独白散布在各镜中，每段独白约占镜头的50%
+        avg_per = total_duration / total_shots * 0.5 if total_shots > 0 else 1.5
+        total = mono_count * avg_per
+    return total
     blocks = re.findall(pattern, text)
     total = 0.0
     for block in blocks:
@@ -202,6 +210,61 @@ def count_hook_density(episode_path: Path) -> dict:
         details[cat] = hits
         total += hits
     return {"total": total, "details": details}
+
+
+def load_asset_scene_names(project_dir: Path) -> list[str]:
+    """从 source/source.md 读取合法场景资产名列表"""
+    path = project_dir / "source" / "source.md"
+    if not path.exists():
+        return []
+    names = []
+    for m in re.finditer(r"^-\s+S\d+\s+(.+?)$", path.read_text("utf-8"), re.MULTILINE):
+        name = m.group(1).strip()
+        name = re.sub(r"\s*\[.*?\]\s*$", "", name).strip()
+        if name:
+            names.append(name)
+    return names
+
+
+def check_scene_names_against_assets(episode_path: Path, project_dir: Path) -> dict:
+    """校验剧本中所有场景名是否在 source.md 资产清单中"""
+    valid_names = load_asset_scene_names(project_dir)
+    if not valid_names:
+        return {
+            'name': '场景名资产校验',
+            'standard': '场景名必须来自 source.md 场景资产清单',
+            'value': '无资产清单',
+            'passed': True,  # 无清单时不拦截
+            'severity': 'WARN',
+            'detail': '未找到 source/source.md 场景资产清单，跳过校验',
+            'category': 'visual',
+            'blocking': False
+        }
+
+    text = episode_path.read_text(encoding="utf-8")
+    scene_names_in_script = re.findall(r"^###\s+场景\d+[：:](.+)$", text, re.MULTILINE)
+    bad_names = []
+    for name in scene_names_in_script:
+        name = name.strip()
+        # 检查是否匹配任何一个合法场景名（前缀匹配即可，允许细微差异）
+        matched = any(name in v or v in name for v in valid_names)
+        if not matched:
+            bad_names.append(name)
+
+    passed = len(bad_names) == 0
+    detail = f"剧本场景: {scene_names_in_script} | 资产场景: {valid_names[:6]}..." if bad_names else f"全部 {len(scene_names_in_script)} 个场景名匹配资产清单"
+    if bad_names:
+        detail = f"自创场景名（不在资产清单中）: {', '.join(bad_names)}。合法场景名如：{', '.join(valid_names[:6])}"
+    return {
+        'name': '场景名资产校验',
+        'standard': '场景名必须来自 source.md 场景资产清单',
+        'value': f"{'✓' if passed else '✗'} {len(scene_names_in_script)} 场景",
+        'passed': passed,
+        'severity': 'WARN',
+        'detail': detail,
+        'category': 'visual',
+        'blocking': False
+    }
 
 
 def check_design_scene_count(episode_path: Path, duration: float) -> dict:
@@ -361,6 +424,8 @@ def check_design_core_conflict(episode_path: Path) -> dict:
     text = episode_path.read_text(encoding='utf-8')
     has_conflict = bool(re.search(r'\|\s*core_conflict\s*\|', text, re.I)) or \
                    bool(re.search(r'\|\s*satisfying_point\s*\|', text, re.I)) or \
+                   bool(re.search(r'>\s*\*{0,2}\s*core_conflict\s*\*{0,2}\s*[:：]', text, re.I)) or \
+                   bool(re.search(r'>\s*\*{0,2}\s*satisfying_point\s*\*{0,2}\s*[:：]', text, re.I)) or \
                    bool(re.search(r'核心冲突[：:]', text)) or \
                    bool(re.search(r'核心冲突线', text)) or \
                    bool(re.search(r'##\s*核心冲突', text, re.M)) or \
@@ -382,6 +447,7 @@ def check_design_hook(episode_path: Path) -> dict:
     """设计规则 5：钩子（v4.0.8 视觉层 WARN，结构层 beat 标签已覆盖）"""
     text = episode_path.read_text(encoding='utf-8')
     has_hook = bool(re.search(r'\|\s*hook\s*\|', text)) or \
+               bool(re.search(r'>\s*\*{0,2}\s*hook\s*\*{0,2}\s*[:：]', text, re.I)) or \
                bool(re.search(r'钩子', text))
     return {
         'name': '钩子',
@@ -396,22 +462,34 @@ def check_design_hook(episode_path: Path) -> dict:
     }
 
 
+def _has_header_field(text: str, field: str) -> bool:
+    """检查剧本头部元数据块中是否有指定字段（兼容表格和 blockquote 两种格式）"""
+    # 表格格式: | field | value |
+    if re.search(r'\|\s*' + field + r'\s*\|', text, re.I):
+        return True
+    # Blockquote 格式: > field: value  或  > **field**: value
+    if re.search(r'>\s*\*{0,2}\s*' + field + r'\s*\*{0,2}\s*[:：]', text, re.I):
+        return True
+    # 独立行: field: value
+    if re.search(r'^' + field + r'\s*[:：]', text, re.MULTILINE):
+        return True
+    return False
+
+
 def check_design_metadata(episode_path: Path) -> dict:
-    """设计规则 6：design.json 完整（v4.0.8 视觉层 WARN）"""
+    """设计规则 6：design.json 完整（v4.0.8 视觉层 WARN）
+
+    v4.0.27: 兼容 > field: value blockquote 格式
+    """
     text = episode_path.read_text(encoding='utf-8')
-    # 必填字段：act / has_paywall / title
-    # core_conflict 或 satisfying_point 二选一
     required_strict = ['act', 'has_paywall', 'title']
     required_optional = [('core_conflict', 'satisfying_point')]
     missing = []
     for f in required_strict:
-        if not re.search(r'\|\s*' + f + r'\s*\|', text, re.I):
-            if not re.search(r'[\s\W]' + f + r'\s*[:：]', text):
-                missing.append(f)
+        if not _has_header_field(text, f):
+            missing.append(f)
     for primary, alt in required_optional:
-        has_p = bool(re.search(r'\|\s*' + primary + r'\s*\|', text, re.I))
-        has_a = bool(re.search(r'\|\s*' + alt + r'\s*\|', text, re.I))
-        if not (has_p or has_a):
+        if not (_has_header_field(text, primary) or _has_header_field(text, alt)):
             missing.append(f'{primary}/{alt}')
     passed = len(missing) == 0
     return {
@@ -420,7 +498,7 @@ def check_design_metadata(episode_path: Path) -> dict:
         'value': 'present' if passed else f'missing: {missing}',
         'unit': '',
         'passed': passed,
-        'severity': 'WARN' if not passed else 'INFO',  # v4.0.8: 修反逻辑，WARN 不阻塞
+        'severity': 'WARN' if not passed else 'INFO',
         'detail': '必填字段齐全' if passed else f'缺字段: {", ".join(missing)}',
         'category': 'design',
         'blocking': False
@@ -431,6 +509,8 @@ def check_design_paywall(episode_path: Path) -> dict:
     """设计规则 7：付费集判定（has_paywall 显式标记）"""
     text = episode_path.read_text(encoding='utf-8')
     m = re.search(r'\|\s*has_paywall\s*\|\s*(\w+)\s*\|', text)
+    if not m:
+        m = re.search(r'>\s*\*{0,2}\s*has_paywall\s*\*{0,2}\s*[:：]\s*(\w+)', text, re.I)
     if m:
         val = m.group(1).lower()
         passed = val in ('true', 'false')
@@ -607,9 +687,10 @@ def main():
         print(f'❌ 项目目录不存在: {project_dir}', file=sys.stderr)
         sys.exit(1)
 
-    matches = list(project_dir.glob(f'source/episodes/第{args.episode}集_*.md'))
+    # v4.0.26 直接扫描 episodes/ 目录下 `第{集号}集*.md`
+    matches = list(project_dir.glob(f'episodes/第{args.episode}集*.md'))
     if not matches:
-        print(f'❌ 剧本文件不存在: source/episodes/第{args.episode}集_*.md', file=sys.stderr)
+        print(f'❌ 剧本文件不存在: episodes/第{args.episode}集*.md', file=sys.stderr)
         sys.exit(1)
     episode_path = matches[0]
 
@@ -625,6 +706,7 @@ def main():
     # 第二层：视觉可拍性校验（WARN 软门禁，不阻塞）
     # ============================================================
     visual_checks = [
+        check_scene_names_against_assets(episode_path, project_dir),
         check_design_visual_density(episode_path, duration),
         check_production_fail_actions(episode_path),
         check_production_warn_actions(episode_path),
@@ -670,7 +752,7 @@ def main():
         'visual_warns': visual_warns,
         'reference_infos': reference_infos,
         'beats_found': structure_result['beats'],
-        'shot_order': structure_result['shot_order'],
+        'shot_order': list(structure_result.get('beats', {}).keys()),
         'passed': structure_fails == 0,
         'next_stage': '0.3 剧本编写' if structure_fails == 0 else '0.2 分集规划修改（补 beat 标签）',
         'rule_version': f'stage0_rules v{STAGE0_RULES_VERSION} + beat_tags',

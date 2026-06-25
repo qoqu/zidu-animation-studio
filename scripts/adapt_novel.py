@@ -499,32 +499,52 @@ def extract_high_tension_scenes(text: str) -> list:
     """
     提取高张力片段——「有动作+有情绪」的可拍素材
     合格的标志：角色有动作 + 句式短 + 有情绪词
+    v4.0.25 扩展信号词支持女频/都市文；改用句粒度扫描代替连续3行匹配
     """
     scenes = []
 
-    # 找连续3行以上有动作+情绪的自然段落
-    para_pattern = re.compile(r'([^\n]{10,}[。！？])\n*([^\n]{10,}[。！？])\n*([^\n]{10,}[。！？])')
-
     action_signals = ["推", "拉", "抓", "抱", "踢", "砸", "冲", "跪", "摔", "撕",
-                     "握拳", "颤抖", "转身", "抬头", "低头", "皱眉", "冷笑"]
+                     "握拳", "颤抖", "转身", "抬头", "低头", "皱眉", "冷笑",
+                     "扇", "泼", "拍", "拽", "甩", "推搡", "拽住", "扯住",
+                     "倒水", "拍桌", "起身", "扭头", "别过脸",
+                     "攥紧", "捏", "抓握", "撑住", "按住", "捂住",
+                     "咬唇", "红眼", "泛红", "哽咽", "哑声"]
     emotion_signals = ["愤怒", "震惊", "恐惧", "绝望", "激动", "恨", "怒", "喜", "悲",
-                      "痛苦", "羞辱", "慌张", "颤抖", "冷静", "冷漠"]
+                      "痛苦", "羞辱", "慌张", "颤抖", "冷静", "冷漠",
+                      "委屈", "心寒", "心死", "心碎", "心酸", "难堪",
+                      "崩溃", "失控", "窒息", "刺痛", "刺痛感",
+                      "释然", "不甘", "屈辱", "恶心", "厌恶"]
 
-    for para_match in para_pattern.finditer(text):
-        para_text = para_match.group(0)[:200]
+    # 句粒度扫描：按句号/感叹号/问号/换行切分
+    sentences = re.split(r'[。！？\n]+', text)
+    window = []  # 滑动 3 句窗口
+    for i, s in enumerate(sentences):
+        s = s.strip()
+        if len(s) < 5:
+            continue
+        window.append((i, s))
+        if len(window) > 10:
+            window.pop(0)
 
-        # 检查动作密度
-        action_count = sum(para_text.count(a) for a in action_signals)
-        emotion_count = sum(para_text.count(e) for e in emotion_signals)
+        # 当前局部的 action/emotion 密度
+        block_text = ' '.join(w[1] for w in window)
+        action_count = sum(block_text.count(a) for a in action_signals)
+        emotion_count = sum(block_text.count(e) for e in emotion_signals)
 
         if action_count >= 2 and emotion_count >= 1:
-            scenes.append({
-                "action_count": action_count,
-                "emotion_count": emotion_count,
-                "tension_score": action_count + emotion_count,
-                "excerpt": para_text[:120],
-                "position": para_match.start()
-            })
+            # 计算实际字符偏移（近似）
+            excerpt = block_text[:150]
+            # 避免重复添加：检查摘录位置是否接近已有
+            pos_approx = s[:30]
+            if not any(pos_approx in ex['excerpt'] for ex in scenes):
+                scenes.append({
+                    "action_count": action_count,
+                    "emotion_count": emotion_count,
+                    "tension_score": action_count + emotion_count,
+                    "excerpt": excerpt,
+                    "position": max(0, text.find(s[:20]))
+                })
+            window = window[-3:]  # 窗口滑到找到的片段末尾
 
     # 按紧张度排序取前8
     scenes.sort(key=lambda x: x["tension_score"], reverse=True)
@@ -1005,20 +1025,26 @@ def generate_report(novel_path: str, output_dir: str, project_dir: Path = None):
 
     # 原分析
     genre_result = analyze_genre(text)
-    characters = extract_characters(text)
 
-    # v4.0.7 治本：白名单后置过滤 + 名称还原（解决 n-gram 误识别"真名+虚词"
-    # 为独立人名 + 2-3 字短人名漏识别两个问题）。当 project_spec.json 有
-    # characters 字段时，n-gram 输出仅作候选，最终角色列表 = 白名单真名（强制
-    # 注入）+ n-gram 中以白名单真名为前缀的还原项。白名单为空时走 n-gram 兜底。
-    whitelist = _load_character_whitelist(project_dir)
-    if whitelist:
-        before_n = len(characters)
-        characters = _filter_characters_by_whitelist(characters, whitelist)
-        kept_names = ", ".join(c.get("name", "?") for c in characters)
-        print(f"[白名单 v4.0.7] {before_n} 候选 → {len(characters)} 真名: {kept_names}")
+    # v4.0.25 治本：优先从 source.md / _assets_cache.json 加载角色
+    # 弃用 extract_characters() NLP 高频短语猜角色法——它对"指甲掐进掌心"这类
+    # 高频非人名短语会误识别为角色，而真实角色名因被"她/他"代称而词频上不去。
+    source_chars = _load_characters_from_source(project_dir)
+    if source_chars:
+        characters = source_chars
+        print(f"[角色来源] source.md / _assets_cache.json => {len(characters)} 个角色")
+        # 源角色直接使用，不走白名单过滤（白名单可能含旧project_spec.json的NLP误识别结果）
     else:
-        print(f"[白名单 v4.0.7] 未配置白名单，走 n-gram 兜底（{len(characters)} 候选）")
+        # fallback: n-gram → 白名单滤波
+        characters = extract_characters(text)
+        whitelist = _load_character_whitelist(project_dir)
+        if whitelist:
+            before_n = len(characters)
+            characters = _filter_characters_by_whitelist(characters, whitelist)
+            kept_names = ", ".join(c.get("name", "?") for c in characters)
+            print(f"[白名单 v4.0.7] {before_n} 候选 → {len(characters)} 真名: {kept_names}")
+        else:
+            print(f"[白名单 v4.0.7] 未配置白名单，走 n-gram 兜底（{len(characters)} 候选）")
 
     conflicts = extract_conflicts(text)
     market = analyze_market_potential(genre_result, characters, conflicts)
@@ -1242,7 +1268,7 @@ def generate_report(novel_path: str, output_dir: str, project_dir: Path = None):
             "rhythm_pace": primary_technique.get("rhythm", {}).get("pace"),
         },
         "conflicts": [{"type": c.get("type"), "summary": c.get("short_context")} for c in conflicts[:3]],
-        "hooks": [{"context": h.get("context", "")[:60]} for h in hooks[:8]],
+        "hooks": [{"text": h.get("text", "")[:80], "context": h.get("context", "")[:60]} for h in hooks[:10]],
         "satisfying_moments": [{"type": m.get("type"), "context": m.get("context", "")[:60]} for m in satisfying_moments],
         "high_tension_scenes": [{"location": s.get("location", "")[:30], "context": s.get("context", "")[:60]} for s in high_tension_scenes],
     }
@@ -1404,6 +1430,83 @@ def _filter_characters_by_whitelist(characters: list, whitelist: set) -> list:
     return sorted(result_map.values(), key=lambda x: x["frequency"], reverse=True)
 
 
+def _load_characters_from_source(project_dir: Path) -> list | None:
+    """从 source.md / _assets_cache.json 加载角色列表
+    优先顺序：_assets_cache.json > source.md
+    返回 list of {name, frequency, description} 或 None
+    """
+    if not project_dir:
+        return None
+
+    src_dir = project_dir / "source"
+    if not src_dir.exists():
+        return None
+
+    # 1. 先试 _assets_cache.json（结构化数据，更可靠）
+    cache_path = src_dir / "_assets_cache.json"
+    if cache_path.exists():
+        try:
+            cache = json.loads(cache_path.read_text(encoding='utf-8'))
+            chars = cache.get('characters', [])
+            if chars:
+                result = []
+                for c in chars:
+                    name = c.get("name", "")
+                    if not name or len(name) < 2:
+                        continue
+                    desc = c.get("visual_anchor", "") or c.get("costume", "")[:30]
+                    kw = c.get("keywords", [])
+                    result.append({
+                        "name": name,
+                        "frequency": len(kw) + 10,
+                        "description": desc or "（从 source.md 加载）",
+                    })
+                if result:
+                    return result
+        except Exception:
+            pass
+
+    # 2. 退到 source.md
+    source_path = src_dir / "source.md"
+    if source_path.exists():
+        try:
+            text = source_path.read_text(encoding='utf-8')
+            chars = []
+            in_char_section = False
+            current_name = None
+            current_desc = []
+            for line in text.split('\n'):
+                if line.startswith('## ') and '角色' in line:
+                    in_char_section = True
+                    continue
+                if in_char_section and line.startswith('## ') and '角色' not in line:
+                    if current_name:
+                        chars.append({"name": current_name, "frequency": 50,
+                                      "description": ' '.join(current_desc)[:50]})
+                    break
+                if in_char_section and line.startswith('### '):
+                    if current_name:
+                        chars.append({"name": current_name, "frequency": 50,
+                                      "description": ' '.join(current_desc)[:50]})
+                    raw = line.replace('###', '').strip()
+                    parts = raw.split(None, 1)
+                    current_name = parts[1] if len(parts) > 1 and parts[0].startswith('C') else raw
+                    current_desc = []
+                elif in_char_section and current_name:
+                    t = line.strip()
+                    if t and not t.startswith('#'):
+                        current_desc.append(t)
+            if current_name:
+                chars.append({"name": current_name, "frequency": 50,
+                              "description": ' '.join(current_desc)[:50]})
+            if chars:
+                return chars
+        except Exception:
+            pass
+
+    return None
+
+
 def _load_character_whitelist(project_dir) -> set:
     """v4.0.7 治本：从 project_spec.json 加载角色白名单。
 
@@ -1478,6 +1581,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="从小说提取可拍素材（冲突/爽点/钩子/高张力片段+删除建议）")
     parser.add_argument("novel", help="小说文件路径")
     parser.add_argument("--output-dir", default="source", help="输出目录")
+    parser.add_argument("--project", default=None, help="项目目录（用于加载 source.md 角色和写回确认位）")
     parser.add_argument("--phase", choices=["full-scan", "extract"], default="extract",
                         help="full-scan: 0.1a 全文扫描; extract: 0.1b 素材提取（默认）")
     args = parser.parse_args()
@@ -1490,8 +1594,17 @@ if __name__ == "__main__":
         print(f"[冲突] {len(result['conflicts'])} 处")
         print(f"[产出] _full_scan.md / _conflict_map.md / _pacing_plan.md")
         print(f"[下一步] 运行 --phase extract 进入 0.1b 素材提取")
+        sys.exit(0)
+
+    # 解析项目目录
+    if args.project:
+        project_dir = Path(args.project)
     else:
-        result = generate_report(args.novel, args.output_dir)
+        project_dir = Path(args.output_dir).parent
+        if not (project_dir / "ctl" / "project_spec.json").exists():
+            project_dir = None
+
+    result = generate_report(args.novel, args.output_dir, project_dir)
 
     # 输出关键结论
     print(f"\n[数据] 市场潜力: {result['market']['rating']} ({result['market']['score']}/100)")
@@ -1505,7 +1618,8 @@ if __name__ == "__main__":
     print(f"[角色] 主要角色: {len(result['characters'])}个")
     print(f"[冲突] 核心冲突: {len(result['conflicts'])}处")
     # 将角色列表写入 project_spec.json（供下游 design/write 使用）
-    _write_characters_to_spec(args.output_dir, result.get('characters', []))
+    spec_root = str(project_dir) if project_dir else args.output_dir
+    _write_characters_to_spec(spec_root, result.get('characters', []))
 
     print(f"[提取] 核心爽点: {len(result['satisfying_moments'])}个")
     print(f"[提取] 核心钩子: {len(result['hooks'])}个")
