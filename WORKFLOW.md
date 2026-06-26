@@ -123,7 +123,7 @@ python scripts/compile_asset_manifest.py <项目目录>
 python scripts/check_stage0_readiness.py <小说文件>
 ```
 
-**检查项（12项，前6项阻塞，后6项警告）**：
+**检查项（13项，前10项阻塞，后3项警告）**：
 
 | # | 项 | 标准 | 阻塞？ |
 |---|-----|------|--------|
@@ -132,13 +132,20 @@ python scripts/check_stage0_readiness.py <小说文件>
 | 3 | 文本编码 | UTF-8干净无BOM | 阻塞 |
 | 4 | 频段确认 | project_spec.genre.freq已填 + freq_reviewed=true | 阻塞 |
 | 5 | 调性确认 | project_spec.genre.narrative_tone.user_confirmed=true | 阻塞 |
-| 6 | 主要角色 | 已提取≥3个主要角色 | 阻塞 |
-| 7 | 核心冲突 | analysis_report.md含核心冲突 | 阻塞 |
-| 8 | 爽点清单 | ≥3个爽点 | 阻塞 |
-| 9 | 钩子清单 | ≥2个钩子 | 阻塞 |
-| 10 | 视觉化密度 | 素材报告含视觉化场景描述 | 警告 |
-| 11 | 高张力场景 | ≥3处可视觉化场景 | 警告 |
-| 12 | 主技法 | narrative.technique已指定 | 警告 |
+| 6 | **基底确认** | **project_spec.style_baseline已填13套基底ID之一** | **阻塞** |
+| 7 | 主要角色 | 已提取≥3个主要角色 | 阻塞 |
+| 8 | 核心冲突 | analysis_report.md含核心冲突 | 阻塞 |
+| 9 | 爽点清单 | ≥3个爽点 | 阻塞 |
+| 10 | 钩子清单 | ≥2个钩子 | 阻塞 |
+| 11 | 视觉化密度 | 素材报告含视觉化场景描述 | 警告 |
+| 12 | 高张力场景 | ≥3处可视觉化场景 | 警告 |
+| 13 | 主技法 | narrative.technique已指定 | 警告 |
+
+**基底 13 套清单**（选 1 套写 `project_spec.style_baseline`）：
+
+```bash
+python scripts/style_baseline.py list
+```
 
 **门禁输出**：`source/_check_0_0.json`
 **门禁判据**：阻塞项全部通过 → 进0.1。警告项不阻塞但必须汇报给用户。

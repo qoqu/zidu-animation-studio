@@ -1,5 +1,48 @@
 # 修改日志 (CHANGELOG)
 
+## 2026-06-26 — v4.0.31 美术基底前移至 Stage 0.0 预检阶段（治本画风分裂）
+
+### 背景
+
+2026-06-22 yujian_yihuafei 项目跨模型/跨 prompt 画风分裂，沉没成本 ¥8.40。根因：未在**最早阶段**锁定美术基底。
+v4.0.22 时把基底选择放到 Stage 1 立项第 7 门禁——但 Stage 1 仍属"初评不阻塞"区（v4.0.19 原则），导致基底未锁仍可推进到 Stage 3 母图生成。
+v4.0.31 把基底前移至 **Stage 0.0 预检阶段**，与频段、调性同级作为**阻塞门禁第 6 项**——从最早阶段就把画风源头锁住。
+
+### 主要改动
+
+1. **`references/stage0-sop.md` Stage 0.0 预检节** — 12 项 → 13 项（前 10 阻塞 + 后 3 警告），第 6 项新增「基底确认」（project_spec.style_baseline 已填 13 套基底 ID 之一），新增 13 套基底清单段。
+2. **`scripts/check_stage0_readiness.py` 新增 `check_style_baseline_confirmed()`** — 与 check_freq_confirmed / check_tone_confirmed 同一模板，13 套合法 ID 硬编码（避免 import style_baseline 引入循环依赖），注册到 main checks 列表第 6 项。
+3. **`scripts/check_stage0_readiness.py` `ensure_project_skeleton()` 更新** — skeleton 默认值加 `style_baseline: None` 字段（v4.0.31 标记），comment 更新。
+4. **`scripts/stage0_rules.py` 注释更新** — 顶部 docstring 加 v4.0.31 标记；Stage 1 第 4 项说明改为「降级为二次自检（默认通过）」；STYLE_BASELINE_IDS 13 套硬编码（保持与 style_baselines.json 一致）保持不变。
+5. **`SKILL.md`「美术基底锁定」整段前移** — 原 Stage 1 第 7 门禁的整段重写为「### 美术基底锁定（v4.0.22 新增；v4.0.31 前移至 Stage 0.0）」，标注 Stage 1 第 4 项降级为二次自检。
+6. **`WORKFLOW.md` Stage 0.0 节同步** — 12 项（前 6 阻塞后 6 警告）→ 13 项（前 10 阻塞后 3 警告），第 6 项新增「基底确认」+ 13 套清单段。
+7. **`references/visual_style_unification_strategy.md` "## 四、Stage 1 立项第 7 门禁"** — 整段重写为「Stage 0.0 预检阻塞门禁（v4.0.31 前移）」，新增 v4.0.31 决策理由段。
+8. **`scripts/compile_sop_html.py` 三处同步** — Stage 0.0 step 描述「12 项」→「13 项」+ 标记基底项；gate 描述「12 项预检全部通过」→「13 项预检全部通过（前 10 阻塞+后 3 警告）」；Stage 1 1.E step 描述加 v4.0.31 备注；Stage 1 新增 1.H step「美术基底二次自检（v4.0.31 新增）」。
+9. **`sop_pipeline.html` 重新生成** — 重新跑 compile_sop_html.py 输出 14 Stage / 43 scripts / 21 gates。
+
+### 关键决策
+
+- **基底前移是治本**——基底是**画面风格**的源头，应与**调性（情感基调）**同阶段确认。Stage 0.0 已锁频段 + 调性，再锁基底 = 立项完整参数集。
+- **Stage 1 不再阻塞**——v4.0.19「初评不阻塞生产」原则保留；Stage 1 第 4 项降级为二次自检（引用 Stage 0.0 已选字段）。
+- **跨 Stage 切基底 = 警告**——可由 user override 但需记录理由。
+- **13 套 ID 硬编码两处**（`stage0_rules.STYLE_BASELINE_IDS` + `check_style_baseline_confirmed` 内部 VALID_BASELINES）——保持与 `style_baselines.json` 强一致；任一处不同步都会触发 FAIL。
+
+### 验证
+
+- `py_compile` check_stage0_readiness.py ✅
+- `py_compile` stage0_rules.py ✅
+- `py_compile` compile_sop_html.py ✅
+- 重新生成 `sop_pipeline.html`（14 Stage / 43 scripts / 21 gates）✅
+- `qingchun_fuhou_fuhou` Stage 0.0 跑通：`style_baseline=cinematic_realistic` 写入 project_spec.json，13 项 13 INFO / 0 FAIL / 0 WARN ✅
+- `style_baseline_gate_check(project_spec)` 返回 `{'pass': True, 'baseline': 'cinematic_realistic', 'reason': None}` ✅
+- `is_valid_baseline('cinematic_realistic') = True` ✅
+- 删除 `scripts/_v4015_extract_xianxia.py`（v4.0.15 临时抽取脚本，硬编码 yujian_yihuafei 路径）✅
+
+### 保留事项
+
+- yujian_yihuafei 旧 `style_baseline=realistic_costume_drama` 仍是 v4.0.22 锁定状态，不受 v4.0.31 影响
+- v4.0.31 改动覆盖 6 个文件（references/stage0-sop.md / scripts/check_stage0_readiness.py / scripts/stage0_rules.py / SKILL.md / WORKFLOW.md / references/visual_style_unification_strategy.md / scripts/compile_sop_html.py）+ 1 个产物重新生成（sop_pipeline.html）+ 1 个文件删除（scripts/_v4015_extract_xianxia.py）
+
 ## 2026-06-26 — v4.0.30 100+ 集位宽动态扩展（ep_pad 统一入口）
 
 ### 背景

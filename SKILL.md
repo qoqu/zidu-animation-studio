@@ -35,11 +35,14 @@ chcp 65001 | Out-Null
 1. **成本估算** — estimate generation costs, write to project_spec.budget
 2. **模型能力审计** — benchmark candidate models, select optimal one
 3. **角色一致性路线选择** — i2i vs prompt_based
-4. **风格锚点定义与锁定** — user locks visual style via test shots
+4. **风格锚点定义与锁定** — user locks visual style via test shots（v4.0.31 起：基底锁定已前移至 Stage 0.0；本项只做 test shot 验证 + 风格锚点最终 lock，不再二次选基底）
 5. **市场竞争评估** — genre, platform, audience, risk checklist
 6. **原有评估** — compliance, platform fit, target audience, risks
 
-#### 7. **美术基底锁定**（v4.0.22 新增）— 跨模型/跨 prompt 画风统一治本
+> **v4.0.31 变更**：原 Stage 1 第 7 门禁「美术基底锁定」**前移至 Stage 0.0 预检阶段**（与频段、调性同级作为交互阻塞项第 6 项）。
+> Stage 1 第 4 项 style_baseline_locked 降级为二次自检（默认通过）。详见下面「### 美术基底锁定」整段。
+
+### 美术基底锁定（v4.0.22 新增；v4.0.31 前移至 Stage 0.0）— 跨模型/跨 prompt 画风统一治本
 
 从 13 套标准美术基底中选 1 套（详细定义见 `prompts/_style_baselines/style_baselines.json`），写 `project_spec.json.style_baseline = "<baseline_id>"`。
 
@@ -54,9 +57,22 @@ chcp 65001 | Out-Null
 
 **为什么必需**：跨模型/跨 prompt 画风分裂是漫剧生产的主要沉没成本来源（yujian_yihuafei v002-v006 4+ 小时试错/¥8.40 沉没）。立项时锁定基底 = 跨 Stage 跨资产跨 prompt 风格天然对齐。
 
-**Stage 1 不阻塞生产**（v4.0.19 原则），但若未锁定：
-- `python scripts/stage0_rules.py style_baseline_gate_check` 自检返回 False
-- Stage 3 母图生成前必须补做
+**v4.0.31 流程位置**：
+- **Stage 0.0 预检阶段**（**阻塞门禁第 6 项**）：用户与频段、调性同时确认基底，写入 `project_spec.json.style_baseline`
+- Stage 1 第 4 项降级为**二次自检**（默认通过，引用 Stage 0.0 已选字段）
+- 切基底：警告级，可由 user override 但需记录理由
+
+**Stage 0.0 基底门禁触发**：
+```bash
+python scripts/check_stage0_readiness.py <novel_path> --project <project_dir>
+# 输出示例：[FAIL] 基底确认: style_baseline 未填，请用 `python scripts/style_baseline.py list` 看 13 套并选 1 套
+```
+
+**Stage 1 二次自检**（默认通过）：
+```bash
+python -c "from scripts.stage0_rules import style_baseline_gate_check; print(style_baseline_gate_check(project_spec))"
+# 输出示例：{'pass': True, 'baseline': 'cinematic_realistic', 'reason': None}
+```
 
 **CLI 工具**（`scripts/style_baseline.py`）：
 - `python scripts/style_baseline.py list` — 列出 13 套

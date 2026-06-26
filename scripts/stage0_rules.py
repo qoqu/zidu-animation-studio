@@ -339,23 +339,27 @@ STAGE0_RULES_VERSION = '4.0.22'
 SOURCE = (
     'v4.0.8 伪需求硬约束降级（B 方案）：9 条规则统一参考值 + 5 档时长元信息保留（自渡拍板 2026-06-21 09:29）。\n'
     'v4.0.22 新增 Stage 1 立项第 7 门禁「美术基底锁定」：项目立项时必须从 13 套基底中选 1 套（详见 prompts/_style_baselines/style_baselines.json），\n'
-    '避免跨模型/跨 prompt 画风分裂（yujian_yihuafei 沉没成本 ¥8.40 教训）。'
+    '避免跨模型/跨 prompt 画风分裂（yujian_yihuafei 沉没成本 ¥8.40 教训）。\n'
+    'v4.0.31 基底前移至 Stage 0.0 预检阶段：与频段、调性同级作为阻塞项第 6 项（check_stage0_readiness.check_style_baseline_confirmed）。\n'
+    'Stage 1 第 4 项 style_baseline_locked 降级为二次自检（默认通过）；强制选择仍由 Stage 0.0 把守。'
 )
 
 
 # ============================================================
-# 七、Stage 1 立项第 7 门禁（v4.0.22 新增）
+# 七、Stage 1 立项第 7 门禁（v4.0.22 新增；v4.0.31 降级为二次自检）
 # ============================================================
 # 背景：
 #   - 2026-06-22 yujian_yihuafei 项目跨模型/跨 prompt 画风分裂，沉没成本 ¥8.40
 #   - 根因：未在立项时锁定美术基底，导致角色/场景 prompt 模型不统一
-# 治本：
-#   - 项目立项时从 13 套标准美术基底中选 1 套（参考 prompts/_style_baselines/style_baselines.json）
-#   - 写 project_spec.json.style_baseline = '<baseline_id>'
+# 治本（v4.0.31 升级）：
+#   - 基底选择前移至 Stage 0.0 预检阶段，与频段、调性同级作为交互阻塞项
+#   - check_stage0_readiness.py: check_style_baseline_confirmed 强制 13 套之一
+#   - 写 project_spec.json.style_baseline = '<baseline_id>'（Stage 0.0 已写）
 #   - 所有 prompt 强制注入该基底 prefix + global_suffix + 该基底 negative
 #   - 跨 Stage 切基底 = 警告，可由 user override 但需记录理由
-# 位置：
-#   - Stage 1 初评（不阻塞生产，但作为质量自检项必做）
+# 位置（v4.0.31 调整）：
+#   - 强制选基底：Stage 0.0 预检（阻塞门禁第 6 项）
+#   - Stage 1 第 4 项：降级为二次自检（默认通过，引用 Stage 0.0 已选字段）
 STAGE1_GATES = [
     'cost_estimate',              # 1. 成本估算
     'model_audit',                # 2. 模型能力审计

@@ -116,7 +116,7 @@ header .meta span{display:inline-block;margin:0 8px}
     <span>🔧 43 个脚本</span>
     <span>🚪 21 道门禁</span>
     <span>📄 6 份参考文档</span>
-    <span>🔄 <span id="meta-date">2026-06-23 21:37</span></span>
+    <span>🔄 <span id="meta-date">2026-06-26 21:38</span></span>
   </div>
 </header>
 
@@ -133,7 +133,7 @@ header .meta span{display:inline-block;margin:0 8px}
   <input type="text" id="search-input" placeholder="搜索 Stage / 脚本 / 门禁..." />
   <span class="badge" id="result-count">14 个</span>
   <span class="badge active">📋 v4.0.0</span>
-  <span class="badge green">🟢 编译: 2026-06-23 21:37</span>
+  <span class="badge green">🟢 编译: 2026-06-26 21:38</span>
 </div>
 
 <div class="pipeline" id="pipeline"></div>
@@ -182,7 +182,7 @@ const STAGES = [
     "steps": [
       {
         "title": "0.0 预检",
-        "desc": "12 项检查：字数/章节/编码/频段/调性/角色/冲突/爽点/钩子/视觉化/高张力/主技法",
+        "desc": "13 项检查：字数/章节/编码/频段/调性/**基底**/角色/冲突/爽点/钩子/视觉化/高张力/主技法（前10项阻塞）",
         "meta": "scripts/check_stage0_readiness.py"
       },
       {
@@ -250,7 +250,7 @@ const STAGES = [
       {
         "name": "📜 素材就绪",
         "type": "block",
-        "desc": "12 项预检全部通过 → 解锁 0.1"
+        "desc": "13 项预检全部通过（前10阻塞+后3警告）→ 解锁 0.1"
       },
       {
         "name": "⛩️ 0.1→0.2",
@@ -327,7 +327,7 @@ const STAGES = [
       },
       {
         "title": "1.E 风格锚点锁定（初评）",
-        "desc": "出 2-3 张风格 test shot，锁定后不可单独变更",
+        "desc": "出 2-3 张风格 test shot，锁定后不可单独变更。v4.0.31：基底选择已前移至 Stage 0.0，本项只做 test shot 验证 + 风格锚点最终 lock",
         "meta": "写入: project_spec.style_anchor · 花钱的项可延后到出图前"
       },
       {
@@ -339,6 +339,11 @@ const STAGES = [
         "title": "1.G 原有评估（初评）",
         "desc": "题材合规结论、平台适配分析、目标受众画像、风险清单",
         "meta": "写入: project_spec.status + risks · 初评项不阻塞生产"
+      },
+      {
+        "title": "1.H 美术基底二次自检（v4.0.31 新增）",
+        "desc": "引用 Stage 0.0 已锁定的 style_baseline 字段做二次校验，默认通过。跨 Stage 切基底 = 警告",
+        "meta": "scripts/stage0_rules.py:style_baseline_gate_check · 不阻塞生产"
       }
     ],
     "gates": [

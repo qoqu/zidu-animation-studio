@@ -195,6 +195,67 @@ def check_tone_confirmed(project_dir: Path) -> dict:
         }
 
 
+def check_style_baseline_confirmed(project_dir: Path) -> dict:
+    """检查 style_baseline 已填 13 套基底 ID 之一（Stage 0.0 第 6 项阻塞门禁）
+
+    v4.0.31 落地：基底选择前移至 Stage 0.0 预检阶段，与调性/频段同等级
+    候选清单见 prompts/_style_baselines/style_baselines.json
+    验证工具：python scripts/style_baseline.py list / show <id> / validate --project <path>
+    """
+    spec_path = project_dir / 'ctl' / 'project_spec.json'
+    if not spec_path.exists():
+        return {
+            'name': '基底确认',
+            'standard': 'project_spec.style_baseline 已填 13 套基底 ID 之一',
+            'value': 'no_spec',
+            'unit': '',
+            'passed': False,
+            'severity': 'FAIL',
+            'detail': 'ctl/project_spec.json 不存在'
+        }
+    try:
+        spec = json.loads(spec_path.read_text(encoding='utf-8'))
+        baseline = spec.get('style_baseline')
+        # 13 套合法 ID 硬编码（避免 import style_baseline 引入循环依赖；正式项目跑 stage0_rules 风格基底线 13 套校验一致）
+        VALID_BASELINES = {
+            'anime_tv_standard', 'anime_tv_ghibli',
+            'shonen_jump', 'shojo_romance',
+            'korean_modern', 'korean_painterly',
+            'guofeng_2d', 'guofeng_ink',
+            'retro_ova', 'cinematic_realistic',
+            'flat_illustration', 'q版_chibi',  # q版_chibi: 保守用原 ID 避免编码漂移
+            'realistic_costume_drama',
+        }
+        if not baseline:
+            passed = False
+            detail = 'style_baseline 未填，请用 `python scripts/style_baseline.py list` 看 13 套并选 1 套'
+        elif baseline not in VALID_BASELINES:
+            passed = False
+            detail = f'style_baseline="{baseline}" 不在 13 套合法 ID 之内，请用 `style_baseline.py list` 看候选'
+        else:
+            passed = True
+            detail = f'style_baseline="{baseline}"（已选）'
+        return {
+            'name': '基底确认',
+            'standard': 'project_spec.style_baseline 已填 13 套基底 ID 之一',
+            'value': baseline or '未填',
+            'unit': '',
+            'passed': passed,
+            'severity': 'FAIL' if not passed else 'INFO',
+            'detail': detail
+        }
+    except json.JSONDecodeError as e:
+        return {
+            'name': '基底确认',
+            'standard': 'project_spec.style_baseline 已填 13 套基底 ID 之一',
+            'value': 'invalid_json',
+            'unit': '',
+            'passed': False,
+            'severity': 'FAIL',
+            'detail': f'project_spec.json 解析失败: {e}'
+        }
+
+
 # ============================================================
 # v3.2 新增 7 项（从 5 项 扩到 12 项）
 # ============================================================
@@ -446,7 +507,7 @@ def ensure_project_skeleton(project_dir: Path, novel_path: Path) -> bool:
     # 自动建骨架
     ctl_dir.mkdir(parents=True, exist_ok=True)
     skeleton = {
-        '_comment': '由 check_stage0_readiness.py 自动生成，请填写以下关键字段后再跑：genre.freq (female/male) + genre.freq_reviewed=true；genre.narrative_tone.label + genre.narrative_tone.user_confirmed=true；narrative.technique',
+        '_comment': '由 check_stage0_readiness.py 自动生成，请填写以下关键字段后再跑：genre.freq (female/male) + genre.freq_reviewed=true；genre.narrative_tone.label + genre.narrative_tone.user_confirmed=true；style_baseline（13 套美术基底 ID 之一，见 `python scripts/style_baseline.py list`）；narrative.technique',
         'genre': {
             'freq': None,
             'freq_reviewed': False,
@@ -455,13 +516,14 @@ def ensure_project_skeleton(project_dir: Path, novel_path: Path) -> bool:
                 'user_confirmed': False
             }
         },
+        'style_baseline': None,  # v4.0.31 新增：Stage 0.0 预检阻塞项第 6 项
         'narrative': {
             'technique': None
         }
     }
     spec_path.write_text(json.dumps(skeleton, ensure_ascii=False, indent=2), encoding='utf-8')
     print(f'[AUTO-INIT] 已自动建 ctl/project_spec.json 骨架: {spec_path}')
-    print(f'[AUTO-INIT] 请填 genre.freq / genre.narrative_tone / narrative.technique 后重跑')
+    print(f'[AUTO-INIT] 请填 genre.freq / genre.narrative_tone / style_baseline / narrative.technique 后重跑')
     return True
 
 
@@ -498,6 +560,7 @@ def main():
         check_encoding(novel_path),
         check_freq_confirmed(project_dir),
         check_tone_confirmed(project_dir),
+        check_style_baseline_confirmed(project_dir),  # v4.0.31 新增：基底前移至 Stage 0.0
         check_character_count_2(novel_path, project_dir),
         check_main_conflict(project_dir),
         check_satisfying_points(project_dir),

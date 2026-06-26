@@ -108,7 +108,7 @@ STAGES: list[dict] = [
         openDefault=True,
         detail="核心环节：从小说到剧本的全流程治理。0.0 预检 → 0.1a/0.1b/0.1c 并行 → 0.2 分集规划 → 0.3a 单集剧本 → 0.3b 资产挑选 → 0.4 视觉化 → 0.5 可生产性审查 → 0.6 最终输出。",
         steps=[
-            dict(title="0.0 预检", desc="12 项检查：字数/章节/编码/频段/调性/角色/冲突/爽点/钩子/视觉化/高张力/主技法",
+            dict(title="0.0 预检", desc="13 项检查：字数/章节/编码/频段/调性/**基底**/角色/冲突/爽点/钩子/视觉化/高张力/主技法（前10项阻塞）",
                  meta="scripts/check_stage0_readiness.py"),
             dict(title="0.1a 全文扫描（强制）", desc="扫完整小说 → 高潮段/冲突主线/节奏落点。手中有地图不迷路",
                  meta="adapt_novel.py --phase full-scan"),
@@ -135,7 +135,7 @@ STAGES: list[dict] = [
             dict(title="0.6 最终输出", desc="整合为 source/source.md", meta="全部 PASS → 进 Stage 1"),
         ],
         gates=[
-            dict(name="📜 素材就绪", type="block", desc="12 项预检全部通过 → 解锁 0.1"),
+            dict(name="📜 素材就绪", type="block", desc="13 项预检全部通过（前10阻塞+后3警告）→ 解锁 0.1"),
             dict(name="⛩️ 0.1→0.2", type="block", desc="核心冲突/角色/频段/调性 ✓ 才通过"),
             dict(name="⛩️ 0.2→0.3 (v4.0)", type="block", desc="第一层 5 条硬门禁+beat 标签 ✓ 才通过"),
             dict(name="⛩️ 0.3→0.4", type="block", desc="❌动作已改写 + <3 个 ✗ 才通过"),
@@ -170,12 +170,14 @@ STAGES: list[dict] = [
                  meta="写入: project_spec.model_selection · 花钱的项可延后到出图前"),
             dict(title="1.D 角色一致性路线（初评）", desc="i2i（图生图/主力） vs prompt_based（纯文生图/备用）",
                  meta="写入: project_spec.character_consistency_path"),
-            dict(title="1.E 风格锚点锁定（初评）", desc="出 2-3 张风格 test shot，锁定后不可单独变更",
+            dict(title="1.E 风格锚点锁定（初评）", desc="出 2-3 张风格 test shot，锁定后不可单独变更。v4.0.31：基底选择已前移至 Stage 0.0，本项只做 test shot 验证 + 风格锚点最终 lock",
                  meta="写入: project_spec.style_anchor · 花钱的项可延后到出图前"),
             dict(title="1.F 市场竞争力评估（初评）", desc="赛道竞争热度分析、人群匹配度、差异化空间、爆款潜力预估",
                  meta="写入: project_spec.market_position · 初评项不阻塞生产"),
             dict(title="1.G 原有评估（初评）", desc="题材合规结论、平台适配分析、目标受众画像、风险清单",
                  meta="写入: project_spec.status + risks · 初评项不阻塞生产"),
+            dict(title="1.H 美术基底二次自检（v4.0.31 新增）", desc="引用 Stage 0.0 已锁定的 style_baseline 字段做二次校验，默认通过。跨 Stage 切基底 = 警告",
+                 meta="scripts/stage0_rules.py:style_baseline_gate_check · 不阻塞生产"),
         ],
         gates=[
             dict(name="📁 结构验证", type="block", desc="文件结构创建成功，validate_project.py 通过"),
