@@ -269,6 +269,25 @@ python scripts\compile_sop_html.py --serve --watch
   - 富化归 design 阶段（character_profiles.md 不再被脚本覆盖）
 - 5 维人设标签：标志性动作 / 外貌特征 / 专属道具 / 弱点 / 金句
 
+### v4.0.28 (beat 标签统一配置 + 4 固化脚本 --project 化 + 删旧脚本)
+
+- **核心**：`config/beat_tags_enum.json`（独立配置）替代 beat_tags.py 内置常量，beat_tags.py 和 write_episode_from_design.py 均从该配置加载
+- **4 脚本固化 + --project 参数化**（不再硬编码项目路径）：
+  - `per_episode_assets.py` — Stage 0.3b per-episode 资产挑选
+  - `check_0_3_to_0_4.py` — Stage 0.3→0.4 反馈门禁
+  - `check_0_4_visual.py` — Stage 0.4 视觉化检查
+  - `check_0_5_producibility.py` — Stage 0.5 可生产性
+- **删旧脚本**：check_producibility.py / check_visual.py / 临时 _tmp_*.py 等
+- **Stage 0 SOP 铁律版固化**：`references/stage0-sop.md` 重写为强制版
+
+### v4.0.29 (ensure_project_skeleton + 去硬编码 + PowerShell 必设 + 拆分 skill)
+
+- **`check_stage0_readiness.py` 新增 `ensure_project_skeleton()`**：新项目跑 readiness 检查时，缺失 ctl/project_spec.json 自动建 ctl/ + 写骨架 + 提示填字段；老项目不受影响
+- **5 批量脚本去硬编码**：所有 `range(1, 11)` 改为 `range(1, get_episode_count(Path(PROJ)) + 1)`，common.py 新增 `get_episode_count()`（数 episode_plan.md 的 `## Episode` 标题数；fallback 10）
+- **集号规范统一 NN=01-99**：SKILL.md / stage0-sop.md 全部加注释；100+ 集需扩展位宽到 3 位
+- **PowerShell 必设段落（治本终端乱码）**：SKILL.md / stage0-sop.md / QUICKSTART.md / 用户手册"中文题字乱码"章节全部写入 `$OutputEncoding + [Console]::OutputEncoding + chcp 65001` 三行设置
+- **拆分独立 skill novel-to-manga-studio**（派生副本，不推送，跟主项目无关）：15 脚本 + config/ + rules/ + references/ 完整就位，6 道门禁端到端验证通过
+
 ### v4.0.8 (Stage 0 伪需求硬约束降级 B 方案)
 - **决策**：9 条规则统一一套参考值（不分档），5 档时长档位作为元信息保留（自渡拍板 B）
 - **哲学**：既然规则降级为 INFO（不阻塞），30s/60s/long 集为什么需要"精细化"参考值？答案是统一一套才是顺"伪需求"哲学

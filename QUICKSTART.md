@@ -1,5 +1,17 @@
 # QUICKSTART
 
+## PowerShell 必设（首次使用前）
+
+PowerShell 默认 GBK 编码会导致脚本 stdout 中文乱码（落盘 JSON 正常，终端打印乱）。一次性设置：
+
+```powershell
+$OutputEncoding = [System.Text.Encoding]::UTF8
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+chcp 65001 | Out-Null
+```
+
+保存到 profile 永久生效：`notepad $PROFILE`，把上面三行加进去。脚本内部已设 `sys.stdout.reconfigure(encoding='utf-8')`，但 PowerShell 的 `$OutputEncoding` 是独立的，必须 shell 端设。
+
 ## 交互合约快速参考
 
 每个 Stage 启动时，按统一的交互格式执行：
@@ -200,6 +212,8 @@ python scripts\compile_sop_html.py --serve --watch
 
 ## 版本
 
+- **v4.0.29** — `check_stage0_readiness.py` 新项目自动 init 兜底（`ctl/project_spec.json` 缺失时自动建骨架+提示填字段，老项目不受影响）+ 5 批量脚本去硬编码（`range(1, 11)` → `get_episode_count()`）+ 集号规范统一 NN=01-99
+- **v4.0.28** — beat 标签统一到 `config/beat_tags_enum.json` + 4 个固化脚本加 `--project` 参数 + 删旧脚本（`check_producibility.py` / `check_visual.py` 等）
 - **v4.0.8** — Stage 0 伪需求硬约束降级 B 方案：9 条规则统一参考值（不分档）+ 5 档时长档位元信息；check_0_2_to_0_3.py 4 visual FAIL→WARN + 6 reference 全 INFO
 - **v4.0.7** — character_profiles.md n-gram 碎片治本：adapt_novel.py 白名单过滤（+91 行）+ 6 真名恢复（4 前缀匹配 + 2 强制注入）+ 富化归 design 阶段
 - **v4.0.6** — Stage 0.2 全集骨架生成器（gen_episode_plan.py 12.4KB/219 行）+ 5 决策（时长 90s/120s、钩子选 1、集数 5 软约束、首集"只埋钩子不打脸"、adapt_novel 长人名修复）
