@@ -3,7 +3,7 @@ import sys, re, json, argparse
 from pathlib import Path
 import os
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
-from common import get_episode_count
+from common import get_episode_count, ep_pad
 
 ap = argparse.ArgumentParser(description='Stage 0.3→0.4 反馈门禁')
 ap.add_argument('--project', required=True, help='项目目录')
@@ -14,7 +14,7 @@ EP_COUNT = get_episode_count(PROJ)
 RESULTS = {}
 
 for ep in range(1, EP_COUNT + 1):
-    path = f'{PROJ}/episodes/第{ep:02d}集.md'
+    path = f'{PROJ}/episodes/第{ep_pad(ep, PROJ)}集.md'
     text = open(path, 'r', encoding='utf-8').read()
     results = {}
     
@@ -83,7 +83,7 @@ for ep in range(1, EP_COUNT + 1):
     fail_count = sum(1 for v in results.values() if v[0] == '✗')
     hard_fail = any(v for v in results.values() if v[0] == '✗' and '❌' in str(v))
     
-    RESULTS[f'EP{ep:02d}'] = {
+    RESULTS[f'EP{ep_pad(ep, PROJ)}'] = {
         'fails': fail_count,
         'hard_fail': hard_fail,
         'details': results

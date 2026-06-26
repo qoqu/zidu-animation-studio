@@ -18,7 +18,7 @@ v4.0.26 治本重构：分幕时长预算硬约束 + 台词底线 + 内容扫描
 """
 
 import json
-from common import setup_utf8_stdout
+from common import setup_utf8_stdout, ep_pad
 import os
 import re
 import sys
@@ -103,7 +103,7 @@ def parse_episode_chapter_refs(plan_text: str, ep_num: int) -> list[int]:
       **来源**：第 3 章    →  [3]
       来源：第 2 章        →  [2]  （无加粗也支持）
     """
-    num_str = f"{ep_num:02d}"
+    num_str = ep_pad(ep_num)  # 不传 project_dir 时按 99 上限算（两位宽）
     pattern = rf"## Episode\s*{num_str}[^\n]*\n(.*?)(?=\n## Episode\s*\d+|\Z)"
     m = re.search(pattern, plan_text, re.DOTALL)
     if not m:
@@ -120,7 +120,7 @@ def parse_episode_chapter_refs(plan_text: str, ep_num: int) -> list[int]:
 
 
 def extract_episode_plan_section(plan_text: str, ep_num: int) -> str:
-    num_str = f"{ep_num:02d}"
+    num_str = ep_pad(ep_num)  # 不传 project_dir 时按 99 上限算（两位宽）
     pattern = rf"(## Episode\s*{num_str}[^\n]*\n.*?)(?=\n## Episode\s*\d+|\Z)"
     m = re.search(pattern, plan_text, re.DOTALL)
     return m.group(1).strip() if m else ""
@@ -393,7 +393,7 @@ def build_episode(
             pass
 
     # 读取设计 JSON
-    design_path = Path(project_root) / "designs" / f"ep{ep_num:02d}_design.json"
+    design_path = Path(project_root) / "designs" / f"ep{ep_pad(ep_num, project_root)}_design.json"
     if not design_path.exists():
         print(f"设计文件不存在: {design_path}")
         sys.exit(1)
@@ -597,7 +597,7 @@ if __name__ == "__main__":
 
     output_dir = Path(project_root) / "episodes"
     output_dir.mkdir(parents=True, exist_ok=True)
-    out_path = output_dir / f"第{ep_num:02d}集.md"
+    out_path = output_dir / f"第{ep_pad(ep_num, project_root)}集.md"
     out_path.write_text(script, encoding="utf-8")
     shot_count = script.count("▲")
     scene_count = len(re.findall(r"### 场景\d+", script))

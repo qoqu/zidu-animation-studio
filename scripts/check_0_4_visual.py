@@ -2,7 +2,7 @@
 import sys, re, json, argparse, os
 from pathlib import Path
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
-from common import get_episode_count
+from common import get_episode_count, ep_pad
 
 ap = argparse.ArgumentParser(description='Stage 0.4 视觉化审查')
 ap.add_argument('--project', required=True, help='项目目录')
@@ -71,7 +71,7 @@ def run():
     all_reports = []
     
     for ep in range(1, EP_COUNT + 1):
-        ep_str = f'{ep:02d}'
+        ep_str = ep_pad(ep, PROJ)
         path = f'{EPISODE_DIR}/第{ep_str}集.md'
         text = open(path, 'r', encoding='utf-8').read()
         meta, scenes, all_shots = parse_episode(text)

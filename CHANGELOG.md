@@ -1,5 +1,38 @@
 # 修改日志 (CHANGELOG)
 
+## 2026-06-26 — v4.0.30 100+ 集位宽动态扩展（ep_pad 统一入口）
+
+### 背景
+
+项目初期 10-30 集，`:02d` 两位零填充够用。100+ 集（长剧 / 多季制作）时第 100 集被排到第 10 集前（字典序），文件名 / 资产 ID / 报告行 排序乱套。
+本次重构加 `common.ep_pad(n, project_dir)` 统一入口，动态按当前项目集数算位宽。
+
+### 主要变更
+
+1. **新增 `common.ep_pad(n, project_dir=None)`** — 1-99 集项目返回两位（`01`），100+ 集项目返回三位（`001`）。不传 `project_dir` 时按 99 上限算（两位，向后兼容）。
+2. **5 个核心脚本改用 `ep_pad`** 替换散点 `:02d`：
+   - `scripts/check_0_3_to_0_4.py` — 路径 `第{ep_pad}集.md` + 报告行 `EP{ep_pad}`
+   - `scripts/check_0_4_visual.py` — 路径 + 报告
+   - `scripts/check_0_5_producibility.py` — 路径 + 报告
+   - `scripts/per_episode_assets.py` — 路径 + 6 处 EP 报告行 + manifest 文件名
+   - `scripts/write_episode_from_design.py` — 2 处 regex 模式 + 2 处文件路径
+3. **`stage0-sop.md` 7 处文档同步** — 头 2 行"集号规范"段重写（`:02d` → `ep_pad()`），6 处命令行注释 `NN=01-99 零填充` → `NN 动态位宽`。
+4. **临时脚本清理** — `今晚_工作记录_v4022_2026-06-22.md` 中文残影（v4.0.22 期间 PowerShell 二次执行失败残留）通过 `Remove-Item -LiteralPath` 物理删除。
+5. **`.gitignore` 验证** — `__pycache__/` 第 6 行已存在（v4.0.22 期间加），`git check-ignore` 确认 `scripts/__pycache__/` 不被追踪。
+
+### 保留事项
+
+- 资产 ID（`C01` / `S01` / `P01` / `SB01` / `SH01_01`）和 panel 编号（`P01` ~ `P12`）**不动**——项目内 100+ 个的概率极低。
+- `compile_common.make_*_id` 函数签名**不变**——保持纯函数语义。
+- v4.0.30 改动**仅 5 个核心文件 + 1 个 SOP 文档 + 1 个残影清理**——未触及其他 30+ 处散点。
+
+### 验证
+
+- `ep_pad(7) = '07'` / `ep_pad(7, 150_ep_proj) = '007'` ✅
+- 5 个脚本 `py_compile` 全部通过 ✅
+- `qingchun_fuhou_fuhou` 10 集门禁跑通（`check_0_3_to_0_4.py` + `per_episode_assets.py`）✅
+- 资产名 / 场景名 / 道具名 提取正确（C01 林晓琳 / S01-S11 11 场景 / P01-P07 7 道具）✅
+
 ## 2026-06-25 — v4.0.29 拆分 skill 独立运行 + PowerShell 必设
 
 ### Stage 0 拆分独立 skill

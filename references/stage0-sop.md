@@ -1,7 +1,8 @@
 # Stage 0 SOP（铁律版）
 
-> **集号规范**：所有集号、镜头号用两位零填充（01-99 集，SH01_01 ~ SH99_99）。
-> 100+ 集需把位宽扩到 3 位（`{ep:03d}`、文件名 `第001集.md`）。当前 SOP 默认支持 1-99 集。
+> **集号规范**：所有集号、文件名、资产 ID 走 `common.ep_pad(n, project_dir)` 动态位宽。
+> 1-99 集项目 → 两位零填充（`01`、`第07集.md`、`SH01_01`）；100+ 集项目自动按需扩到 3 位（`001`、`第100集.md`）。
+> **禁散点写 `:02d` / `.zfill(2)` / `f'{ep:02d}'`**——统一走 `ep_pad()` 入口。
 
 ## 总则
 
@@ -173,8 +174,8 @@ python scripts/check_0_1_to_0_2.py --project <项目目录>
 
 **工具**：
 ```
-python scripts/beat_tags.py --project <项目目录> --episode NN（NN=01-99 零填充）
-python scripts/check_0_2_to_0_3.py --project <项目目录> --episode NN（NN=01-99 零填充）
+python scripts/beat_tags.py --project <项目目录> --episode NN（NN 动态位宽：1-99 集→2位，100+ 集→3位）
+python scripts/check_0_2_to_0_3.py --project <项目目录> --episode NN（NN 动态位宽）
 ```
 
 ---
@@ -185,11 +186,11 @@ python scripts/check_0_2_to_0_3.py --project <项目目录> --episode NN（NN=01
 
 **输入**：episode_plan.md + source.md资产定义
 
-**输出**：`episodes/第NN集.md`（含镜头/动作/台词/beat标签）
+**输出**：`episodes/第NN集.md`（含镜头/动作/台词/beat标签）——NN 走 `ep_pad()`，1-99 集→`第07集.md`，100+ 集→`第100集.md`
 
 **工具**：
 ```
-python scripts/write_episode_from_design.py --project <项目目录> --episode NN（NN=01-99 零填充）
+python scripts/write_episode_from_design.py --project <项目目录> --episode NN（NN 动态位宽）
 ```
 
 **剧本格式铁律**：
@@ -220,7 +221,7 @@ python scripts/write_episode_from_design.py --project <项目目录> --episode N
 
 **工具**：
 ```
-python scripts/per_episode_assets.py --project <项目目录> --episode NN（NN=01-99 零填充）
+python scripts/per_episode_assets.py --project <项目目录> --episode NN（NN 动态位宽）
 ```
 
 ---
@@ -245,7 +246,7 @@ python scripts/per_episode_assets.py --project <项目目录> --episode NN（NN=
 
 **工具**：
 ```
-python scripts/check_0_3_to_0_4.py --project <项目目录> --episode NN（NN=01-99 零填充）
+python scripts/check_0_3_to_0_4.py --project <项目目录> --episode NN（NN 动态位宽）
 ```
 
 ---
@@ -291,7 +292,7 @@ python scripts/check_0_4_visual.py --project <项目目录>
 
 **工具**：
 ```
-python scripts/check_0_5_producibility.py --project <项目目录> --episode NN（NN=01-99 零填充）
+python scripts/check_0_5_producibility.py --project <项目目录> --episode NN（NN 动态位宽）
 ```
 
 ---

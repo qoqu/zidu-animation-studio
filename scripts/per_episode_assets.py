@@ -2,7 +2,7 @@
 import sys, re, json, os, glob, argparse
 from pathlib import Path
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
-from common import get_episode_count
+from common import get_episode_count, ep_pad
 
 ap = argparse.ArgumentParser(description='Stage 0.3b per-episode asset picking')
 ap.add_argument('--project', required=True, help='项目目录')
@@ -95,35 +95,35 @@ def extract_asset_ids(text):
 os.makedirs(OUT_DIR, exist_ok=True)
 
 for ep in range(1, EP_COUNT + 1):
-    ep_path = f'{PROJ}/episodes/第{ep:02d}集.md'
+    ep_path = f'{PROJ}/episodes/第{ep_pad(ep, PROJ)}集.md'
     if not os.path.exists(ep_path):
-        print(f'EP{ep:02d}: 文件不存在，跳过')
+        print(f'EP{ep_pad(ep, PROJ)}: 文件不存在，跳过')
         continue
-    
+
     text = open(ep_path, 'r', encoding='utf-8').read()
     chars, scenes, props = extract_asset_ids(text)
-    
+
     manifest = {
-        'episode': f'{ep:02d}',
+        'episode': f'{ep_pad(ep, PROJ)}',
         'characters': chars,
         'scenes': scenes,
         'props': props,
         'total': len(chars) + len(scenes) + len(props)
     }
-    
-    out_path = f'{OUT_DIR}/{PROJ.split(chr(92))[-1]}_ep{ep:02d}_assets.json'
+
+    out_path = f'{OUT_DIR}/{PROJ.split(chr(92))[-1]}_ep{ep_pad(ep, PROJ)}_assets.json'
     # 简化文件名
-    out_path = f'{OUT_DIR}/ep{ep:02d}_assets.json'
+    out_path = f'{OUT_DIR}/ep{ep_pad(ep, PROJ)}_assets.json'
     with open(out_path, 'w', encoding='utf-8') as f:
         json.dump(manifest, f, ensure_ascii=False, indent=2)
-    print(f'EP{ep:02d}: 角色{chars} 场景{scenes} 道具{props} → {out_path.split(chr(92))[-1]}')
+    print(f'EP{ep_pad(ep, PROJ)}: 角色{chars} 场景{scenes} 道具{props} → {out_path.split(chr(92))[-1]}')
 
 # ---- 4. 汇总 ----
 print('\n===== 0.3b 汇总 =====')
 total_assets = 0
 for ep in range(1, EP_COUNT + 1):
-    m = json.load(open(f'{OUT_DIR}/ep{ep:02d}_assets.json', 'r', encoding='utf-8'))
-    print(f'EP{ep:02d}: {m["total"]} 资产 (角色{m["characters"]} 场景{m["scenes"]} 道具{m["props"]})')
+    m = json.load(open(f'{OUT_DIR}/ep{ep_pad(ep, PROJ)}_assets.json', 'r', encoding='utf-8'))
+    print(f'EP{ep_pad(ep, PROJ)}: {m["total"]} 资产 (角色{m["characters"]} 场景{m["scenes"]} 道具{m["props"]})')
     total_assets += m['total']
 print(f'\n总计: {total_assets} 资产条目')
 print('===== 0.3b 完成 =====')

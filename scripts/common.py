@@ -225,3 +225,33 @@ def get_episode_count(project_dir: str | Path) -> int:
     text = plan.read_text("utf-8", errors="replace")
     count = len(re.findall(r"^## Episode\s+\d+", text, re.MULTILINE))
     return max(count, 1)  # 至少 1 集
+
+
+# ── 集号位宽规范 ──
+# 集号格式化统一定入口：NN=01-99 两位宽，100+ 三位宽。
+# 位置：文件名、ID 编号、表格列、报告行 —— 一律用 ep_pad()，禁散点写 :02d / .zfill(2)。
+#
+# 背景：项目初期 10-30 集 :02d 不出问题。100+ 集时第 100 集被排到第 10 集前（字典序），
+#       文件名/资产 ID 排序乱套。ep_pad() 动态算位宽消除这个隐患。
+#
+# 用法：
+#   from common import ep_pad
+#   ep_pad(7, project_dir)          -> "07"   (10-99 集项目)
+#   ep_pad(7, project_dir)          -> "007"  (100-999 集项目)
+#   ep_pad(7)                       -> "07"   (兼容调用，按 99 集上限算)
+def ep_pad(n: int, project_dir: str | Path | None = None) -> str:
+    """集号补零到当前项目位宽。
+
+    Args:
+        n: 集号 (1-based)
+        project_dir: 项目根目录；None 时按 99 集上限算（两位宽）
+
+    Returns:
+        补零后的字符串。10-99 集项目 → 两位宽，100-999 集 → 三位宽。
+    """
+    if project_dir is None:
+        max_ep = 99
+    else:
+        max_ep = get_episode_count(project_dir)
+    width = max(2, len(str(max_ep)))
+    return str(n).zfill(width)
