@@ -23,6 +23,7 @@ from compile_common import (  # noqa: E402
     load_prompt_template,
     fill_template,
     character_prompt_path,
+    load_style_baseline_kwargs,  # v4.0.32 美术基底注入
 )
 
 
@@ -32,6 +33,7 @@ def build_character_prompt(
     project_style: str,
     visual_style: str,
     all_char_assets: list | None = None,
+    project_dir: str | Path | None = None,
 ) -> str:
     """构造单个角色提示词文本 v2.0
 
@@ -133,6 +135,7 @@ def build_character_prompt(
         differentiation_check=differentiation_check,
         integrated_character_description=integrated_character_description,
         project_style=f"{project_style}；视觉风格：{visual_style}",
+        **load_style_baseline_kwargs(project_dir, "character") if project_dir else {},
     )
 
 
@@ -433,6 +436,7 @@ def main() -> int:
         content = build_character_prompt(
             source_parsed, ca, project_style, visual_style,
             all_char_assets=char_assets,
+            project_dir=project,
         )
         out_path = out_dir / character_prompt_path(project, ca["asset_id"]).name
         out_path.write_text(content, encoding="utf-8")

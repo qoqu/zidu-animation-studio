@@ -87,6 +87,7 @@ from compile_common import (  # noqa: E402
     load_prompt_template,
     fill_template,
     scene_prompt_path,
+    load_style_baseline_kwargs,  # v4.0.32 美术基底注入
 )
 
 
@@ -96,6 +97,8 @@ def build_scene_prompt(
     project_style: str,
     visual_style: str,
     complexity: str = "standard",
+    project_dir: str | Path | None = None,
+    genre: str = "现代都市",
 ) -> str:
     """构造单个场景提示词文本 v2.0
 
@@ -188,6 +191,8 @@ def build_scene_prompt(
         background_details=bg,
         mood_and_lighting=mood_lighting,
         style_and_rendering=project_style,
+        genre=genre,
+        **load_style_baseline_kwargs(project_dir, "scene") if project_dir else {},
     )
     # 用 complexity 调整后的 composition 替换模板默认段
     filled = filled.replace(
@@ -659,6 +664,12 @@ def main() -> int:
     spec = read_json(project / "ctl" / "project_spec.json")
     project_style = spec.get("style", {}).get("visual", "")
     visual_style = spec.get("style", {}).get("color", "")
+    # v4.0.32: 读取 genre 显示值（修复 '修仙题材' 历史硬编码污染问题）
+    genre_obj = spec.get("genre", {})
+    if isinstance(genre_obj, dict):
+        genre_display = genre_obj.get("freq") or "现代都市"
+    else:
+        genre_display = str(genre_obj) if genre_obj else "现代都市"
 
     # v4.0.25：优先用 style_baseline 的 scene_prefix，回退到 style.visual
     baseline_id = spec.get("style_baseline")
@@ -703,6 +714,8 @@ def main() -> int:
             content = build_scene_prompt(
                 source_parsed, sa, project_style, visual_style,
                 complexity=scene_complexity,
+                project_dir=project,
+                genre=genre_display,
             )
             out_path = out_dir / scene_prompt_path(project, scene_id).name
             out_path.write_text(content, encoding="utf-8")

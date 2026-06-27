@@ -20,6 +20,7 @@ from compile_common import (  # noqa: E402
     make_prop_id,
     load_prompt_template,
     fill_template,
+    load_style_baseline_kwargs,  # v4.0.32 美术基底注入
 )
 
 
@@ -125,7 +126,77 @@ def _extract_prop_dimensions_old(description: str, name: str) -> dict:
     return dims
 
 
-def build_prop_prompt(asset: dict, source: dict) -> str:
+# v4.0.32: LLM 抽取 4 维度（治本：不被 source.md 描述格式限制）
+def _extract_prop_dimensions_llm(description: str, name: str, project_dir: str | Path | None = None) -> dict:
+    """
+    用 LLM 从 source 外观描述中抽取 4 个维度（material / shape / visual_anchor / environment）。
+    fallback：LLM 不可用 → 调老格式关键词匹配 → 兑底默认值。
+    """
+    import json
+    import os
+    import re
+
+    dims = {
+        "material": "",
+        "shape": "",
+        "visual_anchor": "",
+        "environment": "",
+    }
+
+    api_key = os.environ.get("DASHSCOPE_API_KEY", "")
+    if not api_key:
+        # 无 API key → fallback 老格式
+        return _extract_prop_dimensions_old(description, name)
+
+    system = (
+        "你是一个动漫道具描述抽取助手。根据用户提供的“道具名称”和“外观描述”，"
+        "抽取并输出 4 个维度：material（材质色泽）、shape（造型与状态）、visual_anchor（视觉锚点，必须可识别）、environment（环境与光影）。"
+        "输出必须是合法 JSON，键名固定为 material / shape / visual_anchor / environment，值为中文短句。慎防遗漏信息（如“散发着刺鼻麝香气味的荷包” → 材质“锦缎＋参股药末气味”、锚点“荷包收口抽绳与蝴蝶兰花纹”）。"
+    )
+    user_prompt = (
+        f"道具名称：{name}\n"
+        f"外观描述：{description}\n\n"
+        "输出 JSON："
+    )
+
+    try:
+        from openai import OpenAI
+        client = OpenAI(
+            api_key=api_key,
+            base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
+        )
+        resp = client.chat.completions.create(
+            model="qwen3.7-plus-2026-05-26",
+            messages=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": user_prompt},
+            ],
+            temperature=0.3,
+            max_tokens=500,
+        )
+        content = resp.choices[0].message.content.strip()
+        # 去掉可能的 ```json ... ``` 包装
+        content = re.sub(r"^```(?:json)?\s*", "", content)
+        content = re.sub(r"\s*```$", "", content)
+        parsed = json.loads(content)
+        for k in dims:
+            v = parsed.get(k, "").strip()
+            if v:
+                dims[k] = v
+        # 任一维度空 → 兑老格式填充
+        if not all(dims.values()):
+            fallback = _extract_prop_dimensions_old(description, name)
+            for k in dims:
+                if not dims[k]:
+                    dims[k] = fallback[k]
+    except Exception as e:
+        print(f"WARN LLM 抽取道具维度失败，兑底老格式：{e}")
+        return _extract_prop_dimensions_old(description, name)
+
+    return dims
+
+
+def build_prop_prompt(asset: dict, source: dict, project_dir: str | Path | None = None) -> str:
     """从 source 数据生成单个道具 prompt。"""
     asset_id = asset["asset_id"]
     name = asset["name"]
@@ -136,7 +207,7 @@ def build_prop_prompt(asset: dict, source: dict) -> str:
     if not description:
         return f"# {asset_id} {name}\n\n（缺少 source 描述）\n"
 
-    dims = _extract_prop_dimensions(description, name)
+    dims = _extract_prop_dimensions_llm(description, name, project_dir)
 
     template = load_prompt_template("prop_key_visual.md")
     prompt = fill_template(
@@ -150,6 +221,7 @@ def build_prop_prompt(asset: dict, source: dict) -> str:
         visual_anchor=dims["visual_anchor"] or "未指定",
         environment_and_lighting=dims["environment"] or "中性灰背景，单光源柔光，主体居中",
         style_and_rendering="电影质感，参考帧风格，真实材质表现，写实质感，柔和打光，景深适中",
+        **load_style_baseline_kwargs(project_dir, "prop") if project_dir else {},
     )
 
     return prompt
@@ -162,7 +234,7 @@ def compile_props(project_path: Path, source: dict, manifest: dict) -> list[dict
         if asset["type"] != "prop":
             continue
 
-        prompt_text = build_prop_prompt(asset, source)
+        prompt_text = build_prop_prompt(asset, source, project_path)
         if prompt_text.startswith("# ") and "缺少" in prompt_text:
             continue
 

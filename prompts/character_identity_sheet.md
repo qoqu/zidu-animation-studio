@@ -77,4 +77,14 @@
 不改变角色物种、身份、年龄层、服饰结构和核心视觉锚点。
 
 项目风格：{project_style}
+
+═══════════════════════════════════════════════════
+第九阶段：美术基底注入（v4.0.32 新增；自动消费 project_spec.style_baseline）
+═══════════════════════════════════════════════════
+基底风格前缀：{style_prefix}
+场景/角色共用补充：{scene_supplement}
+全局风格后缀：{style_suffix}
+全局反冲突后缀：{global_suffix}
+风格负向提示：{style_negative}
+反冲突负向：{global_negative_anti_conflict}
 ```

@@ -860,3 +860,68 @@ def get_character_brief(char_id: str, project: Path, manifest: dict, studio_root
             brief_parts.append(val)
     return "，".join(brief_parts)
 
+
+
+# ─────────────────────────────────────────────────────────────
+# v4.0.32 新增：美术基底注入（消费 project_spec.style_baseline）
+# ─────────────────────────────────────────────────────────────
+def load_style_baseline_kwargs(project_dir: str | Path, asset_type: str = "character") -> dict[str, str]:
+    """从 project_spec.json 读 style_baseline，注入到 3 个 prompt 模板末尾。
+
+    Args:
+        project_dir: 项目根目录
+        asset_type: 'character' / 'scene' / 'prop'（决定是否用 scene_supplement）
+
+    Returns:
+        6 个 kwarg dict：{style_prefix, scene_supplement, style_suffix, global_suffix, style_negative, global_negative_anti_conflict}
+        任何字段缺失都返回空字符串（兼容降级）
+    """
+    project_dir = Path(project_dir)
+    result = {
+        "style_prefix": "",
+        "scene_supplement": "",
+        "style_suffix": "",
+        "global_suffix": "",
+        "style_negative": "",
+        "global_negative_anti_conflict": "",
+    }
+
+    # 1. 读 project_spec.json
+    spec_path = project_dir / "ctl" / "project_spec.json"
+    if not spec_path.exists():
+        return result
+    try:
+        spec = read_json(spec_path)
+    except Exception:
+        return result
+    style_baseline_id = spec.get("style_baseline", "")
+    if not style_baseline_id:
+        return result
+
+    # 2. 读 style_baselines.json
+    sb_path = ROOT / "prompts" / "_style_baselines" / "style_baselines.json"
+    if not sb_path.exists():
+        return result
+    try:
+        sb = read_json(sb_path)
+    except Exception:
+        return result
+
+    baselines = sb.get("baselines", {})
+    bl = baselines.get(style_baseline_id, {})
+    if not bl:
+        return result
+
+    # 3. 填 6 个字段
+    result["style_prefix"] = bl.get("prefix", "")
+    result["style_negative"] = bl.get("negative", "")
+    if asset_type == "scene":
+        result["scene_supplement"] = bl.get("scene_supplement", "")
+    else:
+        # 角色/道具也用 scene_supplement（场景基底对角色/道具同样适用）
+        result["scene_supplement"] = bl.get("scene_supplement", "")
+
+    result["global_suffix"] = sb.get("global_suffix", "")
+    result["global_negative_anti_conflict"] = sb.get("global_negative_anti_conflict", "")
+
+    return result
