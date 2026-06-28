@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -8,14 +9,20 @@ import (
 	"github.com/go-chi/chi/v5"
 	"zidu-animation-studio-v5/backend/internal/asset"
 	"zidu-animation-studio-v5/backend/internal/connection"
+	"zidu-animation-studio-v5/backend/internal/history"
 	"zidu-animation-studio-v5/backend/internal/node"
 )
 
 type NodeHandler struct {
-	store *node.Store
+	store   *node.Store
+	history *history.Store
 }
 
 func NewNodeHandler(s *node.Store) *NodeHandler { return &NodeHandler{store: s} }
+
+// WithHistory attaches a history.Store so the handler can record
+// every mutation (create/update/delete) for undo/redo.
+func (h *NodeHandler) WithHistory(hs *history.Store) *NodeHandler { h.history = hs; return h }
 
 func (h *NodeHandler) Routes() http.Handler {
 	r := chi.NewRouter()
@@ -25,6 +32,37 @@ func (h *NodeHandler) Routes() http.Handler {
 	r.Patch("/{id}", h.update)
 	r.Delete("/{id}", h.delete)
 	return r
+}
+
+// recordHistory best-effort records a history action; failures are
+// swallowed because losing a single history entry is far less harmful
+// than failing the originating mutation.
+func (h *NodeHandler) recordHistory(ctx context.Context, actionType history.ActionType, projectID, targetID string, before, after map[string]interface{}) {
+	if h.history == nil {
+		return
+	}
+	_, _ = h.history.Record(ctx, history.Action{
+		ProjectID:  projectID,
+		ActionType: actionType,
+		TargetID:   targetID,
+		Before:     before,
+		After:      after,
+	})
+}
+
+// nodeToMap marshals a node struct to a map[string]interface{} via JSON
+// round-trip, suitable for storing in history before/after snapshots.
+func nodeToMap(n *node.Node) map[string]interface{} {
+	if n == nil {
+		return nil
+	}
+	raw, err := json.Marshal(n)
+	if err != nil {
+		return nil
+	}
+	var out map[string]interface{}
+	_ = json.Unmarshal(raw, &out)
+	return out
 }
 
 func (h *NodeHandler) list(w http.ResponseWriter, r *http.Request) {
@@ -63,6 +101,7 @@ func (h *NodeHandler) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, err)
 		return
 	}
+	h.recordHistory(r.Context(), history.ActionCreateNode, n.ProjectID, n.ID, nil, nodeToMap(n))
 	writeJSON(w, http.StatusCreated, n)
 }
 
@@ -85,7 +124,9 @@ func (h *NodeHandler) update(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	n, err := h.store.Update(r.Context(), chi.URLParam(r, "id"), in)
+	id := chi.URLParam(r, "id")
+	before, _ := h.store.Get(r.Context(), id)
+	n, err := h.store.Update(r.Context(), id, in)
 	if err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, node.ErrNotFound) {
@@ -94,11 +135,22 @@ func (h *NodeHandler) update(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, err)
 		return
 	}
+	var beforeMap map[string]interface{}
+	if before != nil {
+		beforeMap = nodeToMap(before)
+	}
+	h.recordHistory(r.Context(), history.ActionUpdateNode, n.ProjectID, n.ID, beforeMap, nodeToMap(n))
 	writeJSON(w, http.StatusOK, n)
 }
 
 func (h *NodeHandler) delete(w http.ResponseWriter, r *http.Request) {
-	if err := h.store.Delete(r.Context(), chi.URLParam(r, "id")); err != nil {
+	id := chi.URLParam(r, "id")
+	before, _ := h.store.Get(r.Context(), id)
+	if before == nil {
+		writeError(w, http.StatusNotFound, node.ErrNotFound)
+		return
+	}
+	if err := h.store.Delete(r.Context(), id); err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, node.ErrNotFound) {
 			status = http.StatusNotFound
@@ -106,6 +158,7 @@ func (h *NodeHandler) delete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, err)
 		return
 	}
+	h.recordHistory(r.Context(), history.ActionDeleteNode, before.ProjectID, id, nodeToMap(before), nil)
 	w.WriteHeader(http.StatusNoContent)
 }
 

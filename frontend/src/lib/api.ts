@@ -137,3 +137,36 @@ export const NODE_META: Record<NodeType, { label: string; color: string; icon: s
   subtitles: { label: "字幕", color: "#a855f7", icon: "💬" },
   concatenate: { label: "视频拼接", color: "#ef4444", icon: "🔗" },
 };
+
+// === History (undo/redo) — ARCHITECTURE 8.7 ===
+export type HistoryActionType =
+  | "create_node" | "update_node" | "delete_node"
+  | "create_connection" | "delete_connection"
+  | "update_asset" | "update_state";
+
+export type HistoryAction = {
+  id: string;
+  project_id: string;
+  action_type: HistoryActionType;
+  target_id: string;
+  before: Record<string, unknown>;
+  after: Record<string, unknown>;
+  timestamp: string;
+  user_id?: string;
+  cursor: number;
+};
+
+export type StackView = {
+  undo: HistoryAction[];
+  redo: HistoryAction[];
+  cursor: number;
+};
+
+export const History = {
+  list: (projectId: string) =>
+    http<StackView>("GET", `/projects/${projectId}/history`),
+  undo: (projectId: string) =>
+    http<StackView>("POST", `/projects/${projectId}/history/undo`),
+  redo: (projectId: string) =>
+    http<StackView>("POST", `/projects/${projectId}/history/redo`),
+};

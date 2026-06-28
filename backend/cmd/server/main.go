@@ -14,6 +14,7 @@ import (
 	"zidu-animation-studio-v5/backend/internal/asset"
 	"zidu-animation-studio-v5/backend/internal/config"
 	"zidu-animation-studio-v5/backend/internal/connection"
+	"zidu-animation-studio-v5/backend/internal/history"
 	"zidu-animation-studio-v5/backend/internal/node"
 	"zidu-animation-studio-v5/backend/internal/project"
 	"zidu-animation-studio-v5/backend/internal/storage"
@@ -37,6 +38,7 @@ func main() {
 	nodeStore := node.NewStore(store.DB())
 	connectionStore := connection.NewStore(store.DB())
 	assetStore := asset.NewStore(store.DB())
+	historyStore := history.NewStore(store.DB())
 
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
@@ -45,6 +47,7 @@ func main() {
 			Node:       nodeStore,
 			Connection: connectionStore,
 			Asset:      assetStore,
+			History:    historyStore,
 			StorageDir: cfg.StorageDir,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,

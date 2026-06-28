@@ -51,6 +51,11 @@ type Store struct{ db *sql.DB }
 
 func NewStore(db *sql.DB) *Store { return &Store{db: db} }
 
+// DB exposes the underlying handle for callers that need to run raw
+// SQL outside the Store's CRUD surface (e.g. the history package
+// re-inserting a tombstoned connection).
+func (s *Store) DB() *sql.DB { return s.db }
+
 func (s *Store) Create(ctx context.Context, in CreateInput) (*Connection, error) {
 	if !IsValid(in.ConnectionType) {
 		return nil, fmt.Errorf("%w: %q", ErrInvalidType, in.ConnectionType)

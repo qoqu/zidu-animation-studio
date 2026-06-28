@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/cors"
 	"zidu-animation-studio-v5/backend/internal/asset"
 	"zidu-animation-studio-v5/backend/internal/connection"
+	"zidu-animation-studio-v5/backend/internal/history"
 	"zidu-animation-studio-v5/backend/internal/node"
 	"zidu-animation-studio-v5/backend/internal/project"
 )
@@ -17,6 +18,7 @@ type Deps struct {
 	Node        *node.Store
 	Connection  *connection.Store
 	Asset       *asset.Store
+	History     *history.Store
 	StorageDir  string
 }
 
@@ -45,9 +47,19 @@ func NewRouter(d Deps) http.Handler {
 		r.Mount("/storage", NewStorageHandler(d.StorageDir))
 	}
 
+	// History handler is shared by ProjectHandler (mounted at /{id}/history).
+	projectHandler := NewProjectHandler(d.Project)
+	if d.History != nil {
+		projectHandler.MountHistory(NewHistoryHandler(d.History, d.Node, d.Connection, d.Asset).Routes())
+	}
+
 	r.Route("/api/v1", func(r chi.Router) {
-		r.Mount("/projects", NewProjectHandler(d.Project).Routes())
-		r.Mount("/nodes", NewNodeHandler(d.Node).Routes())
+		r.Mount("/projects", projectHandler.Routes())
+		nodeHandler := NewNodeHandler(d.Node)
+		if d.History != nil {
+			nodeHandler.WithHistory(d.History)
+		}
+		r.Mount("/nodes", nodeHandler.Routes())
 		r.Mount("/connections", NewConnectionHandler(d.Connection).Routes())
 		r.Mount("/assets", NewAssetHandler(d.Asset).Routes())
 	})

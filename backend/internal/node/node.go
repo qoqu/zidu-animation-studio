@@ -82,6 +82,12 @@ type Store struct{ db *sql.DB }
 
 func NewStore(db *sql.DB) *Store { return &Store{db: db} }
 
+// DB exposes the underlying handle for callers that need to run raw
+// SQL outside the Store's CRUD surface (e.g. the history package
+// re-inserting a tombstoned node). Use sparingly; prefer adding a
+// Store method when the query is reusable.
+func (s *Store) DB() *sql.DB { return s.db }
+
 func (s *Store) Create(ctx context.Context, in CreateInput) (*Node, error) {
 	if !IsValid(in.Type) {
 		return nil, fmt.Errorf("%w: %q", ErrInvalidType, in.Type)

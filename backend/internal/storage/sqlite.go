@@ -3,6 +3,8 @@ package storage
 import (
 	"database/sql"
 	"fmt"
+	"log"
+	"strings"
 
 	_ "modernc.org/sqlite"
 )
@@ -88,9 +90,11 @@ CREATE TABLE IF NOT EXISTS history_actions (
     after_json TEXT NOT NULL DEFAULT '{}',
     timestamp TIMESTAMP NOT NULL,
     user_id TEXT NOT NULL DEFAULT '',
+    cursor INTEGER NOT NULL DEFAULT 0,
     FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_history_project ON history_actions(project_id, timestamp);
+CREATE INDEX IF NOT EXISTS idx_history_cursor ON history_actions(project_id, cursor);
 
 CREATE TABLE IF NOT EXISTS chat_sessions (
     id TEXT PRIMARY KEY,
@@ -132,7 +136,49 @@ func Open(dbPath string) (*Store, error) {
 	if _, err := db.Exec(schema); err != nil {
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
+	if err := migrate(db); err != nil {
+		return nil, fmt.Errorf("migrate: %w", err)
+	}
 	return &Store{db: db}, nil
+}
+
+// migrate applies idempotent ALTERs for any column that may be missing
+// on an existing database file (the schema string only fires when the
+// table itself does not exist). The C5 history stack added the
+// `cursor` column after the v5-init tag, so we ensure it here.
+func migrate(db *sql.DB) error {
+	if err := ensureColumn(db, "history_actions", "cursor",
+		"INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	return nil
+}
+
+func ensureColumn(db *sql.DB, table, column, decl string) error {
+	rows, err := db.Query(fmt.Sprintf("PRAGMA table_info(%s)", table))
+	if err != nil {
+		return fmt.Errorf("pragma %s: %w", table, err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull, pk int
+		var dfltValue sql.NullString
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dfltValue, &pk); err != nil {
+			return err
+		}
+		if name == column {
+			return nil
+		}
+	}
+	stmt := fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", table, column, decl)
+	log.Printf("storage.migrate: %s", stmt)
+	_, err = db.Exec(stmt)
+	if err != nil && !strings.Contains(err.Error(), "duplicate column name") {
+		return fmt.Errorf("alter %s add %s: %w", table, column, err)
+	}
+	return nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }

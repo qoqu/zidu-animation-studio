@@ -27,3 +27,5 @@ build/
 
 .env
 move-to-v5.ps1
+
+*.exe~

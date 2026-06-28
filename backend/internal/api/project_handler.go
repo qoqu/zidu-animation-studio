@@ -10,12 +10,17 @@ import (
 )
 
 type ProjectHandler struct {
-	store *project.Store
+	store  *project.Store
+	history http.Handler
 }
 
 func NewProjectHandler(store *project.Store) *ProjectHandler {
 	return &ProjectHandler{store: store}
 }
+
+// MountHistory attaches a sub-router (e.g. the HistoryHandler) at
+// /{id}/history. The project's {id} URL parameter is preserved.
+func (h *ProjectHandler) MountHistory(hh http.Handler) { h.history = hh }
 
 func (h *ProjectHandler) Routes() http.Handler {
 	r := chi.NewRouter()
@@ -23,6 +28,9 @@ func (h *ProjectHandler) Routes() http.Handler {
 	r.Post("/", h.create)
 	r.Get("/{id}", h.get)
 	r.Delete("/{id}", h.delete)
+	if h.history != nil {
+		r.Mount("/{id}/history", h.history)
+	}
 	return r
 }
 
