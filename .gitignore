@@ -29,3 +29,7 @@ build/
 move-to-v5.ps1
 
 *.exe~
+
+# Verify scripts (run ad-hoc; not part of the build)
+_verify_tmp/
+backend/_server.err

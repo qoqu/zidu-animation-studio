@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS projects (
     source_ref TEXT NOT NULL DEFAULT '',
     style_baseline_id TEXT NOT NULL DEFAULT '',
     root_dir TEXT NOT NULL,
+    default_model_keys_json TEXT NOT NULL DEFAULT '{}',
     created_at TIMESTAMP NOT NULL,
     updated_at TIMESTAMP NOT NULL
 );
@@ -33,6 +34,7 @@ CREATE TABLE IF NOT EXISTS nodes (
     width REAL NOT NULL DEFAULT 200,
     height REAL NOT NULL DEFAULT 100,
     metadata_json TEXT NOT NULL DEFAULT '{}',
+    model_key TEXT NOT NULL DEFAULT '',
     created_at TIMESTAMP NOT NULL,
     updated_at TIMESTAMP NOT NULL,
     FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
@@ -146,9 +148,21 @@ func Open(dbPath string) (*Store, error) {
 // on an existing database file (the schema string only fires when the
 // table itself does not exist). The C5 history stack added the
 // `cursor` column after the v5-init tag, so we ensure it here.
+// The C6 model_key routing added:
+//   - projects.default_model_keys_json
+//   - nodes.model_key
+// (both nullable with sensible defaults; safe to add post-hoc).
 func migrate(db *sql.DB) error {
 	if err := ensureColumn(db, "history_actions", "cursor",
 		"INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	if err := ensureColumn(db, "projects", "default_model_keys_json",
+		"TEXT NOT NULL DEFAULT '{}'"); err != nil {
+		return err
+	}
+	if err := ensureColumn(db, "nodes", "model_key",
+		"TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
 	return nil

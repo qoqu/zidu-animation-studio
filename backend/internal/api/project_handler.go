@@ -27,6 +27,7 @@ func (h *ProjectHandler) Routes() http.Handler {
 	r.Get("/", h.list)
 	r.Post("/", h.create)
 	r.Get("/{id}", h.get)
+	r.Patch("/{id}", h.patch)
 	r.Delete("/{id}", h.delete)
 	if h.history != nil {
 		r.Mount("/{id}/history", h.history)
@@ -63,6 +64,31 @@ func (h *ProjectHandler) create(w http.ResponseWriter, r *http.Request) {
 func (h *ProjectHandler) get(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	p, err := h.store.Get(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, project.ErrNotFound) {
+			writeError(w, http.StatusNotFound, err)
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+// patch is the partial update for projects. Today only
+// default_model_keys is supported (titles, descriptions, source
+// refs etc. are intentionally immutable post-create to keep the
+// audit trail clean). The handler decodes the same shape as
+// project.UpdateInput; nil fields are left untouched on the
+// server side.
+func (h *ProjectHandler) patch(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var in project.UpdateInput
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	p, err := h.store.Update(r.Context(), id, in)
 	if err != nil {
 		if errors.Is(err, project.ErrNotFound) {
 			writeError(w, http.StatusNotFound, err)

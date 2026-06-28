@@ -3,6 +3,7 @@ package project
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -13,23 +14,40 @@ import (
 var ErrNotFound = errors.New("project not found")
 
 type Project struct {
-	ID              string    `json:"id"`
-	Title           string    `json:"title"`
-	Description     string    `json:"description"`
-	SourceType      string    `json:"source_type"`
-	SourceRef       string    `json:"source_ref"`
-	StyleBaselineID string    `json:"style_baseline_id"`
-	RootDir         string    `json:"root_dir"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	ID              string            `json:"id"`
+	Title           string            `json:"title"`
+	Description     string            `json:"description"`
+	SourceType      string            `json:"source_type"`
+	SourceRef       string            `json:"source_ref"`
+	StyleBaselineID string            `json:"style_baseline_id"`
+	RootDir         string            `json:"root_dir"`
+	// DefaultModelKeys is the per-project model fallback. Keys are
+	// capability class strings ("image", "video", "llm", "audio")
+	// or capability names ("text2image", "i2i", "t2v", "chat") —
+	// capability-class lookups are exact, capability-name lookups
+	// fall through to the class. Values are provider keys
+	// ("type:vendor:model", e.g. "image:dashscope:qwen-image-plus").
+	// Consulted by provider.ResolveModelKey when a node has no
+	// ModelKey of its own.
+	DefaultModelKeys map[string]string `json:"default_model_keys"`
+	CreatedAt        time.Time         `json:"created_at"`
+	UpdatedAt        time.Time         `json:"updated_at"`
 }
 
 type CreateInput struct {
-	Title           string `json:"title"`
-	Description     string `json:"description"`
-	SourceType      string `json:"source_type"`
-	SourceRef       string `json:"source_ref"`
-	StyleBaselineID string `json:"style_baseline_id"`
+	Title            string            `json:"title"`
+	Description      string            `json:"description"`
+	SourceType       string            `json:"source_type"`
+	SourceRef        string            `json:"source_ref"`
+	StyleBaselineID  string            `json:"style_baseline_id"`
+	DefaultModelKeys map[string]string `json:"default_model_keys"`
+}
+
+// UpdateInput is the partial update for a project. Today only
+// DefaultModelKeys is mutable. Add *string / *map fields here
+// when titles etc. become editable post-create.
+type UpdateInput struct {
+	DefaultModelKeys *map[string]string `json:"default_model_keys,omitempty"`
 }
 
 type Store struct {
@@ -45,6 +63,10 @@ func (s *Store) Create(ctx context.Context, in CreateInput) (*Project, error) {
 	if in.SourceType == "" {
 		in.SourceType = "original"
 	}
+	if in.DefaultModelKeys == nil {
+		in.DefaultModelKeys = map[string]string{}
+	}
+	dmJSON, _ := json.Marshal(in.DefaultModelKeys)
 	now := time.Now().UTC()
 	p := &Project{
 		ID:              uuid.NewString(),
@@ -54,13 +76,14 @@ func (s *Store) Create(ctx context.Context, in CreateInput) (*Project, error) {
 		SourceRef:       in.SourceRef,
 		StyleBaselineID: in.StyleBaselineID,
 		RootDir:         fmt.Sprintf("./data/projects/%s", uuid.NewString()),
+		DefaultModelKeys: in.DefaultModelKeys,
 		CreatedAt:       now,
 		UpdatedAt:       now,
 	}
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO projects (id, title, description, source_type, source_ref, style_baseline_id, root_dir, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		p.ID, p.Title, p.Description, p.SourceType, p.SourceRef, p.StyleBaselineID, p.RootDir, p.CreatedAt, p.UpdatedAt)
+		INSERT INTO projects (id, title, description, source_type, source_ref, style_baseline_id, root_dir, default_model_keys_json, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.ID, p.Title, p.Description, p.SourceType, p.SourceRef, p.StyleBaselineID, p.RootDir, string(dmJSON), p.CreatedAt, p.UpdatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("insert project: %w", err)
 	}
@@ -69,22 +92,27 @@ func (s *Store) Create(ctx context.Context, in CreateInput) (*Project, error) {
 
 func (s *Store) Get(ctx context.Context, id string) (*Project, error) {
 	row := s.db.QueryRowContext(ctx, `
-		SELECT id, title, description, source_type, source_ref, style_baseline_id, root_dir, created_at, updated_at
+		SELECT id, title, description, source_type, source_ref, style_baseline_id, root_dir, default_model_keys_json, created_at, updated_at
 		FROM projects WHERE id = ?`, id)
 	var p Project
-	err := row.Scan(&p.ID, &p.Title, &p.Description, &p.SourceType, &p.SourceRef, &p.StyleBaselineID, &p.RootDir, &p.CreatedAt, &p.UpdatedAt)
+	var dmRaw string
+	err := row.Scan(&p.ID, &p.Title, &p.Description, &p.SourceType, &p.SourceRef, &p.StyleBaselineID, &p.RootDir, &dmRaw, &p.CreatedAt, &p.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
+	_ = json.Unmarshal([]byte(dmRaw), &p.DefaultModelKeys)
+	if p.DefaultModelKeys == nil {
+		p.DefaultModelKeys = map[string]string{}
+	}
 	return &p, nil
 }
 
 func (s *Store) List(ctx context.Context) ([]*Project, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, title, description, source_type, source_ref, style_baseline_id, root_dir, created_at, updated_at
+		SELECT id, title, description, source_type, source_ref, style_baseline_id, root_dir, default_model_keys_json, created_at, updated_at
 		FROM projects ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
@@ -93,8 +121,13 @@ func (s *Store) List(ctx context.Context) ([]*Project, error) {
 	var out []*Project
 	for rows.Next() {
 		var p Project
-		if err := rows.Scan(&p.ID, &p.Title, &p.Description, &p.SourceType, &p.SourceRef, &p.StyleBaselineID, &p.RootDir, &p.CreatedAt, &p.UpdatedAt); err != nil {
+		var dmRaw string
+		if err := rows.Scan(&p.ID, &p.Title, &p.Description, &p.SourceType, &p.SourceRef, &p.StyleBaselineID, &p.RootDir, &dmRaw, &p.CreatedAt, &p.UpdatedAt); err != nil {
 			return nil, err
+		}
+		_ = json.Unmarshal([]byte(dmRaw), &p.DefaultModelKeys)
+		if p.DefaultModelKeys == nil {
+			p.DefaultModelKeys = map[string]string{}
 		}
 		out = append(out, &p)
 	}
@@ -111,4 +144,31 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// Update applies a partial update. Today only DefaultModelKeys is
+// supported; nil pointers are no-ops. The function returns the
+// reloaded project (with the freshly stored JSON column decoded)
+// so callers see exactly what was persisted.
+func (s *Store) Update(ctx context.Context, id string, in UpdateInput) (*Project, error) {
+	existing, err := s.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if in.DefaultModelKeys != nil {
+		existing.DefaultModelKeys = *in.DefaultModelKeys
+		if existing.DefaultModelKeys == nil {
+			existing.DefaultModelKeys = map[string]string{}
+		}
+	}
+	existing.UpdatedAt = time.Now().UTC()
+	dmJSON, _ := json.Marshal(existing.DefaultModelKeys)
+	_, err = s.db.ExecContext(ctx, `
+		UPDATE projects SET default_model_keys_json=?, updated_at=?
+		WHERE id=?`,
+		string(dmJSON), existing.UpdatedAt, id)
+	if err != nil {
+		return nil, err
+	}
+	return existing, nil
 }

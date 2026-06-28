@@ -58,6 +58,15 @@ type Node struct {
 	Position  Position               `json:"position"`
 	Size      Size                   `json:"size"`
 	Metadata  map[string]interface{} `json:"metadata"`
+	// ModelKey is the optional per-node provider override. Empty
+	// string means "use project/stage/global fallback" (see
+	// provider.ResolveModelKey). Format: "type:vendor:model",
+	// e.g. "image:dashscope:qwen-image-plus". NodeType
+	// determines which fallback layer is consulted when ModelKey
+	// is empty (e.g. a character node falls back to the
+	// project's "image" default, a script node to the "llm"
+	// default).
+	ModelKey  string                 `json:"model_key"`
 	CreatedAt time.Time              `json:"created_at"`
 	UpdatedAt time.Time              `json:"updated_at"`
 }
@@ -69,6 +78,7 @@ type CreateInput struct {
 	Position  Position               `json:"position"`
 	Size      Size                   `json:"size"`
 	Metadata  map[string]interface{} `json:"metadata"`
+	ModelKey  string                 `json:"model_key"`
 }
 
 type UpdateInput struct {
@@ -76,6 +86,12 @@ type UpdateInput struct {
 	Position *Position               `json:"position,omitempty"`
 	Size     *Size                   `json:"size,omitempty"`
 	Metadata *map[string]interface{} `json:"metadata,omitempty"`
+	// ModelKey is a *string so callers can explicitly clear it
+	// (pass "") or set a new value. Use a separate field rather
+	// than a sentinel value inside Metadata so the JSON API
+	// stays clean ("model_key": "image:dashscope:qwen-image-plus"
+	// vs "model_key": null).
+	ModelKey *string                 `json:"model_key,omitempty"`
 }
 
 type Store struct{ db *sql.DB }
@@ -109,13 +125,14 @@ func (s *Store) Create(ctx context.Context, in CreateInput) (*Node, error) {
 	n := &Node{
 		ID: uuid.NewString(), ProjectID: in.ProjectID, Type: in.Type,
 		Title: in.Title, Position: in.Position, Size: in.Size,
-		Metadata: in.Metadata, CreatedAt: now, UpdatedAt: now,
+		Metadata: in.Metadata, ModelKey: in.ModelKey,
+		CreatedAt: now, UpdatedAt: now,
 	}
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO nodes (id, project_id, type, title, position_x, position_y, width, height, metadata_json, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		INSERT INTO nodes (id, project_id, type, title, position_x, position_y, width, height, metadata_json, model_key, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		n.ID, n.ProjectID, n.Type, n.Title, n.Position.X, n.Position.Y,
-		n.Size.Width, n.Size.Height, string(metaJSON), n.CreatedAt, n.UpdatedAt)
+		n.Size.Width, n.Size.Height, string(metaJSON), n.ModelKey, n.CreatedAt, n.UpdatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("insert node: %w", err)
 	}
@@ -124,14 +141,14 @@ func (s *Store) Create(ctx context.Context, in CreateInput) (*Node, error) {
 
 func (s *Store) Get(ctx context.Context, id string) (*Node, error) {
 	row := s.db.QueryRowContext(ctx, `
-		SELECT id, project_id, type, title, position_x, position_y, width, height, metadata_json, created_at, updated_at
+		SELECT id, project_id, type, title, position_x, position_y, width, height, metadata_json, model_key, created_at, updated_at
 		FROM nodes WHERE id = ?`, id)
 	return scanNode(row)
 }
 
 func (s *Store) ListByProject(ctx context.Context, projectID string) ([]*Node, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, project_id, type, title, position_x, position_y, width, height, metadata_json, created_at, updated_at
+		SELECT id, project_id, type, title, position_x, position_y, width, height, metadata_json, model_key, created_at, updated_at
 		FROM nodes WHERE project_id = ? ORDER BY created_at ASC`, projectID)
 	if err != nil {
 		return nil, err
@@ -165,13 +182,16 @@ func (s *Store) Update(ctx context.Context, id string, in UpdateInput) (*Node, e
 	if in.Metadata != nil {
 		existing.Metadata = *in.Metadata
 	}
+	if in.ModelKey != nil {
+		existing.ModelKey = *in.ModelKey
+	}
 	existing.UpdatedAt = time.Now().UTC()
 	metaJSON, _ := json.Marshal(existing.Metadata)
 	_, err = s.db.ExecContext(ctx, `
-		UPDATE nodes SET title=?, position_x=?, position_y=?, width=?, height=?, metadata_json=?, updated_at=?
+		UPDATE nodes SET title=?, position_x=?, position_y=?, width=?, height=?, metadata_json=?, model_key=?, updated_at=?
 		WHERE id=?`,
 		existing.Title, existing.Position.X, existing.Position.Y,
-		existing.Size.Width, existing.Size.Height, string(metaJSON), existing.UpdatedAt, id)
+		existing.Size.Width, existing.Size.Height, string(metaJSON), existing.ModelKey, existing.UpdatedAt, id)
 	if err != nil {
 		return nil, err
 	}
@@ -199,7 +219,7 @@ func scanNode(s scanner) (*Node, error) {
 	var metaRaw string
 	err := s.Scan(&n.ID, &n.ProjectID, &n.Type, &n.Title,
 		&n.Position.X, &n.Position.Y, &n.Size.Width, &n.Size.Height,
-		&metaRaw, &n.CreatedAt, &n.UpdatedAt)
+		&metaRaw, &n.ModelKey, &n.CreatedAt, &n.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
