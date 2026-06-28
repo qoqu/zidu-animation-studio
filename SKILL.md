@@ -82,6 +82,30 @@ python -c "from scripts.stage0_rules import style_baseline_gate_check; print(sty
 
 花钱的项（模型审计 test shot、风格锚点 test shot）可延后到出图前再执行。初评不是门禁，是帮定位的雷达。
 
+### v4.0.32 — 基底注入修复（3 模板+4 脚本+LLM 抽维度）
+
+v4.0.31 把基底锁定前移至 Stage 0.0，但 Stage 3 母图生成的 3 个 prompt 模板**没有真正消费基底**。v4.0.32 治本：
+
+- **3 模板末尾加 6 占位符**（由 `load_style_baseline_kwargs()` 注入）：
+  - `character_identity_sheet.md` 第十阶段末尾
+  - `scene_key_visual.md` 第九段末尾
+  - `prop_key_visual.md` 新段末尾
+  - 占位符：`{style_prefix}` `{scene_supplement}` `{style_suffix}` `{global_suffix}` `{style_negative}` `{global_negative_anti_conflict}`
+- **3 模板修真硬编码 → 变量化**：
+  - 修真题材 → `{genre}` 变量（女频现代豪门/言情不再硬约束）
+  - "做序号和文字简单标注" → "仅用数字 1-6 做无文字编号"（治 qwen-image-max 中文乱码/编号跳号）
+- **4 脚本加 `load_style_baseline_kwargs()` 调用**（`scripts/compile_common.py` 暴露接口，3 个 compile 脚本消费）：
+  - `compile_character_prompts.py`
+  - `compile_scene_prompts.py`
+  - `compile_prop_prompts.py`
+  - 每个脚本把 6 个 kwargs 传给 `fill_template`
+- **prop 模板 LLM 抽维度**：`compile_prop_prompts.py` 新增 `_extract_prop_dimensions_llm()`（用 `qwen3.7-plus` 从外观抽 4 维度：材质/造型/锚点/环境），治"prop 模板简陋"根因（`source.md` 关键道具描述少 + `_extract_prop_dimensions` keyword 字典匹配失败全空）
+- **治本成果**：P01 荷包（精致刺绣荷包 + 朱红锦缎 + 金线刺绣 + 蝴蝶刺绣 + 盘扣 + 流苏 + 玛瑙挂坠）
+- **未解根因（迁 v5.0 治本）**：
+  - P03 茶杯：qwen-image-plus 强叙事模型把"红花/下毒"画成"血+药丸"
+  - S01 场景：qwen-image-plus 强叙事模型"丰富"全景图（加血+人物+文字）
+- **v4 停更声明**：v4.0.32 是 v4 最后一个修复版本。后续 prompt 治本/场景图根因问题迁到 v5.0（无限画布节点编辑器，在 `v5-init` 分支起步）。
+
 ### 剧本生成子模块（独立运行）
 
 If the user only needs script generation, not video production:

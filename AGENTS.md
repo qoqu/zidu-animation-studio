@@ -126,6 +126,7 @@
 
 ## 版本
 
+- **v4.0.32** — 基底注入修复（3 模板+4 脚本+LLM 抽维度）：3 模板末尾加 6 占位符 + 修真硬编码 → 变量化 + `load_style_baseline_kwargs()` 注入 6 kwargs + prop LLM 抽 4 维度（治"破麻袋"）。P01 荷包治本成功。**v4 停更声明**：后续问题迁 v5.0
 - **v4.0.8** — Stage 0 伪需求硬约束降级 B 方案：9 条规则统一参考值（不分档）+ 5 档时长档位元信息；check_0_2_to_0_3.py 4 visual FAIL→WARN + 6 reference 全 INFO
 - **v4.0.7** — character_profiles.md n-gram 碎片治本：adapt_novel.py 白名单过滤（+91 行）+ 6 真名恢复（4 前缀匹配 + 2 强制注入）+ 富化归 design 阶段
 - **v4.0.6** — Stage 0.2 全集骨架生成器（gen_episode_plan.py 12.4KB/219 行）+ 5 决策（时长 90s/120s、钩子选 1、集数 5 软约束、首集"只埋钩子不打脸"、adapt_novel 长人名修复）

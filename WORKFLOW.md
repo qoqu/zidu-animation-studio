@@ -929,6 +929,7 @@ python scripts\orchestrator.py examples\demo_ep01
 
 ## 版本
 
+- **v4.0.32** — 基底注入修复（3 模板+4 脚本+LLM 抽维度）：3 模板末尾加 6 占位符（style_prefix/scene_supplement/style_suffix/global_suffix/style_negative/global_negative_anti_conflict）+ 修真硬编码 → 变量化（修真题材 → {genre}；"做序号和文字" → "仅用数字 1-6 无文字编号"）+ `load_style_baseline_kwargs()` 注入 6 kwargs + prop LLM 抽 4 维度（材质/造型/锚点/环境，治"破麻袋"）。P01 荷包治本成功。**v4 停更声明**：后续问题迁 v5.0
 - **v4.0.8** — Stage 0 伪需求硬约束降级 B 方案：`stage0_rules.py` 9 条规则统一参考值（不分档，flat 单值）+ 5 档时长档位元信息（30/60/90/120/300s）；`check_0_2_to_0_3.py` 4 visual FAIL→WARN（visual_density/core_conflict/hook/metadata 反逻辑修复）+ 6 reference 全 INFO + blocking False（word_count/scene_count/solo_ratio/dialogue_count/shuang_density/hook_density）；端到端验证：测试剧本 90s 集 663 字，Layer2 11 项全 INFO，Layer3 6 项全 INFO
 - **v4.0.7** — character_profiles.md n-gram 碎片治本：`adapt_novel.py` 白名单过滤（+91 行：`_load_character_whitelist` + `_filter_characters_by_whitelist` 三段式过滤）+ 6 真名恢复（4 前缀匹配 + 2 强制注入）；character_profiles.md 重建为 design 阶段产物（5 维人设标签富字段版）；责任划分（自渡拍板 B）：adapt_novel.py 归素材提取，富化归 design 阶段
 - **v4.0.6** — Stage 0.2 全集骨架生成器：`gen_episode_plan.py`（12.4KB / 219 行）OpenAI SDK + qwen3.7-plus 后端，4 类钩子选 1（hook_suspense/crisis/mystery/twist），不固定集数（5 集软约束），90s 标准集 / 120s 首集或付费点集；5 决策（时长 30s→90s/120s、钩子每集≥3→选 1 类、集数 80→5、首集"只埋钩子不打脸"、adapt_novel 长人名修复）

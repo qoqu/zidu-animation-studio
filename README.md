@@ -288,6 +288,21 @@ python scripts\compile_sop_html.py --serve --watch
 - **PowerShell 必设段落（治本终端乱码）**：SKILL.md / stage0-sop.md / QUICKSTART.md / 用户手册"中文题字乱码"章节全部写入 `$OutputEncoding + [Console]::OutputEncoding + chcp 65001` 三行设置
 - **拆分独立 skill novel-to-manga-studio**（派生副本，不推送，跟主项目无关）：15 脚本 + config/ + rules/ + references/ 完整就位，6 道门禁端到端验证通过
 
+### v4.0.32 (基底注入修复 + 3 模板+4 脚本+LLM 抽维度)
+
+- **3 模板末尾加 6 占位符**：`{style_prefix}` `{scene_supplement}` `{style_suffix}` `{global_suffix}` `{style_negative}` `{global_negative_anti_conflict}`（character_identity_sheet.md 第十阶段 / scene_key_visual.md 第九段 / prop_key_visual.md 新段）
+- **3 模板修真硬编码 → 变量化**：
+  - 修真题材 → `{genre}` 变量（女频现代豪门/言情不再硬约束）
+  - "做序号和文字简单标注" → "仅用数字 1-6 做无文字编号"（治 qwen-image-max 中文乱码/编号跳号）
+- **`scripts/compile_common.py` 新增 `load_style_baseline_kwargs()`**：从 `config/style_baselines.json` 读取 13 套基底，返回 6 个字符串
+- **3 compile 脚本消费基底**：`compile_character_prompts.py` / `compile_scene_prompts.py` / `compile_prop_prompts.py` 调用 `load_style_baseline_kwargs` 并传 6 个 kwargs 给 `fill_template`
+- **`compile_prop_prompts.py` 新增 `_extract_prop_dimensions_llm()`**：用 `qwen3.7-plus` 从外观抽 4 维度（材质/造型/锚点/环境），治"prop 模板简陋"根因（keyword 字典匹配失败全空）
+- **P01 荷包治本成功**：精致刺绣荷包 + 朱红锦缎 + 金线刺绣 + 蝴蝶刺绣 + 盘扣 + 流苏 + 玛瑙挂坠（v4.0.32 跑图通过）
+- **未解的根因（v5.0 治本）**：
+  - P03 茶杯：qwen-image-plus 强叙事模型把"红花/下毒"画成"血+药丸"，需 source.md 改或换模型
+  - S01 场景：qwen-image-plus 强叙事模型"丰富"全景图（加血+人物+文字），需 prompt 加 negative
+- **v4 停更说明**：v4.0.32 是 v4 最后一个修复版本。后续问题迁到 v5.0 解决（v5.0 是无限画布节点编辑器，已在 v5-init 分支起步）
+
 ### v4.0.8 (Stage 0 伪需求硬约束降级 B 方案)
 - **决策**：9 条规则统一一套参考值（不分档），5 档时长档位作为元信息保留（自渡拍板 B）
 - **哲学**：既然规则降级为 INFO（不阻塞），30s/60s/long 集为什么需要"精细化"参考值？答案是统一一套才是顺"伪需求"哲学

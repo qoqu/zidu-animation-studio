@@ -212,6 +212,7 @@ python scripts\compile_sop_html.py --serve --watch
 
 ## 版本
 
+- **v4.0.32** — 基底注入修复（3 模板+4 脚本+LLM 抽维度）：3 模板末尾加 6 占位符 + 修真硬编码 → 变量化 + `load_style_baseline_kwargs()` 注入 6 kwargs + prop LLM 抽 4 维度。**v4 停更声明**：后续问题迁 v5.0
 - **v4.0.29** — `check_stage0_readiness.py` 新项目自动 init 兜底（`ctl/project_spec.json` 缺失时自动建骨架+提示填字段，老项目不受影响）+ 5 批量脚本去硬编码（`range(1, 11)` → `get_episode_count()`）+ 集号规范统一 NN=01-99
 - **v4.0.28** — beat 标签统一到 `config/beat_tags_enum.json` + 4 个固化脚本加 `--project` 参数 + 删旧脚本（`check_producibility.py` / `check_visual.py` 等）
 - **v4.0.8** — Stage 0 伪需求硬约束降级 B 方案：9 条规则统一参考值（不分档）+ 5 档时长档位元信息；check_0_2_to_0_3.py 4 visual FAIL→WARN + 6 reference 全 INFO
