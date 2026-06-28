@@ -1,0 +1,120 @@
+package stages
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"zidu-animation-studio-v5/backend/internal/provider"
+)
+
+// extractSegmentsAsMapSlice accepts either the in-process
+// type `[]map[string]interface{}` (when a Stage handed its
+// output directly to a sibling without JSON serialisation)
+// or the post-JSON type `[]interface{}` (when the engine
+// round-tripped through the Store). Returns a uniformly-
+// typed slice of maps; empty input → empty slice.
+//
+// The cost of one extra type-switch is paid on every
+// upstream read; for the volumes v5 B1 sees (one slice
+// per project) this is noise.
+func extractSegmentsAsMapSlice(v interface{}) []map[string]interface{} {
+	switch s := v.(type) {
+	case []map[string]interface{}:
+		return s
+	case []interface{}:
+		out := make([]map[string]interface{}, 0, len(s))
+		for _, item := range s {
+			if m, ok := item.(map[string]interface{}); ok {
+				out = append(out, m)
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+// llmFallbackChain is the 7-model fallback order shared by
+// Stage 0, 0.5, and 2. Mirrors v4 novel_to_source.py
+// TEXT_MODEL_FALLBACK_CHAIN. Each entry is the bare model
+// name; provider is dashscope. The chain is tried top-to-
+// bottom; the first to return a non-error wins. 403 free-
+// tier errors skip without retry (matches v4 behaviour).
+var llmFallbackChain = []string{
+	"qwen3.7-plus",
+	"qwen3.7-plus-2026-05-26",
+	"qwen3.7-max-preview",
+	"qwen3.6-plus-2026-04-02",
+	"qwen3.6-max-preview",
+	"qwen3.6-flash",
+	"qwen3.5-flash",
+}
+
+// callLLMWithFallback is the shared LLM caller used by all
+// three LLM-driven stages (Stage 0 / 0.5 / 2). It walks the
+// 7-model chain; if all dashscope models fail, it falls
+// through to the mock provider so the stage can still emit
+// a structured response. Returns (modelName, text, nil) on
+// success. modelName starts with "mock:" if the result came
+// from the mock fallback (the gate flags this so the user
+// sees the run is degraded).
+func callLLMWithFallback(ctx context.Context, systemPrompt, userPrompt string) (string, string, error) {
+	reg := provider.Default()
+	var lastErr error
+	for _, modelName := range llmFallbackChain {
+		for attempt := 0; attempt < 2; attempt++ {
+			key := provider.Key(provider.TypeLLM, "dashscope", modelName)
+			p, err := reg.Get(key)
+			if err != nil {
+				lastErr = fmt.Errorf("provider %s not registered: %w", key, err)
+				break
+			}
+			resp, err := p.Generate(ctx, provider.GenerationRequest{
+				Prompt: userPrompt,
+				Extra: map[string]interface{}{
+					"system":          systemPrompt,
+					"response_format": "json_object",
+					"max_tokens":      4096,
+					"temperature":     0.3,
+				},
+			})
+			if err == nil {
+				text, _ := resp.RawMeta["text"].(string)
+				if text != "" {
+					return modelName, text, nil
+				}
+				lastErr = fmt.Errorf("provider %s returned empty text", key)
+			} else {
+				lastErr = err
+				if strings.Contains(err.Error(), "403") {
+					break
+				}
+				if attempt == 0 {
+					continue
+				}
+			}
+		}
+	}
+
+	// All real models failed. Fall through to the mock.
+	mockKey := provider.Key(provider.TypeLLM, "mock", "mock-chat")
+	mock, err := reg.Get(mockKey)
+	if err == nil {
+		resp, err := mock.Generate(ctx, provider.GenerationRequest{
+			Prompt: userPrompt,
+			Extra: map[string]interface{}{
+				"system":          systemPrompt,
+				"response_format": "json_object",
+				"max_tokens":      4096,
+				"temperature":     0.3,
+			},
+		})
+		if err == nil {
+			text, _ := resp.RawMeta["text"].(string)
+			if text != "" {
+				return "mock:mock-chat", text, nil
+			}
+		}
+	}
+	return "", "", fmt.Errorf("all %d models + mock failed: %w", len(llmFallbackChain), lastErr)
+}

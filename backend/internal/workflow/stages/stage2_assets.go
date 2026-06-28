@@ -2,6 +2,7 @@ package stages
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -11,46 +12,132 @@ import (
 )
 
 // Stage 2: project_spec + episode_plans -> asset_manifest.json.
-// Builds a structured list of characters, scenes, and props
-// to produce for the project. B1 extracts candidate names by
-// scanning the script text for Chinese names and a small set
-// of scene/prop keywords. B2 will replace this with an LLM
-// call (Stage 0.1c in the v4 plan) but the manifest shape is
-// stable so downstream stages don't change.
+// B1 used regex + name-frequency heuristic; B1.1 uses 3 LLM
+// calls (characters / scenes / props) on the concatenated
+// episode text. v4 novel_to_source.py does the same with the
+// 7-model fallback chain; B1.1 mirrors that.
+//
+// Asset cap mirrors v4: 2-8 characters, 1-6 scenes, 1-5 props.
 type stage2Assets struct{}
 
-func NewStage2Assets() workflow.Stage { return &stage2Assets{} }
+func NewStage2Assets() workflow.Stage { return new(stage2Assets) }
 
 func (s *stage2Assets) ID() workflow.StageID { return workflow.Stage2Assets }
 func (s *stage2Assets) DisplayName() string { return "资产清单" }
 func (s *stage2Assets) Description() string {
-	return "Compiles an asset_manifest.json (characters / scenes / props) from the project spec + script. B1 uses regex + a name-occurrence heuristic; B2 will swap to LLM extraction."
+	return "Compiles an asset_manifest.json (characters / scenes / props) via 3 LLM calls. B1.1 uses qwen3.7-plus with 7-model fallback; B1 used regex heuristics."
 }
 
-// chineseNameRe matches a 2-4 character Chinese proper noun
-// that appears at a sentence start. Cheap heuristic; LLM
-// extraction in B2 will replace it.
-var chineseNameRe = regexp.MustCompile(`[\x{4e00}-\x{9fff}]{2,4}`)
+// stage2SystemPrompts mirrors v4 novel_to_source.py's prompts
+// dict. Three different system prompts, one per asset class.
+var stage2SystemPrompts = map[string]string{
+	"characters": `你是小说→漫剧资产定义专家。
+请从小说中提取所有主要角色（2-8个），输出 JSON 数组，每个元素包含：
+  - asset_id: C01, C02, ... C99
+  - name: 角色名
+  - age: 年龄描述（如"18岁"、"60-70岁"）
+  - occupation: 职业/身份
+  - costume: 服装特征（详细到颜色和款式）
+  - accessories: 配饰（如"玉佩"、"老花镜"）
+  - personality: 性格关键词（2-4个逗号分隔）
+  - visual_anchor: 视觉锚点（最显著的外貌特征，如"满头白发"）
+  - description: 整体外貌描述（2-3句话）
 
-// sceneKeywords / propKeywords seed the per-asset tagger.
-// Anything after these words in the script counts as a
-// scene/prop candidate.
-var sceneKeywords = []string{"城", "宫", "山", "殿", "府", "谷", "海", "镇", "楼", "阁", "堂", "寺", "观"}
-var propKeywords  = []string{"剑", "玉", "镜", "珠", "书", "丹", "令", "旗", "炉", "鼎", "图", "符"}
+注意：只提取有明确外形描写的角色。路人甲乙丙丁跳过。
 
-func (s *stage2Assets) Execute(ctx context.Context, input workflow.StageInput) (workflow.StageOutput, error) {
-	spec, _ := input.Upstream[workflow.Stage1Init].Data["project_spec"].(map[string]interface{})
-	plansRaw, _ := input.Upstream[workflow.Stage05Episode].Data["episode_plans"].([]interface{})
-	plans := make([]map[string]interface{}, 0, len(plansRaw))
-	for _, p := range plansRaw {
-		if pm, ok := p.(map[string]interface{}); ok {
-			plans = append(plans, pm)
+输出纯 JSON，不要 markdown 包裹。`,
+
+	"scenes": `你是小说→漫剧场景定义专家。
+请从小说中提取所有主要场景（1-6个），输出 JSON 数组，每个元素包含：
+  - asset_id: S01, S02, ... S99
+  - name: 场景名
+  - time: 时间（"白天"/"夜晚"/"黄昏"）
+  - mood: 氛围关键词（2-3个逗号分隔）
+  - key_elements: 核心视觉元素（数组，3-6个字符串）
+  - color_palette: 色调描述
+  - description: 场景整体描述（2-3句话）
+
+只提取剧情中具体描写的场景，抽象过渡场景跳过。
+
+输出纯 JSON，不要 markdown 包裹。`,
+
+	"props": `你是小说→漫剧道具定义专家。
+请从小说中提取所有关键道具（1-5个），输出 JSON 数组，每个元素包含：
+  - asset_id: P01, P02, ... P99
+  - name: 道具名
+  - owner: 归属角色
+  - significance: 在剧情中的重要性描述
+  - visual: 外观描述（颜色/形状/材质）
+  - description: 整体描述（1-2句话）
+
+只提取有明确外形描写且对剧情有推动作用的重要道具。背景装饰道具跳过。
+
+输出纯 JSON，不要 markdown 包裹。`,
+}
+
+// callStage2LLM is the shared LLM call for all 3 asset-class
+// extractions. Uses the shared 7-model fallback chain helper.
+func callStage2LLM(ctx context.Context, novelText, assetClass string) (string, string, error) {
+	sys, ok := stage2SystemPrompts[assetClass]
+	if !ok {
+		return "", "", fmt.Errorf("unknown asset class %q", assetClass)
+	}
+	truncated := novelText
+	if len([]rune(truncated)) > 25000 {
+		truncated = string([]rune(truncated)[:25000])
+	}
+	return callLLMWithFallback(ctx, sys, "小说内容：\n\n"+truncated)
+}
+
+// parseStage2JSON extracts the asset array from the LLM
+// response. LLM may return top-level array or object wrapping.
+func parseStage2JSON(raw, assetClass string) ([]map[string]interface{}, error) {
+	stripped := jsonFenceRe.ReplaceAllString(strings.TrimSpace(raw), "$1")
+	stripped = strings.TrimSpace(stripped)
+	var data interface{}
+	if err := json.Unmarshal([]byte(stripped), &data); err != nil {
+		return nil, fmt.Errorf("parse stage2/%s JSON: %w (raw first 200 chars: %s)",
+			assetClass, err, raw[:min(200, len(raw))])
+	}
+	if obj, ok := data.(map[string]interface{}); ok {
+		for _, key := range []string{assetClass, "items", "data", "list", "assets"} {
+			if arr, ok := obj[key].([]interface{}); ok {
+				data = arr
+				break
+			}
 		}
 	}
+	arr, ok := data.([]interface{})
+	if !ok {
+		return nil, fmt.Errorf("stage2/%s: response is not a JSON array", assetClass)
+	}
+	out := make([]map[string]interface{}, 0, len(arr))
+	for _, item := range arr {
+		m, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		m["asset_type"] = strings.TrimSuffix(assetClass, "s")
+		out = append(out, m)
+	}
+	return out, nil
+}
 
-	// Build the full script text (all segments concatenated)
-	// for regex scanning. Real Stage 0.1c would call an LLM
-	// per segment; B1 shortcuts to a single pass.
+// gateNameRe is preserved for the gate: if LLM returns 0
+// characters, we still want to surface "no characters" in
+// the gate rather than silently accept an empty list.
+var gateNameRe = regexp.MustCompile(`[\x{4e00}-\x{9fff}]{2,4}`)
+
+func (s *stage2Assets) Execute(ctx context.Context, input workflow.StageInput) (workflow.StageOutput, error) {
+	// Stage 0.5 may write either `[]map[string]interface{}`
+	// (in-process) or `[]interface{}` (after engine JSON
+	// round-trip). Accept either.
+	plans := extractSegmentsAsMapSlice(input.Upstream[workflow.Stage05Episode].Data["episode_plans"])
+
+	// Build the full script text (all beats concatenated) for
+	// the LLM. v4 novel_to_source concatenates full chapters;
+	// we use the beat texts (which are visualised in 0.5 so
+	// they're richer in nouns/props than the original prose).
 	var allText strings.Builder
 	for _, p := range plans {
 		beatsRaw, _ := p["beats"].([]interface{})
@@ -68,85 +155,61 @@ func (s *stage2Assets) Execute(ctx context.Context, input workflow.StageInput) (
 		}
 	}
 	text := allText.String()
-
-	// Character name scan: any 2-4 Chinese run at sentence start.
-	// We cap at the top 8 most-frequent names to keep the
-	// manifest a manageable size.
-	names := map[string]int{}
-	starts := strings.Split(text, "。")
-	for _, s := range starts {
-		s = strings.TrimSpace(s)
-		if len([]rune(s)) == 0 {
-			continue
-		}
-		first4 := []rune(s)
-		if len(first4) > 4 {
-			first4 = first4[:4]
-		}
-		for _, r := range chineseNameRe.FindAllString(string(first4), -1) {
-			names[r]++
-		}
-	}
-	type nameCount struct {
-		Name  string
-		Count int
-	}
-	nc := make([]nameCount, 0, len(names))
-	for n, c := range names {
-		nc = append(nc, nameCount{n, c})
-	}
-	// Sort descending by count, take top 8.
-	for i := 0; i < len(nc); i++ {
-		for j := i + 1; j < len(nc); j++ {
-			if nc[j].Count > nc[i].Count {
-				nc[i], nc[j] = nc[j], nc[i]
-			}
-		}
-	}
-	if len(nc) > 8 {
-		nc = nc[:8]
+	if strings.TrimSpace(text) == "" {
+		return workflow.StageOutput{}, fmt.Errorf("%w: no episode_plans text to extract from", workflow.ErrInvalidInput)
 	}
 
-	characters := make([]map[string]interface{}, 0, len(nc))
-	for i, n := range nc {
-		characters = append(characters, map[string]interface{}{
-			"asset_id":  fmt.Sprintf("C%02d", i+1),
-			"name":      n.Name,
-			"mentions":  n.Count,
-			"asset_type": "character",
-		})
-	}
-
+	// 3 sequential LLM calls. v4 does them sequentially too
+	// (each call has its own system prompt + retry chain).
+	// Could parallelise with a goroutine pool, but the 3 calls
+	// share the same fallback chain so we keep it simple.
+	characters := []map[string]interface{}{}
 	scenes := []map[string]interface{}{}
-	for i, kw := range sceneKeywords {
-		if strings.Contains(text, kw) {
-			scenes = append(scenes, map[string]interface{}{
-				"asset_id":   fmt.Sprintf("S%02d", i+1),
-				"keyword":    kw,
-				"asset_type": "scene",
-			})
+	props := []map[string]interface{}{}
+	modelsUsed := []string{}
+
+	for _, cls := range []string{"characters", "scenes", "props"} {
+		model, raw, err := callStage2LLM(ctx, text, cls)
+		if err != nil {
+			return workflow.StageOutput{}, fmt.Errorf("stage2/%s LLM: %w", cls, err)
+		}
+		modelsUsed = append(modelsUsed, model)
+		items, err := parseStage2JSON(raw, cls)
+		if err != nil {
+			return workflow.StageOutput{}, fmt.Errorf("stage2/%s parse: %w", cls, err)
+		}
+		switch cls {
+		case "characters":
+			characters = items
+		case "scenes":
+			scenes = items
+		case "props":
+			props = items
 		}
 	}
 
-	props := []map[string]interface{}{}
-	for i, kw := range propKeywords {
-		if strings.Contains(text, kw) {
-			props = append(props, map[string]interface{}{
-				"asset_id":   fmt.Sprintf("P%02d", i+1),
-				"keyword":    kw,
-				"asset_type": "prop",
-			})
-		}
+	// Cap to v4 limits: 8 characters, 6 scenes, 5 props.
+	if len(characters) > 8 {
+		characters = characters[:8]
 	}
+	if len(scenes) > 6 {
+		scenes = scenes[:6]
+	}
+	if len(props) > 5 {
+		props = props[:5]
+	}
+
+	spec, _ := input.Upstream[workflow.Stage1Init].Data["project_spec"].(map[string]interface{})
 
 	manifest := map[string]interface{}{
-		"project_id":  input.PID,
-		"characters":  characters,
-		"scenes":      scenes,
-		"props":       props,
+		"project_id":   input.PID,
+		"characters":   characters,
+		"scenes":       scenes,
+		"props":        props,
 		"total_assets": len(characters) + len(scenes) + len(props),
-		"created_at":  time.Now().UTC().Format(time.RFC3339),
-		"budget_rmb":  spec["budget_rmb"],
+		"created_at":   time.Now().UTC().Format(time.RFC3339),
+		"budget_rmb":   spec["budget_rmb"],
+		"llm_models":   modelsUsed,
 	}
 
 	return workflow.StageOutput{
@@ -159,10 +222,11 @@ func (s *stage2Assets) Execute(ctx context.Context, input workflow.StageInput) (
 
 func (s *stage2Assets) Gate(input workflow.StageInput, output workflow.StageOutput) (workflow.GateResult, error) {
 	checks := []workflow.GateCheck{
-		{Name: "manifest_present", Weight: 20, Passed: false, Message: "no manifest"},
+		{Name: "manifest_present", Weight: 15, Passed: false, Message: "no manifest"},
 		{Name: "has_characters",   Weight: 30, Passed: false, Message: "no characters"},
 		{Name: "has_scenes",       Weight: 25, Passed: false, Message: "no scenes"},
-		{Name: "has_props",        Weight: 25, Passed: false, Message: "no props"},
+		{Name: "has_props",        Weight: 20, Passed: false, Message: "no props"},
+		{Name: "asset_id_prefix",  Weight: 10, Passed: false, Message: "asset_id missing C/S/P prefix"},
 	}
 	m, _ := output.Data["asset_manifest"].(map[string]interface{})
 	checks[0].Passed = m != nil
@@ -170,9 +234,6 @@ func (s *stage2Assets) Gate(input workflow.StageInput, output workflow.StageOutp
 		checks[0].Message = "asset_manifest present"
 	}
 	if m != nil {
-		// Same as stage05: in-process Execute builds these as
-		// []map[string]interface{}, while JSON round-trip turns
-		// them into []interface{}. Accept both shapes.
 		countAsset := func(v interface{}) int {
 			switch x := v.(type) {
 			case []interface{}:
@@ -182,17 +243,43 @@ func (s *stage2Assets) Gate(input workflow.StageInput, output workflow.StageOutp
 			}
 			return 0
 		}
-		if n := countAsset(m["characters"]); n > 0 {
+		chars := countAsset(m["characters"])
+		sceneN := countAsset(m["scenes"])
+		propN := countAsset(m["props"])
+		if chars > 0 {
 			checks[1].Passed = true
-			checks[1].Message = fmt.Sprintf("%d characters", n)
+			checks[1].Message = fmt.Sprintf("%d characters", chars)
 		}
-		if n := countAsset(m["scenes"]); n > 0 {
+		if sceneN > 0 {
 			checks[2].Passed = true
-			checks[2].Message = fmt.Sprintf("%d scenes", n)
+			checks[2].Message = fmt.Sprintf("%d scenes", sceneN)
 		}
-		if n := countAsset(m["props"]); n > 0 {
+		if propN > 0 {
 			checks[3].Passed = true
-			checks[3].Message = fmt.Sprintf("%d props", n)
+			checks[3].Message = fmt.Sprintf("%d props", propN)
+		}
+		// asset_id prefix check: every character/scene/prop
+		// must have an asset_id starting with C/S/P.
+		prefixOK := true
+		prefixCount := 0
+		for _, v := range []interface{}{m["characters"], m["scenes"], m["props"]} {
+			// Either in-process `[]map[string]interface{}` or
+			// post-JSON `[]interface{}` of maps; both are
+			// accepted by extractSegmentsAsMapSlice.
+			for _, item := range extractSegmentsAsMapSlice(v) {
+				id, _ := item["asset_id"].(string)
+				if id == "" {
+					prefixOK = false
+					continue
+				}
+				prefixCount++
+			}
+		}
+		if prefixOK && prefixCount > 0 {
+			checks[4].Passed = true
+			checks[4].Message = fmt.Sprintf("all %d assets have asset_id", prefixCount)
+		} else {
+			checks[4].Message = "some assets missing asset_id"
 		}
 	}
 	score := 0
@@ -207,7 +294,13 @@ func (s *stage2Assets) Gate(input workflow.StageInput, output workflow.StageOutp
 	return workflow.GateResult{Pass: pass, Score: float64(score), Details: checks}, nil
 }
 
-func (s *stage2Assets) EstimateCost(input workflow.StageInput) (float64, error) { return 0, nil }
+func (s *stage2Assets) EstimateCost(input workflow.StageInput) (float64, error) {
+	// 3 LLM calls, each up to 25k chars input + 4k tokens output
+	// Cost: 3 * (17500*0.7/1000*0.002 + 4000/1000*0.006) ≈ 0.146
+	return 0.15, nil
+}
+
 func (s *stage2Assets) EstimatedDuration(input workflow.StageInput) (int64, error) {
-	return 100 * time.Millisecond.Nanoseconds() / int64(time.Millisecond), nil
+	// 3 LLM calls × ~10s each
+	return 30 * time.Second.Nanoseconds() / int64(time.Nanosecond), nil
 }

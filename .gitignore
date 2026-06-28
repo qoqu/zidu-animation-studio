@@ -33,3 +33,6 @@ move-to-v5.ps1
 # Verify scripts (run ad-hoc; not part of the build)
 _verify_tmp/
 backend/_server.err
+backend/server.log.err
+backend/data/
+backend/zidu-server.exe

@@ -20,7 +20,7 @@ import (
 // numbers with a real LLM-driven assessment.
 type stage1Init struct{}
 
-func NewStage1Init() workflow.Stage { return &stage1Init{} }
+func NewStage1Init() workflow.Stage { return new(stage1Init) }
 
 func (s *stage1Init) ID() workflow.StageID { return workflow.Stage1Init }
 func (s *stage1Init) DisplayName() string { return "项目初始化" }
@@ -38,13 +38,7 @@ func (s *stage1Init) Execute(ctx context.Context, input workflow.StageInput) (wo
 	if !ok || !prev.Success {
 		return workflow.StageOutput{}, fmt.Errorf("%w: Stage 0.5 output missing", workflow.ErrInvalidInput)
 	}
-	plansRaw, _ := prev.Data["episode_plans"].([]interface{})
-	plans := make([]map[string]interface{}, 0, len(plansRaw))
-	for _, p := range plansRaw {
-		if pm, ok := p.(map[string]interface{}); ok {
-			plans = append(plans, pm)
-		}
-	}
+	plans := extractSegmentsAsMapSlice(prev.Data["episode_plans"])
 
 	totalEpisodes := len(plans)
 	budgetRMB := float64(totalEpisodes) * perEpisodeCostRMB

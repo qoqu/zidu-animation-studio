@@ -70,17 +70,16 @@ var (
 )
 
 // StageInput is the uniform input every Stage receives. The
-// ProjectID is mandatory (the engine scopes all state to a
-// project). Params is the stage-specific knob bag (e.g.
+// PID (project id) is mandatory (the engine scopes all state
+// to a project). Params is the stage-specific knob bag (e.g.
 // "source_text" for Stage 0, "target_episode_count" for
 // Stage 0.5). Upstream is the merged output of all earlier
 // stages, indexed by stage ID, so a Stage never has to query
 // the Store for its predecessor.
 type StageInput struct {
-	ProjectID StageID      `json:"-"` // not used as key; real field below
-	PID       string        `json:"project_id"`
-	Params    map[string]interface{} `json:"params"`
-	Upstream  map[StageID]StageOutput `json:"upstream"`
+	PID      string                 `json:"project_id"`
+	Params   map[string]interface{} `json:"params"`
+	Upstream map[StageID]StageOutput `json:"upstream"`
 }
 
 // StageOutput is what each Stage produces. Data is a free-form
