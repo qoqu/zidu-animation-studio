@@ -1,0 +1,642 @@
+"use client";
+import { useEffect, useState, useRef, useCallback } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { Projects, Nodes, Connections, Assets, NODE_META, type Project, type CanvasNode, type NodeType, type Connection, type ConnectionType, type Asset, type AssetState, type Size } from "@/lib/api";
+
+type Drag =
+  | { kind: "node"; nodeId: string; startX: number; startY: number; nodeX0: number; nodeY0: number }
+  | { kind: "pan"; startX: number; startY: number; panX0: number; panY0: number }
+  | { kind: "wire"; fromNodeId: string; fromPort: "in" | "out"; startX: number; startY: number }
+  | { kind: "resize"; nodeId: string; startX: number; startY: number; size0: Size }
+  | null;
+
+type PendingWire = { fromNodeId: string; toNodeId: string; toPort: "in" | "out" } | null;
+type Clipboard = { node: CanvasNode; offset: { x: number; y: number } } | null;
+type HistoryEntry = { undo: () => Promise<void> | void; redo: () => Promise<void> | void; label: string; ts: number };
+
+const CONNECTION_COLORS: Record<ConnectionType, string> = {
+  data_flow: "#3b82f6",
+  control_flow: "#10b981",
+  dependency: "#737373",
+};
+
+const STATE_COLORS: Record<AssetState, string> = {
+  draft: "#737373",
+  needs_user_review: "#f59e0b",
+  approved: "#10b981",
+  rejected: "#ef4444",
+  deprecated: "#525252",
+};
+
+const STATE_LABELS: Record<AssetState, string> = {
+  draft: "草稿",
+  needs_user_review: "待审核",
+  approved: "已通过",
+  rejected: "已驳回",
+  deprecated: "已弃用",
+};
+
+export default function CanvasPage() {
+  const router = useRouter();
+  const params = useParams();
+  const projectId = params.id as string;
+
+  const [project, setProject] = useState<Project | null>(null);
+  const [nodes, setNodes] = useState<CanvasNode[]>([]);
+  const [connections, setConnections] = useState<Connection[]>([]);
+  const [assets, setAssets] = useState<Asset[]>([]);
+  const [viewport, setViewport] = useState({ x: 0, y: 0, scale: 1 });
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [pendingWire, setPendingWire] = useState<PendingWire>(null);
+  const [error, setError] = useState<string>("");
+  const [loading, setLoading] = useState(true);
+  // 多选：selectedNodeIds 集合
+  const [selectedNodeIds, setSelectedNodeIds] = useState<Set<string>>(new Set());
+  // 撤销重做 stack（按 action 时间倒序，最近的 action 在尾）
+  const undoStack = useRef<HistoryEntry[]>([]);
+  const redoStack = useRef<HistoryEntry[]>([]);
+
+  // 记录 action（每次修改节点/连线后调用，传入 undo 和 redo 函数）
+  const pushHistory = (undo: () => Promise<void> | void, redo: () => Promise<void> | void, label: string) => {
+    undoStack.current.push({ undo, redo, label, ts: Date.now() });
+    redoStack.current = []; // 新 action 清空 redo stack
+  };
+  const undo = useCallback(async () => {
+    const e = undoStack.current.pop();
+    if (!e) return;
+    await e.undo();
+    redoStack.current.push(e);
+  }, []);
+  const redo = useCallback(async () => {
+    const e = redoStack.current.pop();
+    if (!e) return;
+    await e.redo();
+    undoStack.current.push(e);
+  }, []);
+  const [clipboard, setClipboard] = useState<Clipboard>(null);
+
+  const svgRef = useRef<SVGSVGElement>(null);
+  const dragRef = useRef<Drag>(null);
+  const [wireMouseWorld, setWireMouseWorld] = useState<{ x: number; y: number } | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setLoading(true);
+      const [p, ns, cs, as] = await Promise.all([
+        Projects.get(projectId),
+        Nodes.list(projectId),
+        Connections.list(projectId),
+        Assets.list(projectId),
+      ]);
+      setProject(p);
+      setNodes(ns.nodes || []);
+      setConnections(cs.connections || []);
+      setAssets(as.assets || []);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [projectId]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const toWorld = useCallback((sx: number, sy: number) => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect) return { x: 0, y: 0 };
+    return { x: (sx - rect.left - viewport.x) / viewport.scale, y: (sy - rect.top - viewport.y) / viewport.scale };
+  }, [viewport]);
+
+  const onNodeMouseDown = (e: React.MouseEvent, n: CanvasNode) => {
+    e.stopPropagation();
+    if (e.shiftKey) {
+      setSelectedNodeIds((prev) => {
+        const next = new Set(prev);
+        if (next.has(n.id)) next.delete(n.id); else next.add(n.id);
+        return next;
+      });
+    } else {
+      setSelectedNodeId(n.id);
+      setSelectedNodeIds(new Set());
+    }
+    dragRef.current = { kind: "node", nodeId: n.id, startX: e.clientX, startY: e.clientY, nodeX0: n.position.x, nodeY0: n.position.y };
+  };
+
+  const onPortMouseDown = (e: React.MouseEvent, nodeId: string, port: "in" | "out") => {
+    e.stopPropagation();
+    const w = toWorld(e.clientX, e.clientY);
+    dragRef.current = { kind: "wire", fromNodeId: nodeId, fromPort: port, startX: w.x, startY: w.y };
+  };
+
+  // resize 柄拖动起点
+  const onResizeHandleMouseDown = (e: React.MouseEvent, n: CanvasNode) => {
+    e.stopPropagation();
+    setSelectedNodeId(n.id);
+    dragRef.current = { kind: "resize", nodeId: n.id, startX: e.clientX, startY: e.clientY, size0: { ...n.size } };
+  };
+
+  const onCanvasMouseDown = (e: React.MouseEvent) => {
+    if (e.target !== e.currentTarget) return;
+    setSelectedNodeId(null);
+    setSelectedNodeIds(new Set());
+    setPendingWire(null);
+    dragRef.current = { kind: "pan", startX: e.clientX, startY: e.clientY, panX0: viewport.x, panY0: viewport.y };
+  };
+
+  const onMouseMove = (e: React.MouseEvent) => {
+    const d = dragRef.current;
+    if (!d) return;
+    if (d.kind === "node") {
+      const dx = (e.clientX - d.startX) / viewport.scale;
+      const dy = (e.clientY - d.startY) / viewport.scale;
+      setNodes((prev) => prev.map((n) => n.id === d.nodeId ? { ...n, position: { x: d.nodeX0 + dx, y: d.nodeY0 + dy } } : n));
+    } else if (d.kind === "pan") {
+      setViewport((v) => ({ ...v, x: d.panX0 + (e.clientX - d.startX), y: d.panY0 + (e.clientY - d.startY) }));
+    } else if (d.kind === "wire") {
+      const w = toWorld(e.clientX, e.clientY);
+      setWireMouseWorld(w);
+    } else if (d.kind === "resize") {
+      const dx = (e.clientX - d.startX) / viewport.scale;
+      const dy = (e.clientY - d.startY) / viewport.scale;
+      const newW = Math.max(100, d.size0.width + dx);
+      const newH = Math.max(60, d.size0.height + dy);
+      setNodes((prev) => prev.map((n) => n.id === d.nodeId ? { ...n, size: { width: newW, height: newH } } : n));
+    }
+  };
+
+  const onMouseUp = async (e: React.MouseEvent) => {
+    const d = dragRef.current;
+    dragRef.current = null;
+    if (!d) return;
+
+    if (d.kind === "node") {
+      const n = nodes.find((x) => x.id === d.nodeId);
+      if (n) try { await Nodes.update(d.nodeId, { position: n.position }); } catch {}
+    } else if (d.kind === "wire") {
+      const w = toWorld(e.clientX, e.clientY);
+      const target = findNearestPort(w, d.fromNodeId, d.fromPort);
+      if (target) setPendingWire({ fromNodeId: d.fromNodeId, toNodeId: target.nodeId, toPort: target.port });
+      setWireMouseWorld(null);
+    } else if (d.kind === "resize") {
+      const n = nodes.find((x) => x.id === d.nodeId);
+      if (n) try { await Nodes.update(d.nodeId, { size: n.size }); } catch {}
+    }
+  };
+
+  function findNearestPort(world: { x: number; y: number }, excludeNodeId: string, fromPort: "in" | "out") {
+    const candidates: { nodeId: string; port: "in" | "out"; x: number; y: number; dist: number }[] = [];
+    for (const n of nodes) {
+      if (n.id === excludeNodeId) continue;
+      const cx = n.position.x + n.size.width / 2;
+      const cy_in = n.position.y;
+      const cy_out = n.position.y + n.size.height;
+      if (fromPort === "out") candidates.push({ nodeId: n.id, port: "in", x: cx, y: cy_in, dist: Math.hypot(world.x - cx, world.y - cy_in) });
+      else candidates.push({ nodeId: n.id, port: "out", x: cx, y: cy_out, dist: Math.hypot(world.x - cx, world.y - cy_out) });
+    }
+    candidates.sort((a, b) => a.dist - b.dist);
+    return candidates[0] && candidates[0].dist < 30 ? { nodeId: candidates[0].nodeId, port: candidates[0].port } : null;
+  }
+
+  const createConnection = async (ctype: ConnectionType) => {
+    if (!pendingWire) return;
+    const fromPort = pendingWire.toPort === "in" ? "output" : "input";
+    const toPort = pendingWire.toPort === "in" ? "input" : "output";
+    try {
+      const c = await Connections.create({
+        project_id: projectId, from_node_id: pendingWire.fromNodeId, to_node_id: pendingWire.toNodeId,
+        from_port: fromPort, to_port: toPort, connection_type: ctype,
+      });
+      setConnections((prev) => [...prev, c]);
+      pushHistory(
+        async () => { await Connections.delete(c.id); setConnections((prev) => prev.filter((x) => x.id !== c.id)); },
+        async () => { const cc = await Connections.create({ project_id: projectId, from_node_id: c.from_node_id, to_node_id: c.to_node_id, from_port: c.from_port, to_port: c.to_port, connection_type: c.connection_type }); setConnections((prev) => [...prev, cc]); },
+        `创建连线`
+      );
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setPendingWire(null); }
+  };
+
+  const deleteConnection = async (id: string) => {
+    const connToDelete = connections.find((c) => c.id === id);
+    if (!connToDelete) return;
+    try {
+      await Connections.delete(id);
+      setConnections((prev) => prev.filter((c) => c.id !== id));
+      pushHistory(
+        async () => { const cc = await Connections.create({ project_id: projectId, from_node_id: connToDelete.from_node_id, to_node_id: connToDelete.to_node_id, from_port: connToDelete.from_port, to_port: connToDelete.to_port, connection_type: connToDelete.connection_type }); setConnections((prev) => [...prev, cc]); },
+        async () => { await Connections.delete(id); setConnections((prev) => prev.filter((c) => c.id !== id)); },
+        `删除连线`
+      );
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : String(e)); }
+  };
+
+  const onWheel = (e: React.WheelEvent) => {
+    e.preventDefault();
+    const delta = -e.deltaY * 0.001;
+    const newScale = Math.min(2, Math.max(0.3, viewport.scale * (1 + delta)));
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    setViewport((v) => ({ scale: newScale, x: mx - (mx - v.x) * (newScale / v.scale), y: my - (my - v.y) * (newScale / v.scale) }));
+  };
+
+  const addNode = async (type: NodeType) => {
+    const meta = NODE_META[type];
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const w = toWorld(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    try {
+      const n = await Nodes.create({
+        project_id: projectId, type, title: `新${meta.label}`,
+        position: { x: w.x - 100, y: w.y - 40 }, size: { width: 200, height: 80 },
+      });
+      setNodes((prev) => [...prev, n]);
+      setSelectedNodeId(n.id);
+      pushHistory(
+        async () => { await Nodes.delete(n.id); setNodes((prev) => prev.filter((x) => x.id !== n.id)); },
+        async () => { const nn = await Nodes.create({ project_id: projectId, type, title: n.title, position: n.position, size: n.size, metadata: n.metadata }); setNodes((prev) => [...prev, nn]); },
+        `添加${meta.label}`
+      );
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : String(e)); }
+  };
+
+  // === 复制/粘贴（ref 引用最新 state，避免 useEffect [] 闭包陷阱）===
+  const nodesRef = useRef(nodes);
+  const selectedNodeIdRef = useRef(selectedNodeId);
+  const selectedNodeIdsRef = useRef(selectedNodeIds);
+  const clipboardRef = useRef(clipboard);
+  nodesRef.current = nodes;
+  selectedNodeIdRef.current = selectedNodeId;
+  selectedNodeIdsRef.current = selectedNodeIds;
+  clipboardRef.current = clipboard;
+
+  const copyNode = () => {
+    const n = nodesRef.current.find((x) => x.id === selectedNodeIdRef.current);
+    if (!n) return;
+    setClipboard({ node: structuredClone(n), offset: { x: 20, y: 20 } });
+  };
+
+  const pasteNode = async () => {
+    const cb = clipboardRef.current;
+    if (!cb) return;
+    try {
+      const n = await Nodes.create({
+        project_id: projectId,
+        type: cb.node.type,
+        title: cb.node.title + " 副本",
+        position: { x: cb.node.position.x + cb.offset.x, y: cb.node.position.y + cb.offset.y },
+        size: { ...cb.node.size },
+        metadata: { ...cb.node.metadata },
+      });
+      setNodes((prev) => [...prev, n]);
+      setSelectedNodeId(n.id);
+      // 连续粘贴时累加偏移
+      setClipboard((c) => c ? { ...c, offset: { x: c.offset.x + 20, y: c.offset.y + 20 } } : c);
+      pushHistory(
+        async () => { await Nodes.delete(n.id); setNodes((prev) => prev.filter((x) => x.id !== n.id)); },
+        async () => { const nn = await Nodes.create({ project_id: projectId, type: n.type, title: n.title, position: n.position, size: n.size, metadata: n.metadata }); setNodes((prev) => [...prev, nn]); setSelectedNodeId(nn.id); },
+        `粘贴${NODE_META[cb.node.type].label}`
+      );
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : String(e)); }
+  };
+
+  // === Delete 键 ===
+  const deleteSelectedNode = async () => {
+    // 优先多选，否则单选
+    const multiIds = Array.from(selectedNodeIdsRef.current);
+    const singleId = selectedNodeIdRef.current;
+    const idsToDelete = multiIds.length > 0 ? multiIds : (singleId ? [singleId] : []);
+    if (idsToDelete.length === 0) return;
+    const msg = idsToDelete.length > 1 ? `删除 ${idsToDelete.length} 个节点（含关联连线/资产）？` : "删除节点（含关联连线/资产）？";
+    if (!confirm(msg)) return;
+    const nodesToDelete = nodesRef.current.filter((n) => idsToDelete.includes(n.id));
+    try {
+      for (const id of idsToDelete) {
+        await Nodes.delete(id);
+      }
+      await load();
+      setSelectedNodeId(null);
+      setSelectedNodeIds(new Set());
+      if (nodesToDelete.length > 0) {
+        pushHistory(
+          async () => { for (const n of nodesToDelete) { const nn = await Nodes.create({ project_id: projectId, type: n.type, title: n.title, position: n.position, size: n.size, metadata: n.metadata }); setNodes((prev) => [...prev, nn]); } },
+          async () => { for (const id of idsToDelete) { await Nodes.delete(id); setNodes((prev) => prev.filter((x) => x.id !== id)); } },
+          `删除 ${nodesToDelete.length} 个节点`
+        );
+      }
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : String(e)); }
+  };
+
+  // 键盘快捷键
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // 焦点在 input/textarea 时不响应
+      const tag = (e.target as HTMLElement).tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if ((e.ctrlKey || e.metaKey) && e.key === "c") { e.preventDefault(); copyNode(); }
+      else if ((e.ctrlKey || e.metaKey) && e.key === "v") { e.preventDefault(); pasteNode(); }
+      else if ((e.ctrlKey || e.metaKey) && (e.key === "z" || e.key === "Z") && !e.shiftKey) { e.preventDefault(); undo(); }
+      else if ((e.ctrlKey || e.metaKey) && ((e.key === "z" || e.key === "Z") && e.shiftKey || e.key === "y" || e.key === "Y")) { e.preventDefault(); redo(); }
+      else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); deleteSelectedNode(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const deleteNode = deleteSelectedNode;
+
+  const updateNode = async (id: string, data: Partial<CanvasNode>) => {
+    try {
+      const updated = await Nodes.update(id, data);
+      setNodes((prev) => prev.map((n) => n.id === id ? updated : n));
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : String(e)); }
+  };
+
+  const setAssetState = async (id: string, newState: AssetState) => {
+    try {
+      const a = await Assets.update(id, { state: newState });
+      setAssets((prev) => prev.map((x) => x.id === id ? a : x));
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : String(e)); }
+  };
+
+  const updateMeta = (nodeId: string, key: string, value: unknown) => {
+    setNodes((prev) => prev.map((n) => n.id === nodeId ? { ...n, metadata: { ...n.metadata, [key]: value } } : n));
+  };
+  const commitMeta = async (nodeId: string) => {
+    const n = nodes.find((x) => x.id === nodeId);
+    if (!n) return;
+    try { await Nodes.update(nodeId, { metadata: n.metadata }); } catch (e: unknown) { setError(e instanceof Error ? e.message : String(e)); }
+  };
+
+  if (loading) return <div style={{ padding: 40, color: "#737373" }}>加载画布…</div>;
+  if (!project) return <div style={{ padding: 40, color: "#ef4444" }}>项目不存在</div>;
+
+  const selectedNode = nodes.find((n) => n.id === selectedNodeId) || null;
+  const selectedAssets = selectedNode ? assets.filter((a) => a.node_id === selectedNode.id) : [];
+
+  return (
+    <div style={{ height: "100vh", display: "flex", flexDirection: "column" }}>
+      <header style={{ padding: "10px 16px", borderBottom: "1px solid #262626", display: "flex", alignItems: "center", gap: 12, background: "#0a0a0a" }}>
+        <button onClick={() => router.push("/")} style={{ background: "transparent", border: "none", color: "#a3a3a3", fontSize: 13 }}>← 返回项目列表</button>
+        <h1 style={{ fontSize: 15, fontWeight: 500, flex: 1 }}>{project.title}</h1>
+        <span style={{ fontSize: 12, color: "#737373" }}>{nodes.length} 节点 · {connections.length} 连线 · {assets.length} 资产</span>
+        {clipboard && <span style={{ fontSize: 11, color: "#10b981" }}>📋 已复制 {clipboard.node.title}</span>}
+      </header>
+
+      {error && <div style={{ padding: "8px 16px", background: "#7f1d1d", color: "#fecaca", fontSize: 12 }}>⚠ {error}<button onClick={() => setError("")} style={{ float: "right", background: "transparent", border: "none", color: "#fecaca" }}>×</button></div>}
+
+      <div style={{ flex: 1, display: "flex", position: "relative", overflow: "hidden" }}>
+        <aside style={{ width: 180, borderRight: "1px solid #262626", padding: 12, overflowY: "auto", background: "#0a0a0a" }}>
+          <h3 style={{ fontSize: 12, color: "#737373", marginBottom: 8, textTransform: "uppercase" }}>添加节点</h3>
+          {(Object.keys(NODE_META) as NodeType[]).map((t) => {
+            const m = NODE_META[t];
+            return (
+              <button key={t} onClick={() => addNode(t)} style={{
+                width: "100%", padding: "8px 10px", marginBottom: 4,
+                background: "#171717", border: "1px solid #262626", borderRadius: 4,
+                color: "#e5e5e5", fontSize: 13, textAlign: "left",
+                display: "flex", alignItems: "center", gap: 8,
+              }}>
+                <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: 2, background: m.color }} />
+                <span>{m.icon}</span>
+                <span style={{ flex: 1 }}>{m.label}</span>
+              </button>
+            );
+          })}
+          <div style={{ marginTop: 16, fontSize: 11, color: "#525252", lineHeight: 1.6 }}>
+            <p>• 滚轮：缩放</p>
+            <p>• 拖空白：pan</p>
+            <p>• 拖节点：移动</p>
+            <p>• 拖右下：resize</p>
+            <p>• 拖端口：连节点</p>
+            <p>• Ctrl+C / V：复制粘贴</p>
+            <p>• Delete：删除</p>
+          </div>
+        </aside>
+
+        <main style={{ flex: 1, position: "relative", overflow: "hidden" }}>
+          <svg
+            ref={svgRef}
+            style={{ width: "100%", height: "100%", display: "block", background: "#0f0f0f", cursor: dragRef.current?.kind === "pan" ? "grabbing" : dragRef.current?.kind === "wire" ? "crosshair" : dragRef.current?.kind === "resize" ? "nwse-resize" : "default" }}
+            onMouseDown={onCanvasMouseDown}
+            onMouseMove={onMouseMove}
+            onMouseUp={onMouseUp}
+            onWheel={onWheel}
+          >
+            <defs>
+              <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse" patternTransform={`translate(${viewport.x % (40 * viewport.scale)} ${viewport.y % (40 * viewport.scale)}) scale(${viewport.scale})`}>
+                <circle cx="1" cy="1" r="1" fill="#262626" />
+              </pattern>
+              <marker id="arrow-data" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+                <path d="M0,0 L0,6 L9,3 z" fill={CONNECTION_COLORS.data_flow} />
+              </marker>
+              <marker id="arrow-control" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+                <path d="M0,0 L0,6 L9,3 z" fill={CONNECTION_COLORS.control_flow} />
+              </marker>
+              <marker id="arrow-dependency" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+                <path d="M0,0 L0,6 L9,3 z" fill={CONNECTION_COLORS.dependency} />
+              </marker>
+            </defs>
+            <rect width="100%" height="100%" fill="url(#grid)" />
+
+            <g transform={`translate(${viewport.x} ${viewport.y}) scale(${viewport.scale})`}>
+              {connections.map((c) => {
+                const from = nodes.find((n) => n.id === c.from_node_id);
+                const to = nodes.find((n) => n.id === c.to_node_id);
+                if (!from || !to) return null;
+                const x1 = from.position.x + from.size.width / 2;
+                const y1 = from.position.y + from.size.height;
+                const x2 = to.position.x + to.size.width / 2;
+                const y2 = to.position.y;
+                const color = CONNECTION_COLORS[c.connection_type];
+                const midY = (y1 + y2) / 2;
+                return (
+                  <g key={c.id} style={{ cursor: "pointer" }} onClick={(e) => { e.stopPropagation(); if (confirm(`删除连线 (${c.connection_type})？`)) deleteConnection(c.id); }}>
+                    <path d={`M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`} stroke={color} strokeWidth={2} fill="none" opacity={0.7} markerEnd={`url(#arrow-${c.connection_type === "data_flow" ? "data" : c.connection_type === "control_flow" ? "control" : "dependency"})`} />
+                  </g>
+                );
+              })}
+
+              {dragRef.current?.kind === "wire" && wireMouseWorld && (() => {
+                const d = dragRef.current;
+                const fn = nodes.find((n) => n.id === d.fromNodeId);
+                if (!fn) return null;
+                const fx = fn.position.x + fn.size.width / 2;
+                const fy = d.fromPort === "out" ? fn.position.y + fn.size.height : fn.position.y;
+                return <path d={`M ${fx} ${fy} L ${wireMouseWorld.x} ${wireMouseWorld.y}`} stroke="#3b82f6" strokeWidth={2} strokeDasharray="5,3" fill="none" />;
+              })()}
+
+              {nodes.map((n) => {
+                const m = NODE_META[n.type];
+                const selected = n.id === selectedNodeId || selectedNodeIds.has(n.id);
+                const w = n.size.width;
+                const h = n.size.height;
+                const assetCount = assets.filter((a) => a.node_id === n.id).length;
+                return (
+                  <g key={n.id} transform={`translate(${n.position.x} ${n.position.y})`} style={{ cursor: "grab" }}
+                     onMouseDown={(e) => onNodeMouseDown(e, n)}>
+                    {selected && <rect x={-4} y={-4} width={w + 8} height={h + 8} rx={8} fill="none" stroke="#3b82f6" strokeWidth={2} />}
+                    <rect width={w} height={h} rx={6} fill="#171717" stroke={m.color} strokeWidth={selected ? 2 : 1} />
+                    <rect width={w} height={6} rx={6} fill={m.color} />
+                    <rect y={3} width={w} height={3} fill={m.color} />
+                    <text x={12} y={32} fontSize={18} fill={m.color}>{m.icon}</text>
+                    <text x={36} y={32} fontSize={13} fontWeight={500} fill="#e5e5e5">{n.title}</text>
+                    <text x={12} y={52} fontSize={10} fill="#737373">{n.type}</text>
+                    {assetCount > 0 && <text x={w - 12} y={52} fontSize={10} fill="#a3a3a3" textAnchor="end">📦 {assetCount}</text>}
+
+                    <circle cx={w / 2} cy={0} r={5} fill="#10b981" stroke="#0a0a0a" strokeWidth={2} style={{ cursor: "crosshair" }}
+                            onMouseDown={(e) => onPortMouseDown(e, n.id, "in")} />
+                    <circle cx={w / 2} cy={h} r={5} fill="#3b82f6" stroke="#0a0a0a" strokeWidth={2} style={{ cursor: "crosshair" }}
+                            onMouseDown={(e) => onPortMouseDown(e, n.id, "out")} />
+
+                    {/* resize 柄（仅选中时显示） */}
+                    {selected && (
+                      <rect x={w - 10} y={h - 10} width={10} height={10} fill="#3b82f6" stroke="white" strokeWidth={1} style={{ cursor: "nwse-resize" }}
+                            onMouseDown={(e) => onResizeHandleMouseDown(e, n)} />
+                    )}
+                  </g>
+                );
+              })}
+            </g>
+          </svg>
+
+          {pendingWire && (() => {
+            const fromN = nodes.find((n) => n.id === pendingWire.fromNodeId);
+            const toN = nodes.find((n) => n.id === pendingWire.toNodeId);
+            if (!fromN || !toN) return null;
+            return (
+              <div style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)", background: "#171717", border: "1px solid #3b82f6", borderRadius: 8, padding: 16, zIndex: 50, boxShadow: "0 8px 24px rgba(0,0,0,0.5)" }}>
+                <h3 style={{ fontSize: 13, marginBottom: 12 }}>选择连线类型</h3>
+                <p style={{ fontSize: 11, color: "#737373", marginBottom: 12 }}>{fromN.title} → {toN.title}</p>
+                <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 12 }}>
+                  <button onClick={() => createConnection("data_flow")} style={{ padding: "8px 16px", background: "#1e3a8a", color: "white", border: "none", borderRadius: 4, fontSize: 12 }}>📊 数据流 (data_flow)</button>
+                  <button onClick={() => createConnection("control_flow")} style={{ padding: "8px 16px", background: "#064e3b", color: "white", border: "none", borderRadius: 4, fontSize: 12 }}>⚙️ 控制流 (control_flow)</button>
+                  <button onClick={() => createConnection("dependency")} style={{ padding: "8px 16px", background: "#404040", color: "white", border: "none", borderRadius: 4, fontSize: 12 }}>🔗 依赖 (dependency)</button>
+                </div>
+                <button onClick={() => setPendingWire(null)} style={{ width: "100%", padding: 6, background: "transparent", color: "#a3a3a3", border: "1px solid #404040", borderRadius: 4, fontSize: 11 }}>取消</button>
+              </div>
+            );
+          })()}
+
+          <div style={{ position: "absolute", bottom: 16, right: 16, display: "flex", gap: 4, background: "#171717", border: "1px solid #262626", borderRadius: 4, padding: 4 }}>
+            <button onClick={() => setViewport((v) => ({ ...v, scale: Math.max(0.3, v.scale * 0.8) }))} style={{ width: 28, height: 28, background: "transparent", border: "none", color: "#e5e5e5", fontSize: 16 }}>−</button>
+            <span style={{ padding: "6px 8px", fontSize: 12, color: "#a3a3a3", minWidth: 50, textAlign: "center" }}>{Math.round(viewport.scale * 100)}%</span>
+            <button onClick={() => setViewport((v) => ({ ...v, scale: Math.min(2, v.scale * 1.25) }))} style={{ width: 28, height: 28, background: "transparent", border: "none", color: "#e5e5e5", fontSize: 16 }}>+</button>
+            <button onClick={() => setViewport({ x: 0, y: 0, scale: 1 })} style={{ padding: "0 8px", height: 28, background: "transparent", border: "1px solid #404040", borderRadius: 4, color: "#a3a3a3", fontSize: 11, marginLeft: 4 }}>复位</button>
+          </div>
+        </main>
+
+        {selectedNode && (
+          <aside style={{ width: 320, borderLeft: "1px solid #262626", padding: 12, overflowY: "auto", background: "#0a0a0a" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+              <h3 style={{ fontSize: 14, fontWeight: 500 }}>{NODE_META[selectedNode.type].icon} 节点详情</h3>
+              <button onClick={() => setSelectedNodeId(null)} style={{ background: "transparent", border: "none", color: "#737373", fontSize: 16 }}>×</button>
+            </div>
+            <div style={{ marginBottom: 12 }}>
+              <label style={{ fontSize: 11, color: "#737373", display: "block", marginBottom: 4 }}>标题</label>
+              <input
+                value={selectedNode.title}
+                onChange={(e) => setNodes((prev) => prev.map((n) => n.id === selectedNode.id ? { ...n, title: e.target.value } : n))}
+                onBlur={(e) => updateNode(selectedNode.id, { title: e.target.value })}
+                style={{ width: "100%", padding: 6, background: "#171717", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 3, fontSize: 13 }}
+              />
+            </div>
+            <div style={{ marginBottom: 12, fontSize: 12, color: "#737373" }}>
+              <div>类型：<span style={{ color: NODE_META[selectedNode.type].color }}>{selectedNode.type}</span></div>
+              <div>位置：({Math.round(selectedNode.position.x)}, {Math.round(selectedNode.position.y)})</div>
+              <div>尺寸：{Math.round(selectedNode.size.width)} × {Math.round(selectedNode.size.height)}</div>
+              <div>ID：<code style={{ fontSize: 10, color: "#525252" }}>{selectedNode.id.slice(0, 8)}…</code></div>
+            </div>
+
+            <div style={{ marginBottom: 12, padding: 8, background: "#0f0f0f", border: "1px solid #262626", borderRadius: 3 }}>
+              <h4 style={{ fontSize: 11, color: "#737373", marginBottom: 6, textTransform: "uppercase" }}>结构化字段</h4>
+              {selectedNode.type === "script" && (
+                <>
+                  <Field label="集号 (episode)" value={String(selectedNode.metadata.episode ?? "")} type="number" onChange={(v) => updateMeta(selectedNode.id, "episode", parseInt(v) || 0)} onCommit={() => commitMeta(selectedNode.id)} />
+                  <Field label="时长 (秒)" value={String(selectedNode.metadata.duration_sec ?? "")} type="number" onChange={(v) => updateMeta(selectedNode.id, "duration_sec", parseInt(v) || 0)} onCommit={() => commitMeta(selectedNode.id)} />
+                </>
+              )}
+              {selectedNode.type === "character" && (
+                <>
+                  <Field label="角色名" value={String(selectedNode.metadata.name ?? "")} onChange={(v) => updateMeta(selectedNode.id, "name", v)} onCommit={() => commitMeta(selectedNode.id)} />
+                  <Field label="角色 ID" value={String(selectedNode.metadata.asset_id ?? "")} placeholder="C01" onChange={(v) => updateMeta(selectedNode.id, "asset_id", v)} onCommit={() => commitMeta(selectedNode.id)} />
+                </>
+              )}
+              {selectedNode.type === "scene" && (
+                <Field label="场景 ID" value={String(selectedNode.metadata.asset_id ?? "")} placeholder="S01" onChange={(v) => updateMeta(selectedNode.id, "asset_id", v)} onCommit={() => commitMeta(selectedNode.id)} />
+              )}
+              {selectedNode.type === "prop" && (
+                <Field label="道具 ID" value={String(selectedNode.metadata.asset_id ?? "")} placeholder="P01" onChange={(v) => updateMeta(selectedNode.id, "asset_id", v)} onCommit={() => commitMeta(selectedNode.id)} />
+              )}
+              {selectedNode.type === "image" && (
+                <>
+                  <Field label="镜头 ID" value={String(selectedNode.metadata.shot_id ?? "")} placeholder="SH01_01" onChange={(v) => updateMeta(selectedNode.id, "shot_id", v)} onCommit={() => commitMeta(selectedNode.id)} />
+                  <Field label="时长 (秒)" value={String(selectedNode.metadata.duration_sec ?? "")} type="number" onChange={(v) => updateMeta(selectedNode.id, "duration_sec", parseInt(v) || 0)} onCommit={() => commitMeta(selectedNode.id)} />
+                </>
+              )}
+              {selectedNode.type === "style_baseline" && (
+                <Field label="基底 ID" value={String(selectedNode.metadata.baseline_id ?? "3d_chinese_traditional")} onChange={(v) => updateMeta(selectedNode.id, "baseline_id", v)} onCommit={() => commitMeta(selectedNode.id)} />
+              )}
+            </div>
+
+            <div style={{ marginBottom: 12 }}>
+              <label style={{ fontSize: 11, color: "#737373", display: "block", marginBottom: 4 }}>完整 metadata (JSON 高级)</label>
+              <textarea rows={4} defaultValue={JSON.stringify(selectedNode.metadata, null, 2)}
+                onBlur={(e) => { try { updateNode(selectedNode.id, { metadata: JSON.parse(e.target.value) }); } catch { setError("JSON 格式错误"); } }}
+                style={{ width: "100%", padding: 6, background: "#171717", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 3, fontSize: 11, fontFamily: "monospace" }} />
+            </div>
+
+            <div style={{ marginBottom: 12 }}>
+              <h4 style={{ fontSize: 12, color: "#737373", marginBottom: 6 }}>关联资产 ({selectedAssets.length})</h4>
+              {selectedAssets.length === 0 ? (
+                <p style={{ fontSize: 12, color: "#525252" }}>暂无资产</p>
+              ) : selectedAssets.map((a) => (
+                <div key={a.id} style={{ padding: 8, background: "#171717", border: "1px solid #262626", borderRadius: 3, marginBottom: 4 }}>
+                  {/* 缩略图（仅 image 类型可显示） */}
+                  {a.mime_type?.startsWith("image/") && (
+                    <div style={{ marginBottom: 6, background: "#000", borderRadius: 3, overflow: "hidden", minHeight: 80, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                      <img src={`/storage/${a.storage_key.replace(/^.*?storage\//, "")}`} alt={a.asset_id}
+                           style={{ maxWidth: "100%", maxHeight: 120, objectFit: "contain" }}
+                           onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
+                    </div>
+                  )}
+                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
+                    <span style={{ color: "#a3a3a3", fontSize: 11 }}>{a.asset_id} v{String(a.version).padStart(3, "0")}</span>
+                    <span style={{ color: STATE_COLORS[a.state], fontSize: 11, fontWeight: 500 }}>● {STATE_LABELS[a.state]}</span>
+                  </div>
+                  <div style={{ color: "#525252", fontSize: 10, marginBottom: 6 }}>{a.model || "—"} · ¥{a.cost_rmb.toFixed(2)} · {a.mime_type || "—"}</div>
+                  <div style={{ display: "flex", gap: 2, flexWrap: "wrap" }}>
+                    {(["draft", "needs_user_review", "approved", "rejected", "deprecated"] as AssetState[]).map((s) => (
+                      <button key={s} disabled={a.state === s} onClick={() => setAssetState(a.id, s)}
+                              style={{ padding: "2px 6px", fontSize: 10, background: a.state === s ? "#262626" : "transparent", border: `1px solid ${STATE_COLORS[s]}`, color: STATE_COLORS[s], borderRadius: 3, cursor: a.state === s ? "default" : "pointer", opacity: a.state === s ? 0.5 : 1 }}>
+                        {STATE_LABELS[s]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* 操作按钮：复制 / 删除 */}
+            <div style={{ display: "flex", gap: 6 }}>
+              <button onClick={copyNode} style={{ flex: 1, padding: 8, background: "transparent", border: "1px solid #3b82f6", color: "#93c5fd", borderRadius: 4, fontSize: 12 }}>📋 复制 (Ctrl+C)</button>
+              <button onClick={deleteNode} style={{ flex: 1, padding: 8, background: "transparent", border: "1px solid #7f1d1d", color: "#fca5a5", borderRadius: 4, fontSize: 12 }}>🗑 删除 (Del)</button>
+            </div>
+          </aside>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Field({ label, value, onChange, onCommit, type = "text", placeholder }: { label: string; value: string; onChange: (v: string) => void; onCommit: () => void; type?: string; placeholder?: string }) {
+  return (
+    <div style={{ marginBottom: 6 }}>
+      <label style={{ fontSize: 10, color: "#737373", display: "block", marginBottom: 2 }}>{label}</label>
+      <input type={type} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} onBlur={onCommit}
+             style={{ width: "100%", padding: 4, background: "#171717", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 3, fontSize: 12 }} />
+    </div>
+  );
+}

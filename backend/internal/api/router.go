@@ -1,0 +1,56 @@
+package api
+
+import (
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/go-chi/cors"
+	"zidu-animation-studio-v5/backend/internal/asset"
+	"zidu-animation-studio-v5/backend/internal/connection"
+	"zidu-animation-studio-v5/backend/internal/node"
+	"zidu-animation-studio-v5/backend/internal/project"
+)
+
+type Deps struct {
+	Project     *project.Store
+	Node        *node.Store
+	Connection  *connection.Store
+	Asset       *asset.Store
+	StorageDir  string
+}
+
+func NewRouter(d Deps) http.Handler {
+	r := chi.NewRouter()
+
+	r.Use(middleware.RequestID)
+	r.Use(middleware.RealIP)
+	r.Use(middleware.Logger)
+	r.Use(middleware.Recoverer)
+	r.Use(cors.Handler(cors.Options{
+		AllowedOrigins:   []string{"*"},
+		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type"},
+		AllowCredentials: false,
+		MaxAge:           300,
+	}))
+
+	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_, _ = w.Write([]byte(`{"status":"ok","version":"5.0.0-dev"}`))
+	})
+
+	// 静态文件服务：/storage/... 映射到 data_dir/storage/...
+	if d.StorageDir != "" {
+		r.Mount("/storage", NewStorageHandler(d.StorageDir))
+	}
+
+	r.Route("/api/v1", func(r chi.Router) {
+		r.Mount("/projects", NewProjectHandler(d.Project).Routes())
+		r.Mount("/nodes", NewNodeHandler(d.Node).Routes())
+		r.Mount("/connections", NewConnectionHandler(d.Connection).Routes())
+		r.Mount("/assets", NewAssetHandler(d.Asset).Routes())
+	})
+
+	return r
+}

@@ -1,0 +1,67 @@
+# ============================================
+# zidu-animation-studio .gitignore
+# ============================================
+
+# ── Python 临时 / 缓存 ──
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.so
+.Python
+*.egg-info/
+
+# ── PowerShell 调试临时文件 ──
+_compile*.txt
+_compile*.log
+_gate*.txt
+_help.txt
+_m*.txt
+_m*.log
+_sb01*.log
+_trial.txt
+_v*.txt
+_validate.txt
+_*.tmp
+_*.log
+_*.bak
+
+# ── 调试 / 测试脚本（不入库） ──
+scripts/_debug_*.py
+scripts/_patch_*.py
+scripts/_fix_*.py
+scripts/_register_shots_to_manifest.py
+scripts/test_*.py
+
+# ── 用户输出物（demo_ep01/02 的资产图不入库） ──
+examples/*/assets/character/*/*.png
+examples/*/assets/scene/*/*.png
+examples/*/assets/prop/*/*.png
+examples/*/assets/storyboard/*/*.png
+examples/*/assets/shot/*/*.png
+examples/*/assets/shot/*/*.mp4
+examples/*/assets/video/
+examples/*/output/*
+
+# ── 项目级日志/产物（不入库） ──
+memory/
+output/
+
+# ── 编辑器 / OS ──
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── 凭据 / 本地配置 ──
+.env
+*.local.json
+secrets/
+
+# ── Windows 系统隐藏目录（如有） ──
+System Volume Information/
+$RECYCLE.BIN/
+.env
+# Local API keys and secrets
