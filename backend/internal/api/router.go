@@ -11,6 +11,7 @@ import (
 	"zidu-animation-studio-v5/backend/internal/history"
 	"zidu-animation-studio-v5/backend/internal/node"
 	"zidu-animation-studio-v5/backend/internal/project"
+	"zidu-animation-studio-v5/backend/internal/style"
 )
 
 type Deps struct {
@@ -19,6 +20,7 @@ type Deps struct {
 	Connection  *connection.Store
 	Asset       *asset.Store
 	History     *history.Store
+	Style       *style.Store
 	StorageDir  string
 }
 
@@ -62,6 +64,9 @@ func NewRouter(d Deps) http.Handler {
 		r.Mount("/nodes", nodeHandler.Routes())
 		r.Mount("/connections", NewConnectionHandler(d.Connection).Routes())
 		r.Mount("/assets", NewAssetHandler(d.Asset).Routes())
+		// style baselines (art-matrix)
+		styleHandler := NewStyleHandler(d.Style)
+		styleHandler.RegisterRoutes(r)
 	})
 
 	return r

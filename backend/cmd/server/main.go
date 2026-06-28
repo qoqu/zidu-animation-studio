@@ -18,6 +18,7 @@ import (
 	"zidu-animation-studio-v5/backend/internal/node"
 	"zidu-animation-studio-v5/backend/internal/project"
 	"zidu-animation-studio-v5/backend/internal/storage"
+	"zidu-animation-studio-v5/backend/internal/style"
 )
 
 func main() {
@@ -39,6 +40,16 @@ func main() {
 	connectionStore := connection.NewStore(store.DB())
 	assetStore := asset.NewStore(store.DB())
 	historyStore := history.NewStore(store.DB())
+	styleStore := style.NewStore(store.DB())
+
+	// Hydrate user-added style baselines into the in-memory
+	// registry. Built-ins register at package init() time.
+	if err := styleStore.Hydrate(); err != nil {
+		log.Fatalf("hydrate style: %v", err)
+	}
+	log.Printf("style baselines loaded: %d total (13 builtin + %d user)",
+		style.Default.Count(),
+		style.Default.Count()-13)
 
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
@@ -48,6 +59,7 @@ func main() {
 			Connection: connectionStore,
 			Asset:      assetStore,
 			History:    historyStore,
+			Style:      styleStore,
 			StorageDir: cfg.StorageDir,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,

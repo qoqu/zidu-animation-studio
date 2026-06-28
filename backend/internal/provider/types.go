@@ -65,17 +65,21 @@ var (
 //
 // Negative holds the negative prompt (image/video). Size is the
 // canonical "WxH" string, e.g. "1280x720". Count is the number of
-// outputs to produce per request (image / video). Extra is a free
+// outputs to produce per request (image / video). DurationSeconds
+// and Resolution are video-only (Default 5s, 720P).
+// ReferenceImages[0] is the i2i/i2v source image. Extra is a free
 // form bag for vendor-specific knobs the workflow stage may set
 // (e.g. seed, guidance_scale).
 type GenerationRequest struct {
-	Model           string
-	Prompt          string
-	Negative        string
-	Size            string
-	Count           int
-	ReferenceImages []string
-	Extra           map[string]interface{}
+	Model            string
+	Prompt           string
+	Negative         string
+	Size             string
+	Count            int
+	DurationSeconds  int
+	Resolution       string
+	ReferenceImages  []string
+	Extra            map[string]interface{}
 }
 
 // GenerationResponse is what a provider returns. Outputs is the

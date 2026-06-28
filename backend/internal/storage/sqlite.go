@@ -121,6 +121,22 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     FOREIGN KEY (session_id) REFERENCES chat_sessions(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id, created_at);
+
+CREATE TABLE IF NOT EXISTS style_baselines (
+    id TEXT PRIMARY KEY,
+    display_name TEXT NOT NULL DEFAULT '',
+    family TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    prefix TEXT NOT NULL DEFAULT '',
+    core_features_json TEXT NOT NULL DEFAULT '[]',
+    negative_prompt TEXT NOT NULL DEFAULT '',
+    scene_supplement TEXT NOT NULL DEFAULT '',
+    genres_json TEXT NOT NULL DEFAULT '[]',
+    origin TEXT NOT NULL DEFAULT 'user',
+    created_at TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_style_family ON style_baselines(family);
+CREATE INDEX IF NOT EXISTS idx_style_origin ON style_baselines(origin);
 `
 
 type Store struct {

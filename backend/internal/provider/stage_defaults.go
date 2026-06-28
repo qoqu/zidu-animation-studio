@@ -27,15 +27,22 @@ package provider
 // new stages are added. The verify_resolver.py test asserts
 // that the entry for "stage3a-image" exists, so renaming a
 // stage is a two-place change.
+//
+// Free-tier note (2025-08): DashScope's free quota for
+// qwen3.7-* LLM models is exhausted on the project's current
+// API key. Stages that need LLM inference default to
+// `llm:mock:mock-chat` so the workflow can run end-to-end
+// without burning budget. Override per-project (set
+// `projects.default_model_keys["llm"] = "llm:dashscope:qwen3.7-plus"`)
+// once the key has a paid tier attached.
 var stageDefaults = map[string]string{
 	// Stage 0: novel → structured assets
 	//   0.1c uses an LLM to extract asset definitions from raw
-	//   novel text. Slow, expensive — qwen3.7-max is the
-	//   strongest available.
-	"stage0-llm-extract": "llm:dashscope:qwen3.7-max",
-	//   0.2 designs per-episode plans. Faster, cheaper —
-	//   qwen3.6-flash is enough for structured output.
-	"stage0-llm-design": "llm:dashscope:qwen3.6-flash",
+	//   novel text. Mocked by default; real qwen3.7-plus when
+	//   the project's API key has paid tier.
+	"stage0-llm-extract": "llm:mock:mock-chat",
+	//   0.2 designs per-episode plans.
+	"stage0-llm-design": "llm:mock:mock-chat",
 
 	// Stage 3: image generation
 	//   3a (merged image+scene+prop) uses qwen-image-plus as
