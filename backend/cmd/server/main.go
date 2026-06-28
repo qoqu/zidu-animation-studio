@@ -19,6 +19,8 @@ import (
 	"zidu-animation-studio-v5/backend/internal/project"
 	"zidu-animation-studio-v5/backend/internal/storage"
 	"zidu-animation-studio-v5/backend/internal/style"
+	"zidu-animation-studio-v5/backend/internal/workflow"
+	"zidu-animation-studio-v5/backend/internal/workflow/stages"
 )
 
 func main() {
@@ -42,6 +44,16 @@ func main() {
 	historyStore := history.NewStore(store.DB())
 	styleStore := style.NewStore(store.DB())
 
+	// Workflow engine: register B1 stages (0 / 0.5 / 1 / 2).
+	// B2 will Register the remaining 10 here.
+	workflowStore := workflow.NewStore(store.DB())
+	workflowRegistry := workflow.NewRegistry()
+	workflowRegistry.Register(stages.NewStage0Script())
+	workflowRegistry.Register(stages.NewStage05EpisodePlan())
+	workflowRegistry.Register(stages.NewStage1Init())
+	workflowRegistry.Register(stages.NewStage2Assets())
+	log.Printf("workflow stages registered: %d (B1: 0/0.5/1/2)", len(workflowRegistry.List()))
+
 	// Hydrate user-added style baselines into the in-memory
 	// registry. Built-ins register at package init() time.
 	if err := styleStore.Hydrate(); err != nil {
@@ -54,13 +66,15 @@ func main() {
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: api.NewRouter(api.Deps{
-			Project:    projectStore,
-			Node:       nodeStore,
-			Connection: connectionStore,
-			Asset:      assetStore,
-			History:    historyStore,
-			Style:      styleStore,
-			StorageDir: cfg.StorageDir,
+			Project:     projectStore,
+			Node:        nodeStore,
+			Connection:  connectionStore,
+			Asset:       assetStore,
+			History:     historyStore,
+			Style:       styleStore,
+			Workflow:    workflowStore,
+			Registry:    workflowRegistry,
+			StorageDir:  cfg.StorageDir,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

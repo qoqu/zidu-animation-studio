@@ -137,6 +137,21 @@ CREATE TABLE IF NOT EXISTS style_baselines (
 );
 CREATE INDEX IF NOT EXISTS idx_style_family ON style_baselines(family);
 CREATE INDEX IF NOT EXISTS idx_style_origin ON style_baselines(origin);
+
+CREATE TABLE IF NOT EXISTS workflow_runs (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    stage_id TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'pending',
+    output_json TEXT NOT NULL DEFAULT '',
+    gate_json TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    started_at TIMESTAMP NOT NULL,
+    finished_at TIMESTAMP,
+    FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_workflow_runs_project ON workflow_runs(project_id);
+CREATE INDEX IF NOT EXISTS idx_workflow_runs_stage ON workflow_runs(project_id, stage_id, started_at);
 `
 
 type Store struct {

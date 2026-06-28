@@ -12,6 +12,7 @@ import (
 	"zidu-animation-studio-v5/backend/internal/node"
 	"zidu-animation-studio-v5/backend/internal/project"
 	"zidu-animation-studio-v5/backend/internal/style"
+	"zidu-animation-studio-v5/backend/internal/workflow"
 )
 
 type Deps struct {
@@ -21,6 +22,8 @@ type Deps struct {
 	Asset       *asset.Store
 	History     *history.Store
 	Style       *style.Store
+	Workflow    *workflow.Store
+	Registry    *workflow.Registry
 	StorageDir  string
 }
 
@@ -67,6 +70,11 @@ func NewRouter(d Deps) http.Handler {
 		// style baselines (art-matrix)
 		styleHandler := NewStyleHandler(d.Style)
 		styleHandler.RegisterRoutes(r)
+		// 14-stage workflow (B1: 4 stages registered)
+		if d.Workflow != nil && d.Registry != nil {
+			wh := NewWorkflowHandler(d.Workflow, d.Registry)
+			r.Mount("/workflow", wh.Routes())
+		}
 	})
 
 	return r
