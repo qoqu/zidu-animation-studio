@@ -680,6 +680,8 @@ func (s *Stage3a) Execute(ctx context.Context, input StageInput) (StageOutput, e
 
 ## 8. HTTP API 设计（核心端点）
 
+> v5 路由是平 mount,全部在 `/api/v1/*` 下,不在 `/projects/{id}/*` 嵌套。
+
 ### 8.1 Project
 
 | 方法 | 路径 | 用途 |
@@ -694,51 +696,51 @@ func (s *Stage3a) Execute(ctx context.Context, input StageInput) (StageOutput, e
 
 | 方法 | 路径 | 用途 |
 |------|------|------|
-| GET | `/api/v1/projects/{id}/nodes` | 节点列表 |
-| POST | `/api/v1/projects/{id}/nodes` | 创建节点 |
+| GET | `/api/v1/nodes?project_id={pid}` | 节点列表 |
+| POST | `/api/v1/nodes` | 创建节点 |
+| GET | `/api/v1/nodes/{id}` | 节点详情 |
 | PATCH | `/api/v1/nodes/{id}` | 更新节点 |
 | DELETE | `/api/v1/nodes/{id}` | 删除节点 |
-| POST | `/api/v1/nodes/{id}/generate` | 触发节点生成 |
-| GET | `/api/v1/nodes/{id}/events` (SSE) | 节点事件流 |
+| POST | `/api/v1/nodes/{id}/generate` | 触发 AI 生成（P0-AI-1） |
+| GET | `/api/v1/tasks/{id}` | 任务状态 |
+| GET | `/api/v1/tasks/{id}/events` (SSE) | 任务事件流（P0-AI-4） |
 
 ### 8.3 Connection
 
 | 方法 | 路径 | 用途 |
 |------|------|------|
-| GET | `/api/v1/projects/{id}/connections` | 连线列表 |
-| POST | `/api/v1/projects/{id}/connections` | 创建连线 |
+| GET | `/api/v1/connections?project_id={pid}` | 连线列表 |
+| POST | `/api/v1/connections` | 创建连线 |
+| PATCH | `/api/v1/connections/{id}` | 更新连线 |
 | DELETE | `/api/v1/connections/{id}` | 删除连线 |
 
 ### 8.4 Asset
 
 | 方法 | 路径 | 用途 |
 |------|------|------|
-| GET | `/api/v1/projects/{id}/assets` | 资产列表 |
+| GET | `/api/v1/assets?project_id={pid}` | 资产列表 |
 | POST | `/api/v1/assets` | 创建资产 |
 | GET | `/api/v1/assets/{id}` | 资产详情 |
 | PATCH | `/api/v1/assets/{id}` | 更新资产（含状态机） |
 | GET | `/api/v1/assets/{id}/file` | 下载资产文件 |
-| POST | `/api/v1/assets/{id}/approve` | 批准资产（状态→approved） |
-| POST | `/api/v1/assets/{id}/reject` | 拒绝资产（状态→rejected） |
-| POST | `/api/v1/assets/{id}/regenerate` | 重新生成（创建 v+1） |
+| POST | `/api/v1/assets/{id}/regenerate` | 重新生成（v+1） |
 
-### 8.5 Workflow
+> 注: `/approve` `/reject` 端点 v5 暂未独立,通过 `PATCH /assets/{id}` 传 `state` 字段实现。
 
-| 方法 | 路径 | 用途 |
-|------|------|------|
-| GET | `/api/v1/projects/{id}/workflow` | 工作流状态 |
-| POST | `/api/v1/projects/{id}/workflow/run` | 启动全链 |
-| POST | `/api/v1/projects/{id}/workflow/stage/{stage_id}/run` | 启动单个 Stage |
-| GET | `/api/v1/projects/{id}/workflow/events` (SSE) | 工作流事件流 |
-
-### 8.6 Assistant
+### 8.5 Workflow (B1 / B1.1 落地)
 
 | 方法 | 路径 | 用途 |
 |------|------|------|
-| GET | `/api/v1/projects/{id}/chat/sessions` | 会话列表 |
-| POST | `/api/v1/projects/{id}/chat/sessions` | 创建会话 |
-| POST | `/api/v1/chat/sessions/{id}/messages` | 发送消息 |
-| GET | `/api/v1/chat/sessions/{id}/events` (SSE) | 流式响应 |
+| GET | `/api/v1/workflow/stages` | 列出已注册 stage（4 个: stage_0/0.5/1/2） |
+| GET | `/api/v1/workflow/projects/{id}/state` | 项目 workflow 状态 |
+| POST | `/api/v1/workflow/projects/{id}/stages/{sid}` | 跑单个 stage，body `{"params": {...}}` |
+| GET | `/api/v1/workflow/runs/{rid}` | 查 run 详情（含 output_json / gate_json） |
+
+> 4 stage 串联: Stage 0 (切章+钩子+climax, LLM) → Stage 0.5 (分集+情绪曲线, LLM) → Stage 1 (project_spec) → Stage 2 (资产清单, LLM)。B2 后续 stage 3a-12 待补。
+
+### 8.6 Assistant（v5.1 待实现）
+
+> v5 暂未实现 Assistant / Chat 模块。预计 v5.1 加。
 
 ### 8.7 History（撤销重做）
 
@@ -747,6 +749,59 @@ func (s *Stage3a) Execute(ctx context.Context, input StageInput) (StageOutput, e
 | GET | `/api/v1/projects/{id}/history` | 撤销栈 |
 | POST | `/api/v1/projects/{id}/history/undo` | 撤销 |
 | POST | `/api/v1/projects/{id}/history/redo` | 重做 |
+
+> C5 undo/redo 仅覆盖 node mutation。connection/asset 状态变更不在历史栈,留 v5.1。
+
+### 8.8 Provider 列表（P0-AI-5）
+
+| 方法 | 路径 | 用途 |
+|------|------|------|
+| GET | `/api/v1/providers` | 已注册 provider 列表（含 type/vendor/model/cost_rmb/cost_unit） |
+
+返回示例:
+
+```json
+{
+  "providers": [
+    {"key": "image:dashscope:qwen-image-plus", "type": "image", "vendor": "dashscope", "model": "qwen-image-plus", "cost_rmb": 0.20, "cost_unit": "per_image"},
+    {"key": "video:dashscope:wan2.2-i2v-flash", "type": "video", "vendor": "dashscope", "model": "wan2.2-i2v-flash", "cost_rmb": 0.70, "cost_unit": "per_5s_video"},
+    {"key": "llm:dashscope:qwen3.7-plus", "type": "llm", "vendor": "dashscope", "model": "qwen3.7-plus", "cost_rmb": 0.002, "cost_unit": "per_1k_input"}
+  ]
+}
+```
+
+前端 NodeActions 用此列表填充模型下拉,按 vendor 分组 + optgroup 渲染。
+
+### 8.9 AI 一键生成 + 远程挂载（P0-AI-1 + P1-UX-6）
+
+完整链路:
+
+1. `POST /api/v1/nodes/{id}/generate` body `{"model_key": "image:dashscope:qwen-image-plus", "prompt": "...", "reference_mode": "auto"}`
+2. handler 启动 goroutine 调 `provider.Generate()`
+3. provider 返 `GenerationResponse` (含 `Outputs[0].URL` 远端 URL)
+4. handler 调 `AssetMounter.Mount(ctx, projectID, nodeID, remoteURL, assetTypeHint, prompt, modelKey, costRMB)`
+5. mounter 判断 URL scheme:
+   - `data:` URI → `base64.StdEncoding.DecodeString` 写到本地
+   - `http(s)://` → `http.Client.Get` 写到本地
+6. mounter 创 `Asset` row + `StorageKey` = `{storageDir}/{project_id}/{node_id}/image_YYYYMMDD_HHMMSS_HASH.ext`
+7. handler 把远端 URL 替换为本地 `/storage/{storage_key}`,写回 task
+8. 前端 TaskPanel 通过 SSE 收 `task.output_url` 变更,内嵌预览
+
+**失败降级**: mount 失败 → task.Error 写警告,state 仍 succeeded,远端 URL 保留。
+
+### 8.10 任务面板 SSE 协议（P0-AI-4）
+
+- 端点: `GET /api/v1/tasks/{id}/events`
+- 响应: `text/event-stream`
+- 事件类型:
+  - `state` — task 状态变更 (pending / running / succeeded / failed)
+  - `progress` — 进度 0-100
+  - `output` — 远端 / 本地 URL 更新
+  - `cost` — 实时成本
+
+broker (`backend/internal/api/broker.go`) 是 in-process pub/sub,所有 SSE 客户端订阅同一个 task channel。
+
+前端 TaskPanel 用 `EventSource` 订阅,断线自动重连 (浏览器默认行为)。
 
 ---
 
