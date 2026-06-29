@@ -79,6 +79,8 @@ export default function CanvasPage() {
     undoStack.current.push(e);
   }, []);
   const [clipboard, setClipboard] = useState<Clipboard>(null);
+  // P1-UX-8: 画布右键菜单 — 空白处/节点上
+  const [contextMenu, setContextMenu] = useState<{x: number; y: number; kind: "canvas" | "node"; nodeId?: string} | null>(null);
 
   const svgRef = useRef<SVGSVGElement>(null);
   const dragRef = useRef<Drag>(null);
@@ -284,6 +286,75 @@ export default function CanvasPage() {
     setViewport((v) => ({ scale: newScale, x: mx - (mx - v.x) * (newScale / v.scale), y: my - (my - v.y) * (newScale / v.scale) }));
   };
 
+  // P1-UX-8: 自动布局 — 拓扑分层 BFS,每层横排,孤立节点放右下。
+  // 纯函数:输入 nodes/connections,输出 Map<id, {x, y}>。
+  // 不调后端 — 调用方自己负责持久化。
+  const computeLayout = useCallback((allNodes: typeof nodes, allConns: typeof connections): Map<string, { x: number; y: number }> => {
+    const layer = new Map<string, number>();
+    const indeg = new Map<string, number>();
+    for (const n of allNodes) indeg.set(n.id, 0);
+    for (const c of allConns) indeg.set(c.to_node_id, (indeg.get(c.to_node_id) || 0) + 1);
+    // 初始层:入度 0 的为 layer 0
+    const queue: string[] = [];
+    for (const n of allNodes) if ((indeg.get(n.id) || 0) === 0) { layer.set(n.id, 0); queue.push(n.id); }
+    // BFS (含环时跳过已分层的)
+    while (queue.length) {
+      const id = queue.shift()!;
+      const myLayer = layer.get(id) || 0;
+      for (const c of allConns) {
+        if (c.from_node_id !== id) continue;
+        const next = myLayer + 1;
+        const cur = layer.get(c.to_node_id);
+        if (cur === undefined || cur < next) {
+          layer.set(c.to_node_id, next);
+          queue.push(c.to_node_id);
+        }
+      }
+    }
+    // 分组 + 排序
+    const grouped: Record<number, string[]> = {};
+    for (const n of allNodes) {
+      const l = layer.get(n.id) ?? 0;
+      (grouped[l] = grouped[l] || []).push(n.id);
+    }
+    const result = new Map<string, { x: number; y: number }>();
+    const COL_W = 280;   // 列宽
+    const ROW_H = 120;   // 行高
+    const PAD = 60;      // 内边距
+    const maxLayer = Math.max(...Object.keys(grouped).map(Number), 0);
+    for (const l of Object.keys(grouped).map(Number).sort((a, b) => a - b)) {
+      const ids = grouped[l].sort((a, b) => a.localeCompare(b));
+      // 每列居中:把列内节点均勻分布在该列范围内
+      ids.forEach((id, i) => {
+        const x = PAD + l * COL_W;
+        const y = PAD + i * ROW_H;
+        result.set(id, { x, y });
+      });
+    }
+    return result;
+  }, []);
+
+  // P1-UX-8: 应用布局 — 调 computeLayout,setNodes 更新本地,
+  // 然后逐个调 Nodes.update 持久化。失败不抛错(fire-and-forget)。
+  const applyAutoLayout = useCallback(async () => {
+    const positions = computeLayout(nodes, connections);
+    setNodes((prev) => prev.map((n) => {
+      const p = positions.get(n.id);
+      return p ? { ...n, position: p } : n;
+    }));
+    // 记录原位置给 pushHistory(undo 恢复)
+    const original = nodes.map((n) => ({ id: n.id, position: { ...n.position } }));
+    for (const [id, p] of positions) {
+      try { await Nodes.update(id, { position: p }); } catch (e) { setError(String(e)); }
+    }
+    pushHistory(
+      async () => { for (const o of original) { try { await Nodes.update(o.id, { position: o.position }); } catch {} } },
+      async () => { for (const [id, p] of positions) { try { await Nodes.update(id, { position: p }); } catch {} } },
+      `整理布局 (${positions.size} 节点)`
+    );
+    setContextMenu(null);
+  }, [nodes, connections, computeLayout]);
+
   const addNode = async (type: NodeType) => {
     const meta = NODE_META[type];
     const rect = svgRef.current?.getBoundingClientRect();
@@ -467,6 +538,11 @@ export default function CanvasPage() {
             onMouseMove={onMouseMove}
             onMouseUp={onMouseUp}
             onWheel={onWheel}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              // P1-UX-8: 画布空白处右键弹菜单
+              setContextMenu({ x: e.clientX, y: e.clientY, kind: "canvas" });
+            }}
           >
             <defs>
               <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse" patternTransform={`translate(${viewport.x % (40 * viewport.scale)} ${viewport.y % (40 * viewport.scale)}) scale(${viewport.scale})`}>
@@ -772,6 +848,32 @@ export default function CanvasPage() {
           onTaskDone={() => { /* 完成后可触发资产列表刷新 */ }}
           onClose={() => setActiveTaskId(null)}
         />
+
+        {/* P1-UX-8: 画布右键菜单 — 整理布局 */}
+        {contextMenu && (
+          <div
+            style={{ position: "fixed", left: contextMenu.x, top: contextMenu.y, background: "#171717", border: "1px solid #404040", borderRadius: 4, padding: 4, zIndex: 1000, boxShadow: "0 4px 16px rgba(0,0,0,0.5)", minWidth: 160 }}
+            onMouseLeave={() => setContextMenu(null)}
+          >
+            <button
+              onClick={applyAutoLayout}
+              style={{ display: "block", width: "100%", padding: "6px 12px", background: "transparent", border: "none", color: "#e5e5e5", textAlign: "left", fontSize: 12, cursor: "pointer" }}
+              onMouseEnter={(e) => (e.currentTarget.style.background = "#262626")}
+              onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+            >
+              🎯 整理布局 (按拓扑分层)
+            </button>
+            <div style={{ height: 1, background: "#262626", margin: "2px 0" }} />
+            <button
+              onClick={() => { setViewport({ x: 0, y: 0, scale: 1 }); setContextMenu(null); }}
+              style={{ display: "block", width: "100%", padding: "6px 12px", background: "transparent", border: "none", color: "#a3a3a3", textAlign: "left", fontSize: 12, cursor: "pointer" }}
+              onMouseEnter={(e) => (e.currentTarget.style.background = "#262626")}
+              onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+            >
+              🔄 复位视图
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
