@@ -6,7 +6,88 @@ v5 是 Go + Next.js 的全新重写(不是 v4 续篇)。v4 的全部代码和文
 
 ---
 
+
+## [v5.0.0-dev-P1-UX-API-backend] - 2026-06-30
+
+**新增**: 节点级自定义 API 后端 — custom HTTP provider 动态构造,支持 5 种 requestMode,异步视频 submit+poll。
+
+### 改动
+
+**新增(1 文件)**
+- `backend/internal/provider/custom_http.go` (460 行) — `CustomHTTPConfig` struct + `customHTTPProvider` 实现 Provider interface;5 种 requestMode: `image_generation` / `agnes_image_generation` / `video_task`(volces) / `agnes_video_task` / `ai666_video_task`;视频异步 submit+poll(3s 间隔,60 次上限);extraJson merge;参考图自动注入 content 数组
+
+**修改(1 文件)**
+- `backend/internal/api/generate_handler.go` (+30/-9) — `runGenerate` 检测 `params.api_preset`,有则构造 `CustomHTTPConfig` 走 custom provider,无则 fallback 内置 registry;新增 `getStringParam` helper
+
+### 实现决策
+
+- **不注册到 registry**: custom provider 每次请求动态构造,因为每个节点配不同 URL/Key/Model,没有固定 identity
+- **5 种 requestMode 覆盖 47 个预设**: image_generation(OpenAI 兼容) + agnes_image + volces_video(Seedance) + agnes_video + ai666_video
+- **异步视频 submit+poll**: POST 提交拿 task_id → GET 轮询(3s 间隔,60 次=3min) → status=succeeded 提取 video_url
+- **extraJson merge**: 用户自定义 JSON 被 parse 后 merge 进请求体,可覆盖任意字段
+- **参考图自动注入**: refImgs 作为 content 数组的 image_url 项传入,支持 i2i/i2v
+
+### 验证
+
+- `go build ./...` exit 0
+- `next build` exit 0
+
+### 推送
+
+- Commit `e5feee3` on `main`
+- Tag `v5.0.0-dev-P1-UX-API-backend` (annotated)
+
 ---
+
+## [v5.0.0-dev-P1-UX-API] - 2026-06-30
+
+**新增**: 节点级 API 设置 — 47 个预设从小狐狸完整搬运 + 自定义覆盖(URL/Key/Model/画质/比例/extraJson)。
+
+### 改动
+
+**新增(1 文件)**
+- `frontend/src/lib/presets.ts` (24KB, 47 个预设) — 从小狐狸 app.js `AI_PRESETS` 完整搬运,按 vendor 分组(火山豆包直连 7 / Agnes 3 / AI X平台 35 / 自定义 2),每个预设含 key/name/note/mode/requestMode/apiUrl/model/size/quality/ratio/qualityOptions/ratioOptions/extraJson/seedanceInputMode
+
+**修改(1 文件)**
+- `frontend/src/components/NodeActions.tsx` (+908/-2) — 加"API 设置"折叠区:预设选择下拉(按 vendor 分组 optgroup,按节点 mode 过滤 image/video) + API URL + API Key(密码框) + Model ID + 画质/尺寸下拉(随预设动态切换) + 比例下拉(随预设动态切换) + 额外 JSON 参数(textarea) + 预设说明文字;选预设自动填入默认值,可覆盖任意字段;生成时通过 `params` 字段传后端
+
+### 实现决策
+
+- **47 预设全搬不挑**: 用户要求"全部借过来",包括火山豆包直连 / Agnes / AI X平台 全系列
+- **预设选择按 mode 过滤**: image 节点只显示 image 预设,video 节点只显示 video 预设
+- **字段存 params 不存 metadata**: API 设置走 `GenerateRequest.params`,不持久化到 node.metadata
+- **预设可覆盖**: 选预设自动填入默认值,但每个字段都可手动覆盖
+
+### 验证
+
+- `next build` exit 0
+
+### 推送
+
+- Commit `31a548a` on `main`
+- Tag `v5.0.0-dev-P1-UX-API` (annotated)
+
+---
+
+## [v5.0.0-dev-P1-UX-9-docs] - 2026-06-29
+
+**新增**: 4 份文档同步至 P1-UX-9 — CHANGELOG 11 个版本 + README v5 + 用户手册 v5 重写 + ARCHITECTURE 8.8-8.10。
+
+### 改动
+
+**修改(4 文件)**
+- `CHANGELOG.md` (+756/-841) — 补 11 个版本(C7/B1/B1.1/P0-AI/P0-AI.1/P1-UX-2/6/7/7-empty/8/9)
+- `README.md` — 版本号更新到 P1-UX-9 + 功能列表 + 仓库结构
+- `用户手册.md` — 整本重写 v5(12 章节:画布/AI/Workflow/Provider/FAQ/API 速查)
+- `ARCHITECTURE.md` — 8.1-8.7 路径修正 + 8.8 Provider 列表 + 8.9 AI 一键生成+远程挂载 + 8.10 任务面板 SSE
+
+### 推送
+
+- Commit `842a188` on `main`
+- Tag `v5.0.0-dev-P1-UX-9-docs` (annotated)
+
+---
+
 
 ## [v5.0.0-dev-P1-UX-9] - 2026-06-29
 

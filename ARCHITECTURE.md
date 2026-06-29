@@ -803,6 +803,40 @@ broker (`backend/internal/api/broker.go`) 是 in-process pub/sub,所有 SSE 客�
 
 前端 TaskPanel 用 `EventSource` 订阅,断线自动重连 (浏览器默认行为)。
 
+### 8.11 节点级自定义 API（P1-UX-API + P1-UX-API-backend）
+
+每个节点可以独立配置 API 连接参数,不走内置 registry,而是动态构造 custom HTTP provider。
+
+**前端**:
+- `frontend/src/lib/presets.ts` (24KB, 47 个预设) — 从小狐狸 app.js `AI_PRESETS` 完整搬运,按 vendor 分组(火山豆包直连 7 / Agnes 3 / AI X平台 35 / 自定义 2)
+- `NodeActions.tsx` "API 设置"折叠区: 预设选择下拉 + API URL + API Key + Model ID + 画质/比例下拉 + extraJson textarea
+- 选预设自动填默认值,可覆盖任意字段;生成时通过 `GenerateRequest.params` 字段传后端
+
+**后端**:
+- `backend/internal/provider/custom_http.go` (460 行) — `CustomHTTPConfig` struct + `customHTTPProvider` 实现 Provider interface
+- `generate_handler.go` `runGenerate` 检测 `params.api_preset`,有则构造 `CustomHTTPConfig` 走 custom provider,无则 fallback 内置 registry
+- **不注册到 registry**: 每次请求动态构造,因为每个节点配不同 URL/Key/Model
+
+**5 种 requestMode**:
+
+| Mode | 请求格式 | 响应解析 | 用途 |
+|---|---|---|---|
+| `image_generation` | POST `/v1/images/generations` (OpenAI 兼容) | `data[].url` 或 `data[].b64_json` | Seedream/GPT Image/DALL-E/Grok Image 等 |
+| `agnes_image_generation` | 同上 + extra_body wrapper | 同上 | Agnes Image 2.0/2.1 Flash |
+| `video_task` (volces) | POST `/api/v3/contents/generations/tasks` content 数组 + seedance_input_mode | submit 拿 task_id → poll GET `/tasks/{id}` 3s 间隔 | Seedance 1.5 Pro/2.0/2.0 Fast |
+| `agnes_video_task` | POST `/v1/videos` content 数组 | submit 拿 task_id → poll GET `/{id}` | Agnes Video V2.0 |
+| `ai666_video_task` | POST `/v1/videos` content + metadata | submit 拿 task_id → poll GET `/{id}` | Sora 2/Veo 3.1/Grok Video/Wan/Vidu/Kling 等 |
+
+**异步视频 submit+poll**:
+- POST 提交 → 提取 task_id (`id` / `task_id` / `data.id`)
+- GET 轮询(3s 间隔,60 次=3min 超时)
+- status=succeeded → 提取 video_url (`video_url` / `output_url` / `url` / `download_url`)
+- status=failed → 返回错误
+
+**extraJson merge**: 用户在 textarea 里写的 JSON 被 parse 后 merge 进请求体,可覆盖任意字段(如 `watermark` / `duration` / `response_format` 等)
+
+**参考图自动注入**: `refAssets` 解析为本地 `/storage/` URL 后,作为 content 数组的 `image_url` 项传入,支持 i2i/i2v
+
 ---
 
 ## 9. 存储 Schema（SQLite / PostgreSQL 通用）

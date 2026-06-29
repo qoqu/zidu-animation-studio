@@ -2,9 +2,9 @@
 
 AI 漫剧生产工具：从小说到分镜到视频，全流程可视化编辑器。
 
-## 当前版本：v5.0.0-dev-P1-UX-9（画布 AI UX 完善）
+## 当前版本：v5.0.0-dev-P1-UX-API-backend（节点级自定义 API）
 
-**v5.0** 是全新产品形态——**无限画布节点编辑器**。抛弃 v4.0.x 的脚本管线，用**画布 + 节点 + 连线**的方式做漫剧生产。v5.0 在画布上提供 AI 一键生成 + 任务面板 + 模型选择 + 资产引用 + undo/redo + 远程挂载 + 多选拖动 + 自动布局等完整 UX。
+**v5.0** 是全新产品形态——**无限画布节点编辑器**。抛弃 v4.0.x 的脚本管线，用**画布 + 节点 + 连线**的方式做漫剧生产。v5.0 在画布上提供 AI 一键生成 + 任务面板 + 模型选择 + 资产引用 + undo/redo + 远程挂载 + 多选拖动 + 自动布局 + **节点级自定义 API（47 个预设全量搬运，支持火山豆包/Agnes/AI X平台等 5 种 requestMode）**等完整 UX。
 
 ### 快速开始
 
@@ -65,6 +65,8 @@ open http://localhost:3000
 - [x] **P1-UX-7-empty**: 空盒节点(第 12 种 NodeType, 节点详情加 type 切换)
 - [x] **P1-UX-8**: 右键整理布局(拓扑分层 BFS)
 - [x] **P1-UX-9**: 多选拖动(shift-click 选多节点整体平移)
+- [x] **P1-UX-API**: 节点级 API 设置(47 个预设: 火山豆包/Agnes/AI X平台, 自定义 URL/Key/Model/画质/比例/extraJson)
+- [x] **P1-UX-API-backend**: custom HTTP provider 后端(5 种 requestMode, 异步视频 submit+poll, per-node 动态构造)
 
 ### 仓库结构
 
@@ -80,7 +82,8 @@ zidu-animation-studio/
 │   └── verify_*.py         # 端到端验证脚本
 ├── frontend/               # Next.js 前端 (画布)
 │   ├── src/app/canvas/[id] # 画布主页面
-│   └── src/components/     # NodeActions / TaskPanel (P0-AI)
+│   └── src/components/     # NodeActions / TaskPanel (P0-AI) + API 设置 (P1-UX-API)
+│   └── src/lib/presets.ts # 47 个 AI 预设 (P1-UX-API)
 ├── docs/                   # 研究文档 (Toonflow, infinite-canvas)
 ├── ARCHITECTURE.md         # v5.0 完整架构设计
 ├── CHANGELOG.md            # v5 各版本变动记录
