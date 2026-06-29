@@ -29,6 +29,7 @@ type Props = {
   allConnections?: Connection[];
   allAssets?: Asset[];
   onTaskStart?: (task: TaskInfo) => void;  // P0-AI-4: 启动任务后回调,父组件负责 TaskPanel
+  onClone?: () => void;   // P1-UX-7: 克隆节点(父组件拿到 nodeId 后调后端)
   onClose: () => void;    // 关闭按钮
 };
 
@@ -56,7 +57,7 @@ const FIELDS = [
   { key: "dialogue", label: "对话/旁白", placeholder: "本镜台词(留空=无)", type: "text" as const,  full: true  },
 ];
 
-export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt, refNodes = [], allNodes = [], allConnections = [], allAssets = [], onTaskStart, onClose }: Props) {
+export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt, refNodes = [], allNodes = [], allConnections = [], allAssets = [], onTaskStart, onClone, onClose }: Props) {
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [modelKey, setModelKey] = useState<string>("");
   const [prompt, setPrompt] = useState<string>(defaultPrompt);
@@ -246,6 +247,18 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
         <div style={{ fontWeight: 600, fontSize: 14 }}>
           🎯 {nodeTitle} ({nodeType})
         </div>
+        {/* P1-UX-7: 克隆节点按钮 — 调 onClone,父组件负责
+            POST /api/v1/nodes 复用当前节点的 type/title/metadata,
+            position 在原位置 +30/+30。 */}
+        {onClone && (
+          <button
+            onClick={onClone}
+            title="克隆节点 (复制 type/title/metadata,位置 +30/+30)"
+            style={{ background: "transparent", color: "#10b981", border: "none", cursor: "pointer", fontSize: 14, lineHeight: 1, marginRight: 6 }}
+          >
+            📋
+          </button>
+        )}
         <button
           onClick={onClose}
           style={{ background: "transparent", color: "#999", border: "none", cursor: "pointer", fontSize: 18, lineHeight: 1 }}

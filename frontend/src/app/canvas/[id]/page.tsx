@@ -722,7 +722,26 @@ export default function CanvasPage() {
               allConnections={connections}
               allAssets={assets}
               onTaskStart={(t) => setActiveTaskId(t.id)}
-            onClose={() => setShowActions(false)}
+              onClone={async () => {
+                if (!selectedNode) return;
+                // P1-UX-7: 复制当前节点的 type/title/metadata/size,
+                // position 偏移 +30/+30 避免完全重叠;不复制 id /
+                // connections / assets(后端 CreateInput 不接 id,
+                // assets 通过节点编辑时手动挂载)。
+                const newNode = await Nodes.create({
+                  project_id: selectedNode.project_id,
+                  type: selectedNode.type,
+                  title: selectedNode.title + " (副本)",
+                  position: { x: selectedNode.position.x + 30, y: selectedNode.position.y + 30 },
+                  size: selectedNode.size,
+                  metadata: { ...selectedNode.metadata },
+                } as Partial<CanvasNode>);
+                setNodes((prev) => [...prev, newNode]);
+                // 克隆后自动选中新节点 + 打开 actions
+                setSelectedNodeIds(new Set([newNode.id]));
+                // setShowActions 不动(用户可能想再克隆一次)
+              }}
+              onClose={() => setShowActions(false)}
           />
         )}
 
