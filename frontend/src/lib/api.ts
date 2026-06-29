@@ -19,7 +19,8 @@ export type Project = {
 export type NodeType =
   | "script" | "episode_plan" | "style_baseline"
   | "character" | "scene" | "prop" | "storyboard"
-  | "image" | "video" | "subtitles" | "concatenate";
+  | "image" | "video" | "subtitles" | "concatenate"
+  | "empty";   // P1-UX-7: 空盒节点(占位,等用户改 type)
 
 export type Position = { x: number; y: number };
 export type Size = { width: number; height: number };
@@ -139,6 +140,7 @@ export const NODE_META: Record<NodeType, { label: string; color: string; icon: s
   video: { label: "镜头视频", color: "#3b82f6", icon: "🎥" },
   subtitles: { label: "字幕", color: "#a855f7", icon: "💬" },
   concatenate: { label: "视频拼接", color: "#ef4444", icon: "🔗" },
+  empty: { label: "空盒", color: "#525252", icon: "📦" },   // P1-UX-7: 占位节点
 };
 
 // === History (undo/redo) — ARCHITECTURE 8.7 ===

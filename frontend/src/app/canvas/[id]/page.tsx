@@ -588,6 +588,27 @@ export default function CanvasPage() {
             </div>
             <div style={{ marginBottom: 12, fontSize: 12, color: "#737373" }}>
               <div>类型：<span style={{ color: NODE_META[selectedNode.type].color }}>{selectedNode.type}</span></div>
+              <div style={{ marginTop: 4 }}>
+                <span style={{ color: "#9ca3af" }}>改类型：</span>
+                <select
+                  value={selectedNode.type}
+                  onChange={async (e) => {
+                    const newType = e.target.value as NodeType;
+                    if (newType === selectedNode.type) return;
+                    try {
+                      // P1-UX-7: 改 type 时清空 metadata,避免不同 type
+                      // 字段冲突(比如 character 的 name 残留到 image)。
+                      const updated = await Nodes.update(selectedNode.id, { type: newType, metadata: {} });
+                      setNodes((prev) => prev.map((n) => n.id === updated.id ? updated : n));
+                    } catch (e) { alert("改类型失败: " + String(e)); }
+                  }}
+                  style={{ padding: "3px 6px", borderRadius: 3, border: "1px solid #444", background: "#1a1a24", color: "#fff", fontSize: 11 }}
+                >
+                  {(Object.keys(NODE_META) as NodeType[]).map((t) => (
+                    <option key={t} value={t}>{NODE_META[t].icon} {NODE_META[t].label}</option>
+                  ))}
+                </select>
+              </div>
               <div>位置：({Math.round(selectedNode.position.x)}, {Math.round(selectedNode.position.y)})</div>
               <div>尺寸：{Math.round(selectedNode.size.width)} × {Math.round(selectedNode.size.height)}</div>
               <div>ID：<code style={{ fontSize: 10, color: "#525252" }}>{selectedNode.id.slice(0, 8)}…</code></div>
