@@ -70,7 +70,7 @@ func NewRouter(d Deps) http.Handler {
 		// separate; reads from d.Node to resolve node id).
 		// chi router requires http.HandlerFunc, not http.Handler,
 		// so we wrap with toHandlerFunc.
-		r.Post("/nodes/{id}/generate", toHandlerFunc(NewGenerateHandler(d.Node)))
+		r.Post("/nodes/{id}/generate", toHandlerFunc(NewGenerateHandler(d.Node, d.Asset, d.StorageDir)))
 		r.Get("/tasks/{id}", toHandlerFunc(NewTaskGetHandler()))
 		// P0-AI-4: SSE 事件流 (替换轮询)
 		r.Get("/tasks/{id}/events", toHandlerFunc(NewTaskEventsHandler()))

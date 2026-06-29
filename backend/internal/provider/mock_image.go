@@ -3,7 +3,6 @@ package provider
 import (
 	"context"
 	"fmt"
-	"math/rand"
 	"sync"
 	"time"
 )
@@ -12,7 +11,7 @@ import (
 // text2image. It is NOT a real model; it returns placeholder bytes
 // and synthesised metadata. The point of the mock is to validate
 // the Provider interface, the Registry, and the caller's wiring
-// (workflow stage → registry.Get → provider.Generate) without
+// (workflow stage �?registry.Get �?provider.Generate) without
 // burning API budget.
 //
 // The mock can simulate three failure modes selected at Register
@@ -101,6 +100,12 @@ func (m *mockImage) Generate(ctx context.Context, req GenerationRequest) (Genera
 	}
 
 	// Default path: synthesise Count placeholder outputs.
+	// We return a tiny data: URI containing a 1x1 PNG so the
+	// P1-UX-6 mounter (and any real http fetcher) can read
+	// it. 67 bytes of base64 = 1px transparent PNG; this is
+	// enough to validate mount end-to-end without burning
+	// disk space or requiring network access.
+	const onePxPNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
 	count := req.Count
 	if count <= 0 {
 		count = 1
@@ -108,11 +113,11 @@ func (m *mockImage) Generate(ctx context.Context, req GenerationRequest) (Genera
 	out := make([]Output, 0, count)
 	for i := 0; i < count; i++ {
 		out = append(out, Output{
-			URL:      fmt.Sprintf("mock://image/%d-%d.png", time.Now().UnixNano(), i),
-			Bytes:    12345 + int64(rand.Intn(1000)),
+			URL:      onePxPNG,
+			Bytes:    67,
 			MimeType: "image/png",
-			Width:    1280,
-			Height:   720,
+			Width:    1,
+			Height:   1,
 		})
 	}
 	return GenerationResponse{

@@ -26,11 +26,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"zidu-animation-studio-v5/backend/internal/asset"
 	"zidu-animation-studio-v5/backend/internal/node"
 	"zidu-animation-studio-v5/backend/internal/provider"
 )
@@ -89,8 +91,9 @@ func (s *taskStore) get(id string) (TaskInfo, bool) {
 // NewGenerateHandler returns POST /nodes/{id}/generate handler.
 // Kept as a closure (rather than a struct method) because it
 // reads only package-globals (provider.Default, globalTasks) and
-// the node store passed in.
-func NewGenerateHandler(nodeStore *node.Store) http.Handler {
+// the node store passed in. P1-UX-6 also wires the asset
+// store + storage dir for auto-mount.
+func NewGenerateHandler(nodeStore *node.Store, assetStore *asset.Store, storageDir string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -173,7 +176,13 @@ func NewGenerateHandler(nodeStore *node.Store) http.Handler {
 		bgCtx, bgCancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		_ = bgCancel // captured by goroutine; no defer on the handler path
 		chosenPrompt := prompt
-		go runGenerate(bgCtx, task.ID, chosenKey, chosenPrompt, req.RefAssets, req.Params)
+		// P1-UX-6: pass node + asset store + storage dir so the
+		// background worker can auto-mount the remote URL.
+		var mounter *AssetMounter
+		if assetStore != nil && storageDir != "" {
+			mounter = NewAssetMounter(storageDir, assetStore)
+		}
+		go runGenerate(bgCtx, n, task.ID, chosenKey, chosenPrompt, req.RefAssets, req.Params, mounter)
 
 		writeJSON(w, http.StatusOK, task)
 	})
@@ -183,8 +192,10 @@ func NewGenerateHandler(nodeStore *node.Store) http.Handler {
 // the live task record, calls the provider, updates state +
 // progress, and publishes through the broker on every
 // transition. Errors are captured into the task.Error field
-// so the SSE consumer sees them.
-func runGenerate(ctx context.Context, taskID string, modelKey string, prompt string, refAssets []string, params map[string]interface{}) {
+// so the SSE consumer sees them. P1-UX-6: on success, the
+// remote URL is auto-mounted to local storage and the task
+// is updated with output_asset_id + a local /storage URL.
+func runGenerate(ctx context.Context, n *node.Node, taskID string, modelKey string, prompt string, refAssets []string, params map[string]interface{}, mounter *AssetMounter) {
 	// Mark progress: queued -> submitted to provider
 	if t, ok := globalTasks.get(taskID); ok {
 		t.Progress = 10
@@ -234,6 +245,24 @@ func runGenerate(ctx context.Context, taskID string, modelKey string, prompt str
 	t.FinishedAt = time.Now().UTC().Format(time.RFC3339)
 	if len(resp.Outputs) > 0 {
 		t.OutputURL = resp.Outputs[0].URL
+	}
+	// P1-UX-6: auto-mount the remote URL to local storage.
+	// Best-effort: a mount failure is surfaced as a warning
+	// in task.Error (so SSE consumers see it) but does NOT
+	// downgrade the task to failed.
+	if mounter != nil && t.OutputURL != "" && !strings.HasPrefix(t.OutputURL, "/storage/") {
+		assetType := nodeTypeToAssetType(n.Type)
+		if assetType != "" {
+			mr, mErr := mounter.Mount(ctx, n.ProjectID, n.ID, t.OutputURL,
+				assetType, prompt, modelKey, t.CostRMB)
+			if mErr != nil {
+				t.Error = "mount warning: " + mErr.Error()
+			} else {
+				t.OutputAssetID = mr.AssetID
+				t.OutputURL = "/storage/" + mr.StorageKey
+			}
+			globalTasks.put(t)
+		}
 	}
 	globalTasks.put(t)
 }

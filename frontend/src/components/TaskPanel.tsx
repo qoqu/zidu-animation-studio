@@ -140,14 +140,58 @@ export default function TaskPanel({ activeTaskId, onTaskDone, onClose }: Props) 
         {task.state === "failed" && task.error && <span title={task.error} style={{ color: "#ef4444", maxWidth: 180, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{task.error}</span>}
       </div>
       {task.state === "succeeded" && task.output_url && (
-        <a
-          href={task.output_url}
-          target="_blank"
-          rel="noopener"
-          style={{ display: "block", marginTop: 8, color: "#10b981", fontSize: 11, textDecoration: "none" }}
-        >
-          🔗 查看结果 →
-        </a>
+        <div style={{ marginTop: 8 }}>
+          {/* P1-UX-6: inline preview for image / video URLs
+              (anything served from /storage/ or http(s)). We
+              infer the kind from the URL extension or the
+              asset_id row (omitted in the task payload; the
+              model_key's third segment hints at the type). */}
+          {/\.(png|jpg|jpeg|gif|webp)(\?|$)/i.test(task.output_url) ? (
+            <a href={task.output_url} target="_blank" rel="noopener">
+              <img
+                src={task.output_url}
+                alt="生成结果"
+                style={{
+                  display: "block",
+                  width: "100%",
+                  maxHeight: 160,
+                  objectFit: "contain",
+                  background: "#0a0a0a",
+                  borderRadius: 4,
+                  border: "1px solid #262626",
+                  cursor: "zoom-in",
+                }}
+              />
+            </a>
+          ) : /\.(mp4|webm|mov)(\?|$)/i.test(task.output_url) ? (
+            <video
+              src={task.output_url}
+              controls
+              style={{
+                display: "block",
+                width: "100%",
+                maxHeight: 160,
+                background: "#0a0a0a",
+                borderRadius: 4,
+                border: "1px solid #262626",
+              }}
+            />
+          ) : (
+            <a
+              href={task.output_url}
+              target="_blank"
+              rel="noopener"
+              style={{ display: "block", color: "#10b981", fontSize: 11, textDecoration: "none" }}
+            >
+              🔗 查看结果 →
+            </a>
+          )}
+          {task.output_asset_id && (
+            <div style={{ marginTop: 4, fontSize: 9, color: "#525252" }}>
+              asset: {task.output_asset_id.slice(0, 8)}...
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

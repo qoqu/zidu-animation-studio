@@ -97,6 +97,15 @@ type CreateInput struct {
 	Prompt     string                 `json:"prompt"`
 	Model      string                 `json:"model"`
 	Metadata   map[string]interface{} `json:"metadata"`
+	// P1-UX-6: optional fields for the auto-mount flow.
+	// Zero values fall back to safe defaults (Version=1,
+	// State=draft, Bytes/MimeType/CostRMB=0/"") so existing
+	// callers keep working without changes.
+	Version  int        `json:"version,omitempty"`
+	State    AssetState `json:"state,omitempty"`
+	Bytes    int64      `json:"bytes,omitempty"`
+	MimeType string      `json:"mime_type,omitempty"`
+	CostRMB  float64    `json:"cost_rmb,omitempty"`
 }
 
 type UpdateInput struct {
@@ -122,19 +131,33 @@ func (s *Store) Create(ctx context.Context, in CreateInput) (*Asset, error) {
 	if in.Metadata == nil {
 		in.Metadata = map[string]interface{}{}
 	}
+	// P1-UX-6: apply safe defaults for new optional fields
+	// (Version / State / Bytes / MimeType / CostRMB) when
+	// the caller leaves them at zero value.
+	version := in.Version
+	if version <= 0 {
+		version = 1
+	}
+	state := in.State
+	if state == "" {
+		state = StateDraft
+	}
 	metaJSON, _ := json.Marshal(in.Metadata)
 	now := time.Now().UTC()
 	a := &Asset{
 		ID: uuid.NewString(), ProjectID: in.ProjectID, NodeID: in.NodeID,
-		Type: in.Type, AssetID: in.AssetID, Version: 1, State: StateDraft,
+		Type: in.Type, AssetID: in.AssetID, Version: version, State: state,
 		StorageKey: in.StorageKey, Prompt: in.Prompt, Model: in.Model,
+		Bytes:    in.Bytes,
+		MimeType: in.MimeType,
+		CostRMB:  in.CostRMB,
 		Metadata: in.Metadata, CreatedAt: now, UpdatedAt: now,
 	}
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO assets (id, project_id, node_id, type, asset_id, version, state, storage_key, prompt, model, cost_rmb, metadata_json, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		INSERT INTO assets (id, project_id, node_id, type, asset_id, version, state, storage_key, bytes, mime_type, prompt, model, cost_rmb, metadata_json, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		a.ID, a.ProjectID, nullString(a.NodeID), a.Type, a.AssetID, a.Version, a.State,
-		a.StorageKey, a.Prompt, a.Model, a.CostRMB, string(metaJSON), a.CreatedAt, a.UpdatedAt)
+		a.StorageKey, a.Bytes, nullString(a.MimeType), a.Prompt, a.Model, a.CostRMB, string(metaJSON), a.CreatedAt, a.UpdatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("insert asset: %w", err)
 	}
