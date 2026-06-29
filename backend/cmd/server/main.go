@@ -52,7 +52,19 @@ func main() {
 	workflowRegistry.Register(stages.NewStage05EpisodePlan())
 	workflowRegistry.Register(stages.NewStage1Init())
 	workflowRegistry.Register(stages.NewStage2Assets())
-	log.Printf("workflow stages registered: %d (B1: 0/0.5/1/2)", len(workflowRegistry.List()))
+	workflowRegistry.Register(stages.NewStage3aCharacter())
+	workflowRegistry.Register(stages.NewStage3bScene())
+	workflowRegistry.Register(stages.NewStage3cProp())
+	workflowRegistry.Register(stages.NewStage4Storyboard())
+	workflowRegistry.Register(stages.NewStage5Image())
+	workflowRegistry.Register(stages.NewStage6Video())
+	workflowRegistry.Register(stages.NewStage7QA())
+	workflowRegistry.Register(stages.NewStage8Subtitles())
+	workflowRegistry.Register(stages.NewStage9Concat())
+	workflowRegistry.Register(stages.NewStage10Burn())
+	workflowRegistry.Register(stages.NewStage11Final())
+	workflowRegistry.Register(stages.NewStage12Review())
+	log.Printf("workflow stages registered: %d (B2: 0-12 all registered, 5-12 skeleton)", len(workflowRegistry.List()))
 
 	// Hydrate user-added style baselines into the in-memory
 	// registry. Built-ins register at package init() time.
