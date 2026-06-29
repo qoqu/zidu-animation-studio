@@ -101,6 +101,11 @@ func (m *mockAudio) Close() error {
 	return nil
 }
 
+// EstimateCost returns 0 (mock providers are free).
+func (m *mockAudio) EstimateCost(req GenerationRequest) float64 {
+	return 0
+}
+
 // synthesizeSilentWAV builds a PCM-WAV byte stream of silence
 // at 22050 Hz mono 16-bit. Header is the standard 44-byte
 // RIFF/WAVE container.

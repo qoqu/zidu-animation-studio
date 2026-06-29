@@ -2,6 +2,8 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Projects, Nodes, Connections, Assets, NODE_META, type Project, type CanvasNode, type NodeType, type Connection, type ConnectionType, type Asset, type AssetState, type Size } from "@/lib/api";
+import NodeActions from "@/components/NodeActions";
+import TaskPanel from "@/components/TaskPanel";
 
 type Drag =
   | { kind: "node"; nodeId: string; startX: number; startY: number; nodeX0: number; nodeY0: number }
@@ -43,6 +45,7 @@ export default function CanvasPage() {
 
   const [project, setProject] = useState<Project | null>(null);
   const [nodes, setNodes] = useState<CanvasNode[]>([]);
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [connections, setConnections] = useState<Connection[]>([]);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [viewport, setViewport] = useState({ x: 0, y: 0, scale: 1 });
@@ -50,6 +53,8 @@ export default function CanvasPage() {
   const [pendingWire, setPendingWire] = useState<PendingWire>(null);
   const [error, setError] = useState<string>("");
   const [loading, setLoading] = useState(true);
+  // P0-AI-1: AI 一键生成面板显示开关
+  const [showActions, setShowActions] = useState(false);
   // 多选：selectedNodeIds 集合
   const [selectedNodeIds, setSelectedNodeIds] = useState<Set<string>>(new Set());
   // 撤销重做 stack（按 action 时间倒序，最近的 action 在尾）
@@ -576,6 +581,24 @@ export default function CanvasPage() {
                   <Field label="时长 (秒)" value={String(selectedNode.metadata.duration_sec ?? "")} type="number" onChange={(v) => updateMeta(selectedNode.id, "duration_sec", parseInt(v) || 0)} onCommit={() => commitMeta(selectedNode.id)} />
                 </>
               )}
+              {selectedNode.type === "storyboard" && (
+                <>
+                  <Field label="镜号 (shot_id)" value={String(selectedNode.metadata.shot_id ?? "")} placeholder="SH01_01" onChange={(v) => updateMeta(selectedNode.id, "shot_id", v)} onCommit={() => commitMeta(selectedNode.id)} />
+                  <Field label="时长 (秒)" value={String(selectedNode.metadata.duration_sec ?? "")} type="number" onChange={(v) => updateMeta(selectedNode.id, "duration_sec", parseInt(v) || 0)} onCommit={() => commitMeta(selectedNode.id)} />
+                  <Field label="运镜 (shot_type)" value={String(selectedNode.metadata.shot_type ?? "")} placeholder="closeup / wide / medium / over-shoulder" onChange={(v) => updateMeta(selectedNode.id, "shot_type", v)} onCommit={() => commitMeta(selectedNode.id)} />
+                  <Field label="动作描述" value={String(selectedNode.metadata.action ?? "")} placeholder="陈风侧身躲过飞剑" onChange={(v) => updateMeta(selectedNode.id, "action", v)} onCommit={() => commitMeta(selectedNode.id)} />
+                  <Field label="镜头描述 (prompt 主体)" value={String(selectedNode.metadata.description ?? "")} placeholder="月光下少年推窗远望" onChange={(v) => updateMeta(selectedNode.id, "description", v)} onCommit={() => commitMeta(selectedNode.id)} />
+                </>
+              )}
+              {selectedNode.type === "video" && (
+                <>
+                  <Field label="镜头 ID (shot_id)" value={String(selectedNode.metadata.shot_id ?? "")} placeholder="SH01_01" onChange={(v) => updateMeta(selectedNode.id, "shot_id", v)} onCommit={() => commitMeta(selectedNode.id)} />
+                  <Field label="时长 (秒)" value={String(selectedNode.metadata.duration_sec ?? "")} type="number" onChange={(v) => updateMeta(selectedNode.id, "duration_sec", parseInt(v) || 0)} onCommit={() => commitMeta(selectedNode.id)} />
+                  <Field label="运镜强度 (0-1)" value={String(selectedNode.metadata.motion_strength ?? "0.5")} type="number" onChange={(v) => updateMeta(selectedNode.id, "motion_strength", parseFloat(v) || 0.5)} onCommit={() => commitMeta(selectedNode.id)} />
+                  <Field label="参考图节点 ID" value={String(selectedNode.metadata.ref_image_node_id ?? "")} placeholder="从哪个 image 节点来" onChange={(v) => updateMeta(selectedNode.id, "ref_image_node_id", v)} onCommit={() => commitMeta(selectedNode.id)} />
+                  <Field label="运动描述 (prompt)" value={String(selectedNode.metadata.prompt ?? "")} placeholder="少年侧身躲开飞剑，镜头摇过 30 度" onChange={(v) => updateMeta(selectedNode.id, "prompt", v)} onCommit={() => commitMeta(selectedNode.id)} />
+                </>
+              )}
               {selectedNode.type === "style_baseline" && (
                 <Field label="基底 ID" value={String(selectedNode.metadata.baseline_id ?? "3d_chinese_traditional")} onChange={(v) => updateMeta(selectedNode.id, "baseline_id", v)} onCommit={() => commitMeta(selectedNode.id)} />
               )}
@@ -624,8 +647,49 @@ export default function CanvasPage() {
               <button onClick={copyNode} style={{ flex: 1, padding: 8, background: "transparent", border: "1px solid #3b82f6", color: "#93c5fd", borderRadius: 4, fontSize: 12 }}>📋 复制 (Ctrl+C)</button>
               <button onClick={deleteNode} style={{ flex: 1, padding: 8, background: "transparent", border: "1px solid #7f1d1d", color: "#fca5a5", borderRadius: 4, fontSize: 12 }}>🗑 删除 (Del)</button>
             </div>
+            {/* P0-AI-1: AI 一键生成入口 */}
+            <div style={{ marginTop: 8 }}>
+              <button
+                onClick={() => setShowActions((s) => !s)}
+                style={{
+                  width: "100%",
+                  padding: 8,
+                  background: showActions ? "#10b981" : "transparent",
+                  border: "1px solid #10b981",
+                  color: showActions ? "#fff" : "#10b981",
+                  borderRadius: 4,
+                  fontSize: 12,
+                  fontWeight: 600,
+                }}
+              >
+                {showActions ? "✕ 关闭 AI 面板" : "🚀 AI 一键生成 (P0-AI-1)"}
+              </button>
+            </div>
           </aside>
         )}
+        {/* P0-AI-1: AI 生成面板 — fixed 浮动，不占侧边栏位置 */}
+        {showActions && selectedNode && (
+          <NodeActions
+            key={selectedNode.id}
+            nodeId={selectedNode.id}
+            nodeType={selectedNode.type}
+            nodeTitle={selectedNode.title}
+            defaultPrompt={String(selectedNode.metadata.prompt ?? "")}
+            refNodes={nodes
+              .filter((n) => ["image", "video", "storyboard"].includes(n.type) && n.id !== selectedNode.id)
+              .sort((a, b) => a.id.localeCompare(b.id))
+              .map((n) => ({ id: n.id, title: n.title, type: n.type }))}
+            onTaskStart={(t) => setActiveTaskId(t.id)}
+            onClose={() => setShowActions(false)}
+          />
+        )}
+
+        {/* P0-AI-4: 右下角浮动任务面板 (SSE 实时进度) */}
+        <TaskPanel
+          activeTaskId={activeTaskId}
+          onTaskDone={() => { /* 完成后可触发资产列表刷新 */ }}
+          onClose={() => setActiveTaskId(null)}
+        />
       </div>
     </div>
   );

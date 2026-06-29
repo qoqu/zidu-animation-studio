@@ -324,6 +324,11 @@ func (m *mockLLM) Generate(ctx context.Context, req GenerationRequest) (Generati
 
 func (m *mockLLM) Close() error { return nil }
 
+// EstimateCost returns 0 (mock providers are free).
+func (m *mockLLM) EstimateCost(req GenerationRequest) float64 {
+	return 0
+}
+
 func init() {
 	_ = Register(NewMockLLM("mock-chat"))
 }

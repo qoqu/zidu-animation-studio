@@ -36,3 +36,12 @@ backend/_server.err
 backend/server.log.err
 backend/data/
 backend/zidu-server.exe
+
+# v5 P0-AI temp scripts
+test_p0_ai*.py
+verify_p0_ai*.py
+test_sbv_field.py
+*_output.txt
+tsc_output.txt
+server.log.err
+

@@ -132,3 +132,8 @@ func (m *mockImage) Close() error {
 	m.closed = true
 	return nil
 }
+
+// EstimateCost returns 0 (mock providers are free).
+func (m *mockImage) EstimateCost(req GenerationRequest) float64 {
+	return 0
+}

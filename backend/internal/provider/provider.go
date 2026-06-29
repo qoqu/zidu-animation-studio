@@ -54,6 +54,18 @@ type Provider interface {
 	// ErrUpstream / ErrInvalidRequest) so callers can errors.Is.
 	Generate(ctx context.Context, req GenerationRequest) (GenerationResponse, error)
 
+	// EstimateCost returns the rough RMB cost of a Generate call
+	// without actually running it. Used by the canvas UI to show
+	// "≈¥0.20/张" next to each model in the picker so users can
+	// pick by price.
+	//
+	// req carries the same knobs as Generate (prompt, size, count,
+	// duration) so the estimate can be specific. The function MUST
+	// be cheap and side-effect-free (no network). The exact returned
+	// value is best-effort — final CostRMB on the GenerationResponse
+	// is the source of truth.
+	EstimateCost(req GenerationRequest) float64
+
 	// Close releases any owned resources (HTTP client,
 	// SDK handles, …). Idempotent.
 	Close() error

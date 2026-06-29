@@ -190,6 +190,17 @@ func (d *dashScopeLLM) estimateCost(inTok, outTok int) float64 {
 	return inCost + outCost
 }
 
+// EstimateCost returns a pre-call RMB estimate. We don't know
+// exact token counts until the model responds, so we use a
+// fixed 2k-in / 1k-out budget as the picker display. Users see
+// "≈¥0.010" next to the model in P0-AI-5 picker.
+//
+// P0-AI-5 canvas picker reuses this to display price-per-call
+// without actually invoking the LLM.
+func (d *dashScopeLLM) EstimateCost(req GenerationRequest) float64 {
+	return d.estimateCost(2000, 1000)
+}
+
 func (d *dashScopeLLM) Close() error {
 	return nil // http client has no Close
 }

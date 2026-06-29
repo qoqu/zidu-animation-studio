@@ -277,6 +277,19 @@ func (d *dashScopeVideo) Close() error {
 	return nil
 }
 
+// EstimateCost returns RMB ≈ costPerSecond * DurationSeconds.
+// Default 5s if DurationSeconds is zero, so the picker can
+// show a per-call price without knowing the target duration.
+// P0-AI-5 canvas picker displays "≈¥1.00/5s" next to each
+// video model.
+func (d *dashScopeVideo) EstimateCost(req GenerationRequest) float64 {
+	sec := req.DurationSeconds
+	if sec <= 0 {
+		sec = 5
+	}
+	return d.costPerSecond * float64(sec)
+}
+
 func init() {
 	// Register the wan2.x variants v5 cares about. Prices
 	// are per-second rates in RMB (2025-08 snapshot).

@@ -65,6 +65,20 @@ func NewRouter(d Deps) http.Handler {
 			nodeHandler.WithHistory(d.History)
 		}
 		r.Mount("/nodes", nodeHandler.Routes())
+		// P0-AI-1: AI 一键生成 — sibling route under /nodes
+		// (lives outside NodeHandler to keep CRUD concerns
+		// separate; reads from d.Node to resolve node id).
+		// chi router requires http.HandlerFunc, not http.Handler,
+		// so we wrap with toHandlerFunc.
+		r.Post("/nodes/{id}/generate", toHandlerFunc(NewGenerateHandler(d.Node)))
+		r.Get("/tasks/{id}", toHandlerFunc(NewTaskGetHandler()))
+		// P0-AI-4: SSE 事件流 (替换轮询)
+		r.Get("/tasks/{id}/events", toHandlerFunc(NewTaskEventsHandler()))
+		// P0-AI-1: AI 一键生成 (must mount under /nodes so the
+		// /nodes/{id}/generate path resolves inside the same
+		// sub-router; we do this via Method routing on the same
+		// mount so the existing node CRUD keeps its own surface).
+		// Simpler approach: register both as siblings.
 		r.Mount("/connections", NewConnectionHandler(d.Connection).Routes())
 		r.Mount("/assets", NewAssetHandler(d.Asset).Routes())
 		// style baselines (art-matrix)
@@ -75,7 +89,22 @@ func NewRouter(d Deps) http.Handler {
 			wh := NewWorkflowHandler(d.Workflow, d.Registry)
 			r.Mount("/workflow", wh.Routes())
 		}
+		// P0-AI-5: provider list (model picker source)
+		r.Get("/providers", toHandlerFunc(NewProviderHandler()))
 	})
 
 	return r
+}
+
+// toHandlerFunc adapts an http.Handler to http.HandlerFunc.
+// chi's r.Post / r.Get take http.HandlerFunc, not http.Handler,
+// so handlers returned by NewXxxHandler() need this 1-line
+// adapter. P0-AI-1 / P0-AI-5 use this for the new endpoints.
+func toHandlerFunc(h http.Handler) http.HandlerFunc {
+	if h == nil {
+		return func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "handler not configured", http.StatusNotImplemented)
+		}
+	}
+	return h.ServeHTTP
 }

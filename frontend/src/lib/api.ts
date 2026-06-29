@@ -1,5 +1,8 @@
 // v5.0 后端 API 封装（21 端点）
 // Project(4) + Node(5) + Connection(3) + Asset(5) + 状态机 + 列表过滤
+//
+// P0-AI-5 added Providers(1) = 22 endpoints total.
+// 1个端点：GET /providers 列出全部已注册 provider + model + capabilities
 
 export type Project = {
   id: string;
@@ -169,4 +172,68 @@ export const History = {
     http<StackView>("POST", `/projects/${projectId}/history/undo`),
   redo: (projectId: string) =>
     http<StackView>("POST", `/projects/${projectId}/history/redo`),
+};
+
+// === Provider (P0-AI-5 模型选择器源) ===
+// 后端 GET /api/v1/providers 返回所有 init() 自注册的 provider。
+// v5 不限定模型/厂家：dashscope / openai / volces / mock 都能进。
+// 节点编辑面板用 type 字段分组 (image / video / llm / audio) 渲染下拉。
+
+export type ProviderType = "image" | "video" | "llm" | "audio";
+
+export type ProviderInfo = {
+  key: string;          // 完整 registry key, e.g. "image:dashscope:qwen-image-plus"
+  type: ProviderType;
+  vendor: string;       // "dashscope" / "openai" / "volces" / "mock"
+  model: string;        // "qwen-image-plus" / "wan2.2-i2v-flash" / ...
+  capabilities: string[]; // ["text2image","i2i","multi_image_ref"] etc.
+  cost_rmb: number;     // P0-AI-5: 预调用估算成本
+  cost_unit: string;    // P0-AI-5: "per_image" / "per_5s_video" / "per_call" / "free"
+};
+
+export type ProvidersResponse = {
+  providers: ProviderInfo[];
+  count: number;
+};
+
+export const Providers = {
+  list: () => http<ProvidersResponse>("GET", "/providers"),
+};
+
+// === AI 一键生成 (P0-AI-1) ===
+// POST /api/v1/nodes/{id}/generate 创建异步任务，返回 task_id。
+// GET /api/v1/tasks/{id} 轮询任务状态 (running/succeeded/failed)。
+// P0-AI-4 会用 SSE 替换轮询；本块先做"能跑"版本。
+
+export type GenerateRequest = {
+  model_key?: string;   // 不传走 resolver 4 层 fallback
+  prompt?: string;      // 可选覆盖节点 metadata.prompt
+  ref_assets?: string[]; // 关联资产 ID 列表 (P0-AI-2 参考模式)
+  params?: Record<string, unknown>;
+};
+
+export type TaskInfo = {
+  id: string;
+  node_id: string;
+  state: "pending" | "running" | "succeeded" | "failed";
+  progress: number;  // 0-100, P0-AI-4 SSE 推送
+  model_key: string;
+  error: string;
+  output_asset_id: string;
+  output_url: string;
+  cost_rmb: number;
+  duration_ms: number;
+  created_at: string;
+  finished_at: string;
+};
+
+export const Generate = {
+  start: (nodeId: string, req: GenerateRequest) =>
+    http<TaskInfo>("POST", `/nodes/${nodeId}/generate`, req),
+  get: (taskId: string) =>
+    http<TaskInfo>("GET", `/tasks/${taskId}`),
+  // P0-AI-4: SSE 事件流。返回 EventSource,调用方负责 close。
+  // 事件格式: data: {state, progress, output_url, error, ...}
+  events: (taskId: string): EventSource =>
+    new EventSource(`${BASE}/tasks/${taskId}/events`),
 };

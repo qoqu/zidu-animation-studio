@@ -390,6 +390,17 @@ func (d *dashScopeImage) Close() error {
 	return nil
 }
 
+// EstimateCost returns RMB ≈ count * costPerImg. Side-effect-free.
+// P0-AI-5 canvas picker uses this to display "≈¥0.20/张" next
+// to each model so the user can compare before clicking.
+func (d *dashScopeImage) EstimateCost(req GenerationRequest) float64 {
+	n := req.Count
+	if n <= 0 {
+		n = 1
+	}
+	return float64(n) * d.costPerImg
+}
+
 // snippet returns the first n bytes of b as a string, or
 // "<empty>" if b is empty. Used to keep error messages bounded.
 func snippet(b []byte, n int) string {
