@@ -713,11 +713,15 @@ export default function CanvasPage() {
             nodeType={selectedNode.type}
             nodeTitle={selectedNode.title}
             defaultPrompt={String(selectedNode.metadata.prompt ?? "")}
-            refNodes={nodes
-              .filter((n) => ["image", "video", "storyboard"].includes(n.type) && n.id !== selectedNode.id)
-              .sort((a, b) => a.id.localeCompare(b.id))
-              .map((n) => ({ id: n.id, title: n.title, type: n.type }))}
-            onTaskStart={(t) => setActiveTaskId(t.id)}
+              refNodes={nodes
+                .filter((n) => ["image", "video", "storyboard"].includes(n.type) && n.id !== selectedNode.id)
+                .sort((a, b) => a.id.localeCompare(b.id))
+                .map((n) => ({ id: n.id, title: n.title, type: n.type }))}
+              // P1-UX-2: 全图传给 NodeActions,它自己算上游资产
+              allNodes={nodes}
+              allConnections={connections}
+              allAssets={assets}
+              onTaskStart={(t) => setActiveTaskId(t.id)}
             onClose={() => setShowActions(false)}
           />
         )}

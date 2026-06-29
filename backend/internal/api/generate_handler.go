@@ -182,7 +182,7 @@ func NewGenerateHandler(nodeStore *node.Store, assetStore *asset.Store, storageD
 		if assetStore != nil && storageDir != "" {
 			mounter = NewAssetMounter(storageDir, assetStore)
 		}
-		go runGenerate(bgCtx, n, task.ID, chosenKey, chosenPrompt, req.RefAssets, req.Params, mounter)
+		go runGenerate(bgCtx, n, task.ID, chosenKey, chosenPrompt, req.RefAssets, req.Params, mounter, assetStore)
 
 		writeJSON(w, http.StatusOK, task)
 	})
@@ -195,7 +195,7 @@ func NewGenerateHandler(nodeStore *node.Store, assetStore *asset.Store, storageD
 // so the SSE consumer sees them. P1-UX-6: on success, the
 // remote URL is auto-mounted to local storage and the task
 // is updated with output_asset_id + a local /storage URL.
-func runGenerate(ctx context.Context, n *node.Node, taskID string, modelKey string, prompt string, refAssets []string, params map[string]interface{}, mounter *AssetMounter) {
+func runGenerate(ctx context.Context, n *node.Node, taskID string, modelKey string, prompt string, refAssets []string, params map[string]interface{}, mounter *AssetMounter, assetStore *asset.Store) {
 	// Mark progress: queued -> submitted to provider
 	if t, ok := globalTasks.get(taskID); ok {
 		t.Progress = 10
@@ -214,8 +214,16 @@ func runGenerate(ctx context.Context, n *node.Node, taskID string, modelKey stri
 	}
 
 	start := time.Now()
+	// P1-UX-2: resolve asset IDs -> local /storage URLs that
+	// image-i2i / video-i2v providers can fetch. Best-effort:
+	// if a refAsset id no longer exists, we just skip it (don't
+	// fail the whole generation). The raw asset-id list is
+	// still kept in Extra["ref_assets"] for debugging / for
+	// providers that want to look it up themselves.
+	refURLs := resolveRefURLs(ctx, assetStore, refAssets)
 	resp, err := p.Generate(ctx, provider.GenerationRequest{
-		Prompt: prompt,
+		Prompt:          prompt,
+		ReferenceImages: refURLs,
 		Extra: map[string]interface{}{
 			"params":     params,
 			"ref_assets": refAssets,
@@ -385,4 +393,32 @@ func defaultModelForNodeType(nt node.NodeType) string {
 		return "llm:dashscope:qwen3.7-plus"
 	}
 	return ""
+}
+
+// resolveRefURLs turns a list of asset ids (from P1-UX-2's
+// ref_assets request field) into the /storage/... URLs that
+// image-i2i / video-i2v providers actually fetch. Best-effort:
+// missing or broken asset rows are silently skipped so a
+// single bad ref does not poison the whole generation.
+// assetStore may be nil (older tests / no-asset envs) in which
+// case we return nil.
+func resolveRefURLs(ctx context.Context, assetStore *asset.Store, refAssets []string) []string {
+	if assetStore == nil || len(refAssets) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(refAssets))
+	for _, id := range refAssets {
+		if id == "" {
+			continue
+		}
+		a, err := assetStore.Get(ctx, id)
+		if err != nil || a == nil || a.StorageKey == "" {
+			continue
+		}
+		// local /storage/... mount; provider can http.Get this
+		// directly. (mock providers ignore the field; that's
+		// fine for now.)
+		out = append(out, "/storage/"+a.StorageKey)
+	}
+	return out
 }

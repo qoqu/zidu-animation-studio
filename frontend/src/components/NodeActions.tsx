@@ -13,7 +13,8 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
-import { Providers, Generate, type ProviderInfo, type TaskInfo } from "../lib/api";
+import { useMemo } from "react";
+import { Providers, Generate, type ProviderInfo, type TaskInfo, type CanvasNode, type Connection, type Asset } from "../lib/api";
 
 type Props = {
   nodeId: string;
@@ -21,6 +22,12 @@ type Props = {
   nodeTitle: string;      // 节点标题,显示用
   defaultPrompt: string;  // 节点 metadata.prompt,生成时回填
   refNodes?: { id: string; title: string; type: string }[];  // P0-AI-3: 项目内可被 @引用的节点
+  // P1-UX-2: reference-mode picker. We need the full canvas
+  // graph (all nodes + connections + assets) to compute which
+  // upstream assets to feed as ReferenceImages.
+  allNodes?: CanvasNode[];
+  allConnections?: Connection[];
+  allAssets?: Asset[];
   onTaskStart?: (task: TaskInfo) => void;  // P0-AI-4: 启动任务后回调,父组件负责 TaskPanel
   onClose: () => void;    // 关闭按钮
 };
@@ -49,7 +56,7 @@ const FIELDS = [
   { key: "dialogue", label: "对话/旁白", placeholder: "本镜台词(留空=无)", type: "text" as const,  full: true  },
 ];
 
-export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt, refNodes = [], onTaskStart, onClose }: Props) {
+export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt, refNodes = [], allNodes = [], allConnections = [], allAssets = [], onTaskStart, onClose }: Props) {
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [modelKey, setModelKey] = useState<string>("");
   const [prompt, setPrompt] = useState<string>(defaultPrompt);
@@ -59,6 +66,14 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
   // 5 字段本地 state — 初值从 defaultPrompt 解析不到,留空,等用户填
   // (更好的做法是 page.tsx 把 node.metadata 一并传过来,但避免接口扩张,先留空)
   const [fields, setFields] = useState<Record<string, string>>({});
+  // P1-UX-2: reference-mode picker. "smart" sends all upstream
+  // image-type assets; "first_last" sends only the first and
+  // last; "none" sends none. Default per node type: video →
+  // first_last (matches 小狐狸 chooseSeedanceInputPlan default);
+  // image/character/scene/prop/storyboard → none.
+  type RefMode = "smart" | "first_last" | "none";
+  const defaultRefMode: RefMode = nodeType === "video" ? "first_last" : "none";
+  const [refMode, setRefMode] = useState<RefMode>(defaultRefMode);
   const submitErrRef = useRef<string>("");
 
   // P0-AI-3: @引用 — 从 prompt 中提取所有 @N 并显示对应节点
@@ -91,6 +106,47 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
       })
       .catch((e) => setProvidersErr(String(e)));
   }, [nodeType]);
+
+  // P1-UX-2: compute the upstream asset list for the current
+  // refMode. "Smart" returns every approved/needs_user_review
+  // image-type asset attached to upstream nodes; "first_last"
+  // returns only the first and last by upstream order;
+  // "none" returns [].
+  const refAssetList = useMemo<Asset[]>(() => {
+    if (refMode === "none") return [];
+    // 1) find upstream nodes: connections where to_node_id =
+    //    current node. Keep the graph-direction stable.
+    const upstreamNodeIds = allConnections
+      .filter((c) => c.to_node_id === nodeId)
+      .map((c) => c.from_node_id);
+    // de-dupe, but preserve order so "first_last" is deterministic
+    const seen = new Set<string>();
+    const orderedUpstream: string[] = [];
+    for (const id of upstreamNodeIds) {
+      if (!seen.has(id)) { seen.add(id); orderedUpstream.push(id); }
+    }
+    if (orderedUpstream.length === 0) return [];
+    // 2) only image-type upstream nodes (image / character /
+    //    scene / prop / storyboard / style_baseline) — these
+    //    are the ones whose assets are useful as references
+    const IMAGE_TYPES = new Set([
+      "image", "character", "scene", "prop", "storyboard", "style_baseline",
+    ]);
+    const upstreamNodes = orderedUpstream
+      .map((id) => allNodes.find((n) => n.id === id))
+      .filter((n): n is CanvasNode => n != null && IMAGE_TYPES.has(n.type));
+    // 3) collect assets of those nodes that are usable as
+    //    refs (approved or needs_user_review, not draft /
+    //    rejected / deprecated)
+    const usableStates = new Set(["approved", "needs_user_review"]);
+    const all = upstreamNodes.flatMap((n) =>
+      allAssets.filter((a) => a.node_id === n.id && usableStates.has(a.state))
+    );
+    if (refMode === "smart") return all;
+    // first_last: first + last (still ordered by upstream order)
+    if (all.length === 0) return [];
+    return all.length === 1 ? all : [all[0], all[all.length - 1]];
+  }, [refMode, allConnections, allNodes, allAssets, nodeId]);
 
   // 任务轮询 (P0-AI-4 替换为 SSE — 父组件管理 TaskPanel)
   useEffect(() => {}, []); // 保留以避免 hooks 顺序问题
@@ -151,7 +207,13 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
       const finalPrompt = fieldLines.length > 0
         ? `${prompt}\n\n--- 结构化字段 ---\n${fieldLines.join("\n")}`
         : prompt;
-      const t = await Generate.start(nodeId, { model_key: modelKey, prompt: finalPrompt });
+      const t = await Generate.start(nodeId, {
+        model_key: modelKey,
+        prompt: finalPrompt,
+        // P1-UX-2: 上游资产 ID 列表(后端 generate_handler
+        // 查 storage_key 转 URL 填 ReferenceImages 调 provider)
+        ref_assets: refAssetList.map((a) => a.id),
+      });
       onTaskStart?.(t);
     } catch (e) {
       submitErrRef.current = String(e);
@@ -254,6 +316,43 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
           {selectedProvider.cost_unit !== "free" && (
             <span style={{ color: "#fbbf24", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
               {estimatedCostLabel}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* P1-UX-2: 参考模式下拉 + 上游资产预览。video 节点
+          默认 first_last,其他默认 none(不传 ref_assets)。 */}
+      {(["image", "video", "character", "scene", "prop", "storyboard", "style_baseline"].includes(nodeType)) && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            marginBottom: 8,
+            fontSize: 11,
+            color: "#a3a3a3",
+            background: "#0f0f17",
+            padding: "4px 8px",
+            borderRadius: 3,
+            border: "1px solid #262626",
+          }}
+        >
+          <span>📎 参考模式</span>
+          <select
+            value={refMode}
+            onChange={(e) => setRefMode(e.target.value as RefMode)}
+            style={{ padding: "3px 6px", borderRadius: 3, border: "1px solid #444", background: "#1a1a24", color: "#fff", fontSize: 11 }}
+          >
+            <option value="none">不用参考</option>
+            <option value="first_last">首尾模式 (首+尾)</option>
+            <option value="smart">智能参考 (全部上游)</option>
+          </select>
+          {refMode !== "none" && (
+            <span style={{ color: refAssetList.length > 0 ? "#10b981" : "#f59e0b" }}>
+              {refAssetList.length > 0
+                ? `→ ${refAssetList.length} 张图`
+                : "⚠️ 无上游可用资产"}
             </span>
           )}
         </div>
