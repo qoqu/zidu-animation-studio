@@ -202,18 +202,40 @@ func runGenerate(ctx context.Context, n *node.Node, taskID string, modelKey stri
 		globalTasks.put(t)
 	}
 
-	p, err := provider.Default().Get(modelKey)
-	if err != nil {
-		if t, ok := globalTasks.get(taskID); ok {
-			t.State = "failed"
-			t.Error = "model lookup: " + err.Error()
-			t.FinishedAt = time.Now().UTC().Format(time.RFC3339)
-			globalTasks.put(t)
+	start := time.Now()
+
+	// P1-UX-API: if params has api_preset, construct a custom HTTP
+	// provider on-the-fly instead of using the registry. This lets
+	// each node call any OpenAI-compatible API (volces/agnes/ai666/...)
+	// with user-supplied URL + Key + Model.
+	var p provider.Provider
+	var err error
+	if presetKey, hasPreset := params["api_preset"].(string); hasPreset && presetKey != "" {
+		cfg := provider.CustomHTTPConfig{
+			APIURL:            getStringParam(params, "api_url"),
+			APIKey:            getStringParam(params, "api_key"),
+			Model:             getStringParam(params, "model_id"),
+			RequestMode:       getStringParam(params, "request_mode"),
+			Quality:           getStringParam(params, "quality"),
+			Ratio:             getStringParam(params, "ratio"),
+			ExtraJSON:         getStringParam(params, "extra_json"),
+			SeedanceInputMode: getStringParam(params, "seedance_input_mode"),
+			Prompt:            prompt,
 		}
-		return
+		p = provider.NewCustomHTTP(cfg)
+	} else {
+		p, err = provider.Default().Get(modelKey)
+		if err != nil {
+			if t, ok := globalTasks.get(taskID); ok {
+				t.State = "failed"
+				t.Error = "model lookup: " + err.Error()
+				t.FinishedAt = time.Now().UTC().Format(time.RFC3339)
+				globalTasks.put(t)
+			}
+			return
+		}
 	}
 
-	start := time.Now()
 	// P1-UX-2: resolve asset IDs -> local /storage URLs that
 	// image-i2i / video-i2v providers can fetch. Best-effort:
 	// if a refAsset id no longer exists, we just skip it (don't
@@ -421,4 +443,13 @@ func resolveRefURLs(ctx context.Context, assetStore *asset.Store, refAssets []st
 		out = append(out, "/storage/"+a.StorageKey)
 	}
 	return out
+}
+
+// getStringParam safely extracts a string from a params map.
+// Returns "" if the key is missing or the value is not a string.
+func getStringParam(m map[string]interface{}, key string) string {
+	if v, ok := m[key].(string); ok {
+		return v
+	}
+	return ""
 }
