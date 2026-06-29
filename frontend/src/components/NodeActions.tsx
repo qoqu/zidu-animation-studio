@@ -15,6 +15,7 @@
 import { useEffect, useState, useRef } from "react";
 import { useMemo } from "react";
 import { Providers, Generate, type ProviderInfo, type TaskInfo, type CanvasNode, type Connection, type Asset } from "../lib/api";
+import { AI_PRESETS, getPresetsByMode, getPresetByKey, getPresetsGroupedByVendor, type AIPreset } from "../lib/presets";
 
 type Props = {
   nodeId: string;
@@ -76,6 +77,34 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
   const defaultRefMode: RefMode = nodeType === "video" ? "first_last" : "none";
   const [refMode, setRefMode] = useState<RefMode>(defaultRefMode);
   const submitErrRef = useRef<string>("");
+  // P1-UX-API: 节点级 API 设置 — 预设选择 + 自定义覆盖
+  const [showApiSettings, setShowApiSettings] = useState(false);
+  const [presetKey, setPresetKey] = useState<string>("");
+  const [apiUrl, setApiUrl] = useState("");
+  const [apiKey, setApiKey] = useState("");
+  const [modelId, setModelId] = useState("");
+  const [quality, setQuality] = useState("");
+  const [ratio, setRatio] = useState("");
+  const [extraJson, setExtraJson] = useState("");
+
+  // 节点 mode 决定显示 image 还是 video 预设
+  const presetMode = (TYPE_MAP[nodeType] || "image") as "image" | "video";
+  const availablePresets = getPresetsByMode(presetMode);
+  const groupedPresets = getPresetsGroupedByVendor();
+  const currentPreset = presetKey ? getPresetByKey(presetKey) : undefined;
+
+  // 选预设时自动填入默认值
+  function selectPreset(key: string) {
+    setPresetKey(key);
+    const p = getPresetByKey(key);
+    if (p) {
+      setApiUrl(p.apiUrl);
+      setModelId(p.model);
+      setQuality(p.quality || p.size);
+      setRatio(p.ratio || "");
+      setExtraJson(p.extraJson);
+    }
+  }
 
   // P0-AI-3: @引用 — 从 prompt 中提取所有 @N 并显示对应节点
   // refNodes 已经按 id 排序在 page.tsx 那边做,这里只做解析和渲染
@@ -211,9 +240,20 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
       const t = await Generate.start(nodeId, {
         model_key: modelKey,
         prompt: finalPrompt,
-        // P1-UX-2: 上游资产 ID 列表(后端 generate_handler
-        // 查 storage_key 转 URL 填 ReferenceImages 调 provider)
+        // P1-UX-2: 上游资产 ID 列表
         ref_assets: refAssetList.map((a) => a.id),
+        // P1-UX-API: 节点级 API 设置 — 预设 + 覆盖
+        params: presetKey ? {
+          api_preset: presetKey,
+          api_url: apiUrl,
+          api_key: apiKey,
+          model_id: modelId,
+          quality,
+          ratio,
+          extra_json: extraJson,
+          request_mode: currentPreset?.requestMode,
+          seedance_input_mode: currentPreset?.seedanceInputMode,
+        } : undefined,
       });
       onTaskStart?.(t);
     } catch (e) {
@@ -506,6 +546,134 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
             ))}
             <div style={{ fontSize: 10, color: "#737373", marginTop: 4 }}>
               💡 这些字段在生成时会拼到 prompt 末尾(用换行分隔),LLM 看到结构化信息后输出更可控
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* P1-UX-API: 节点级 API 设置 — 预设选择 + 自定义覆盖 */}
+      <div style={{ marginTop: 8 }}>
+        <button
+          onClick={() => setShowApiSettings((s) => !s)}
+          style={{
+            background: "transparent",
+            color: "#8b5cf6",
+            border: "1px solid #8b5cf633",
+            borderRadius: 3,
+            padding: "3px 8px",
+            fontSize: 11,
+            cursor: "pointer",
+            display: "flex",
+            alignItems: "center",
+            gap: 4,
+          }}
+        >
+          {showApiSettings ? "▼" : "▶"} API 设置 (预设 + 自定义)
+          {presetKey && <span style={{ color: "#fbbf24" }}>· {currentPreset?.name || presetKey}</span>}
+        </button>
+        {showApiSettings && (
+          <div style={{ marginTop: 6, padding: 8, background: "#0f0f17", borderRadius: 4, border: "1px solid #262626" }}>
+            {/* 预设选择 */}
+            <label style={{ display: "block", fontSize: 10, color: "#a3a3a3", marginBottom: 2 }}>API 预设</label>
+            <select
+              value={presetKey}
+              onChange={(e) => selectPreset(e.target.value)}
+              style={{ width: "100%", padding: "4px 6px", borderRadius: 3, border: "1px solid #333", background: "#1a1a24", color: "#fff", fontSize: 11, marginBottom: 8 }}
+            >
+              <option value="">— 选择预设 —</option>
+              {Object.entries(groupedPresets).map(([vendor, list]) => (
+                <optgroup key={vendor} label={vendor}>
+                  {list.filter((p) => p.mode === presetMode).map((p) => (
+                    <option key={p.key} value={p.key}>{p.name}</option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+
+            {/* API URL */}
+            <label style={{ display: "block", fontSize: 10, color: "#a3a3a3", marginBottom: 2 }}>API URL</label>
+            <input
+              type="text"
+              value={apiUrl}
+              onChange={(e) => setApiUrl(e.target.value)}
+              placeholder="https://..."
+              style={{ width: "100%", padding: "4px 6px", borderRadius: 3, border: "1px solid #333", background: "#1a1a24", color: "#fff", fontSize: 11, marginBottom: 6, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}
+            />
+
+            {/* API Key */}
+            <label style={{ display: "block", fontSize: 10, color: "#a3a3a3", marginBottom: 2 }}>API Key (只存本地)</label>
+            <input
+              type="password"
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              placeholder="sk-... /Bearer ..."
+              style={{ width: "100%", padding: "4px 6px", borderRadius: 3, border: "1px solid #333", background: "#1a1a24", color: "#fff", fontSize: 11, marginBottom: 6, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}
+            />
+
+            {/* Model ID */}
+            <label style={{ display: "block", fontSize: 10, color: "#a3a3a3", marginBottom: 2 }}>Model ID</label>
+            <input
+              type="text"
+              value={modelId}
+              onChange={(e) => setModelId(e.target.value)}
+              placeholder="doubao-seedream-5-0-lite"
+              style={{ width: "100%", padding: "4px 6px", borderRadius: 3, border: "1px solid #333", background: "#1a1a24", color: "#fff", fontSize: 11, marginBottom: 6, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}
+            />
+
+            {/* 画质 + 比例 */}
+            <div style={{ display: "flex", gap: 8, marginBottom: 6 }}>
+              <div style={{ flex: 1 }}>
+                <label style={{ display: "block", fontSize: 10, color: "#a3a3a3", marginBottom: 2 }}>画质/尺寸</label>
+                <select
+                  value={quality}
+                  onChange={(e) => setQuality(e.target.value)}
+                  style={{ width: "100%", padding: "4px 6px", borderRadius: 3, border: "1px solid #333", background: "#1a1a24", color: "#fff", fontSize: 11 }}
+                >
+                  {(currentPreset?.qualityOptions || ["1024x1024", "1280x720", "720x1280", "1536x1024", "1024x1536", "2560x1440", "1440x2560"]).map((q) => (
+                    <option key={q} value={q}>{q}</option>
+                  ))}
+                </select>
+              </div>
+              <div style={{ flex: 1 }}>
+                <label style={{ display: "block", fontSize: 10, color: "#a3a3a3", marginBottom: 2 }}>比例</label>
+                <select
+                  value={ratio}
+                  onChange={(e) => setRatio(e.target.value)}
+                  style={{ width: "100%", padding: "4px 6px", borderRadius: 3, border: "1px solid #333", background: "#1a1a24", color: "#fff", fontSize: 11 }}
+                >
+                  {(currentPreset?.ratioOptions || ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"]).map((r) => (
+                    <option key={r} value={r}>{r}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* 额外 JSON */}
+            <label style={{ display: "block", fontSize: 10, color: "#a3a3a3", marginBottom: 2 }}>额外 JSON 参数</label>
+            <textarea
+              value={extraJson}
+              onChange={(e) => setExtraJson(e.target.value)}
+              placeholder='{"watermark": false}'
+              rows={3}
+              style={{
+                width: "100%",
+                padding: "4px 6px",
+                borderRadius: 3,
+                border: "1px solid #333",
+                background: "#1a1a24",
+                color: "#fff",
+                fontSize: 11,
+                fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                resize: "vertical",
+              }}
+            />
+
+            {/* 预设说明 */}
+            {currentPreset?.note && (
+              <div style={{ fontSize: 10, color: "#737373", marginTop: 4 }}>{currentPreset.note}</div>
+            )}
+            <div style={{ fontSize: 10, color: "#737373", marginTop: 4 }}>
+              💡 选预设后自动填入默认值,可覆盖任意字段。API Key 只存本地浏览器。
             </div>
           </div>
         )}
