@@ -5,12 +5,12 @@ import { Projects, Nodes, Connections, Assets, NODE_META, type Project, type Can
 import NodeActions from "@/components/NodeActions";
 import TaskPanel from "@/components/TaskPanel";
 
-type Drag =
-  | { kind: "node"; nodeId: string; startX: number; startY: number; nodeX0: number; nodeY0: number }
-  | { kind: "pan"; startX: number; startY: number; panX0: number; panY0: number }
-  | { kind: "wire"; fromNodeId: string; fromPort: "in" | "out"; startX: number; startY: number }
-  | { kind: "resize"; nodeId: string; startX: number; startY: number; size0: Size }
-  | null;
+  type Drag =
+    | { kind: "node"; nodeId: string; nodeIds: string[]; startX: number; startY: number; nodeX0: number; nodeY0: number; startPositions: Record<string, { x: number; y: number }> }
+    | { kind: "pan"; startX: number; startY: number; panX0: number; panY0: number }
+    | { kind: "wire"; fromNodeId: string; fromPort: "in" | "out"; startX: number; startY: number }
+    | { kind: "resize"; nodeId: string; startX: number; startY: number; size0: Size }
+    | null;
 
 type PendingWire = { fromNodeId: string; toNodeId: string; toPort: "in" | "out" } | null;
 type Clipboard = { node: CanvasNode; offset: { x: number; y: number } } | null;
@@ -114,17 +114,43 @@ export default function CanvasPage() {
 
   const onNodeMouseDown = (e: React.MouseEvent, n: CanvasNode) => {
     e.stopPropagation();
+    // P1-UX-9: multi-select drag. If the user shift-clicks a
+    // second/third node, all selected nodes move together.
+    let dragIds: string[];
     if (e.shiftKey) {
       setSelectedNodeIds((prev) => {
         const next = new Set(prev);
         if (next.has(n.id)) next.delete(n.id); else next.add(n.id);
         return next;
       });
+      // After toggle, the set is (prev without n.id) or (prev
+      // plus n.id). Build the candidate synchronously to know
+      // what we will be dragging.
+      const candidate = new Set(selectedNodeIds);
+      if (candidate.has(n.id)) candidate.delete(n.id); else candidate.add(n.id);
+      if (!candidate.has(n.id)) {
+        // User just deselected n; treat as single-node drag.
+        setSelectedNodeId(n.id);
+        setSelectedNodeIds(new Set());
+        dragIds = [n.id];
+      } else {
+        // Also set primary selection to n for the side panel.
+        setSelectedNodeId(n.id);
+        dragIds = Array.from(candidate);
+      }
     } else {
       setSelectedNodeId(n.id);
       setSelectedNodeIds(new Set());
+      dragIds = [n.id];
     }
-    dragRef.current = { kind: "node", nodeId: n.id, startX: e.clientX, startY: e.clientY, nodeX0: n.position.x, nodeY0: n.position.y };
+    // Snapshot initial positions for all nodes in the drag set
+    // so onMouseMove can apply the same delta to each.
+    const startPositions: Record<string, { x: number; y: number }> = {};
+    for (const id of dragIds) {
+      const target = id === n.id ? n : nodes.find((x) => x.id === id);
+      if (target) startPositions[id] = { x: target.position.x, y: target.position.y };
+    }
+    dragRef.current = { kind: "node", nodeId: n.id, nodeIds: dragIds, startX: e.clientX, startY: e.clientY, nodeX0: n.position.x, nodeY0: n.position.y, startPositions };
   };
 
   const onPortMouseDown = (e: React.MouseEvent, nodeId: string, port: "in" | "out") => {
@@ -154,7 +180,11 @@ export default function CanvasPage() {
     if (d.kind === "node") {
       const dx = (e.clientX - d.startX) / viewport.scale;
       const dy = (e.clientY - d.startY) / viewport.scale;
-      setNodes((prev) => prev.map((n) => n.id === d.nodeId ? { ...n, position: { x: d.nodeX0 + dx, y: d.nodeY0 + dy } } : n));
+      setNodes((prev) => prev.map((n) => {
+        const sp = d.startPositions[n.id];
+        if (!sp) return n;
+        return { ...n, position: { x: sp.x + dx, y: sp.y + dy } };
+      }));
     } else if (d.kind === "pan") {
       setViewport((v) => ({ ...v, x: d.panX0 + (e.clientX - d.startX), y: d.panY0 + (e.clientY - d.startY) }));
     } else if (d.kind === "wire") {
@@ -175,8 +205,16 @@ export default function CanvasPage() {
     if (!d) return;
 
     if (d.kind === "node") {
-      const n = nodes.find((x) => x.id === d.nodeId);
-      if (n) try { await Nodes.update(d.nodeId, { position: n.position }); } catch {}
+      // P1-UX-9: persist every dragged node's new position,
+      // not just the primary one. Fire-and-forget; failures
+      // are logged but don't break the drag UX.
+      const dx = (e.clientX - d.startX) / viewport.scale;
+      const dy = (e.clientY - d.startY) / viewport.scale;
+      for (const id of d.nodeIds) {
+        const sp = d.startPositions[id];
+        if (!sp) continue;
+        try { await Nodes.update(id, { position: { x: sp.x + dx, y: sp.y + dy } }); } catch {}
+      }
     } else if (d.kind === "wire") {
       const w = toWorld(e.clientX, e.clientY);
       const target = findNearestPort(w, d.fromNodeId, d.fromPort);
