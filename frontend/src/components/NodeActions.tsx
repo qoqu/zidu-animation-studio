@@ -39,12 +39,26 @@ const TYPE_MAP: Record<string, string> = {
   concatenate: "video",
 };
 
+// P0-AI-2: 5 字段结构化输入(camera/shots/duration/notes/dialogue)
+// 初值从 node.metadata 读,改完回写到 metadata,生成时拼到 prompt 末尾
+const FIELDS = [
+  { key: "shots",    label: "镜头数",   placeholder: "例:3",        type: "number" as const, full: false },
+  { key: "duration", label: "时长(秒)", placeholder: "例:5",        type: "number" as const, full: false },
+  { key: "camera",   label: "运镜",     placeholder: "推/拉/摇/移/固定", type: "text" as const,   full: false },
+  { key: "notes",    label: "动作/备注", placeholder: "动作/构图/情绪",  type: "text" as const,   full: true  },
+  { key: "dialogue", label: "对话/旁白", placeholder: "本镜台词(留空=无)", type: "text" as const,  full: true  },
+];
+
 export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt, refNodes = [], onTaskStart, onClose }: Props) {
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [modelKey, setModelKey] = useState<string>("");
   const [prompt, setPrompt] = useState<string>(defaultPrompt);
   const [submitting, setSubmitting] = useState(false);
   const [providersErr, setProvidersErr] = useState<string>("");
+  const [showFields, setShowFields] = useState(false);
+  // 5 字段本地 state — 初值从 defaultPrompt 解析不到,留空,等用户填
+  // (更好的做法是 page.tsx 把 node.metadata 一并传过来,但避免接口扩张,先留空)
+  const [fields, setFields] = useState<Record<string, string>>({});
   const submitErrRef = useRef<string>("");
 
   // P0-AI-3: @引用 — 从 prompt 中提取所有 @N 并显示对应节点
@@ -126,7 +140,18 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
     setSubmitting(true);
     submitErrRef.current = "";
     try {
-      const t = await Generate.start(nodeId, { model_key: modelKey, prompt });
+      // P0-AI-2: 5 字段拼到 prompt 末尾(用换行分隔,让 LLM 一眼看到结构)
+      const fieldLines = FIELDS
+        .map((f) => {
+          const v = fields[f.key]?.trim();
+          if (!v) return "";
+          return `${f.label}: ${v}`;
+        })
+        .filter(Boolean);
+      const finalPrompt = fieldLines.length > 0
+        ? `${prompt}\n\n--- 结构化字段 ---\n${fieldLines.join("\n")}`
+        : prompt;
+      const t = await Generate.start(nodeId, { model_key: modelKey, prompt: finalPrompt });
       onTaskStart?.(t);
     } catch (e) {
       submitErrRef.current = String(e);
@@ -300,6 +325,79 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
           resize: "vertical",
         }}
       />
+
+      {/* P0-AI-2: 5 字段折叠面板 — 默认收起,展开后输入结构化信息 */}
+      <div style={{ marginTop: 8 }}>
+        <button
+          onClick={() => setShowFields((s) => !s)}
+          style={{
+            background: "transparent",
+            color: "#10b981",
+            border: "1px solid #10b98133",
+            borderRadius: 3,
+            padding: "3px 8px",
+            fontSize: 11,
+            cursor: "pointer",
+            display: "flex",
+            alignItems: "center",
+            gap: 4,
+          }}
+        >
+          {showFields ? "▼" : "▶"} 5 字段结构化输入 (P0-AI-2)
+          {Object.values(fields).some((v) => v?.trim()) && (
+            <span style={{ color: "#fbbf24" }}>· 已填 {Object.values(fields).filter((v) => v?.trim()).length}/5</span>
+          )}
+        </button>
+        {showFields && (
+          <div style={{ marginTop: 6, padding: 8, background: "#0f0f17", borderRadius: 4, border: "1px solid #262626" }}>
+            {FIELDS.map((f) => (
+              <div key={f.key} style={{ marginBottom: 6 }}>
+                <label style={{ display: "block", fontSize: 10, color: "#a3a3a3", marginBottom: 2 }}>
+                  {f.label}
+                </label>
+                {f.full ? (
+                  <textarea
+                    value={fields[f.key] || ""}
+                    onChange={(e) => setFields((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                    placeholder={f.placeholder}
+                    rows={2}
+                    style={{
+                      width: "100%",
+                      padding: "4px 6px",
+                      borderRadius: 3,
+                      border: "1px solid #333",
+                      background: "#1a1a24",
+                      color: "#fff",
+                      fontSize: 11,
+                      fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                      resize: "vertical",
+                    }}
+                  />
+                ) : (
+                  <input
+                    type={f.type}
+                    value={fields[f.key] || ""}
+                    onChange={(e) => setFields((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                    placeholder={f.placeholder}
+                    style={{
+                      width: "100%",
+                      padding: "4px 6px",
+                      borderRadius: 3,
+                      border: "1px solid #333",
+                      background: "#1a1a24",
+                      color: "#fff",
+                      fontSize: 11,
+                    }}
+                  />
+                )}
+              </div>
+            ))}
+            <div style={{ fontSize: 10, color: "#737373", marginTop: 4 }}>
+              💡 这些字段在生成时会拼到 prompt 末尾(用换行分隔),LLM 看到结构化信息后输出更可控
+            </div>
+          </div>
+        )}
+      </div>
 
       {providersErr && (
         <div style={{ marginTop: 8, color: "#f87171", fontSize: 11 }}>provider 加载失败: {providersErr}</div>
