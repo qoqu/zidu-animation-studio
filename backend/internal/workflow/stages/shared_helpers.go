@@ -98,3 +98,28 @@ func getStage3Prompts(input workflow.StageInput, stageID workflow.StageID) ([]ma
 	prompts := extractSegmentsAsMapSlice(up.Data["prompts"])
 	return prompts, nil
 }
+
+// toFloat64 converts a numeric value from StageOutput.Data to
+// float64. Go's type system means an `int` stored in a
+// map[string]interface{} stays an `int`, not a `float64` —
+// so `.(float64)` assertions silently fail on `len()` results.
+// This helper handles int / int64 / float64 / uint in one call.
+func toFloat64(v interface{}) float64 {
+	switch n := v.(type) {
+	case float64:
+		return n
+	case float32:
+		return float64(n)
+	case int:
+		return float64(n)
+	case int64:
+		return float64(n)
+	case int32:
+		return float64(n)
+	case uint:
+		return float64(n)
+	case uint64:
+		return float64(n)
+	}
+	return 0
+}

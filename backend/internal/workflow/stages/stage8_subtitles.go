@@ -84,7 +84,7 @@ func (s *stage8Subtitles) Execute(ctx context.Context, input workflow.StageInput
 		shotID, _ := panel["shot_id"].(string)
 		dialogue, _ := panel["dialogue"].(string)
 		action, _ := panel["action"].(string)
-		epNum, _ := panel["episode"].(float64)
+		epNum := int(toFloat64(panel["episode"]))
 		if epNum == 0 {
 			epNum = 1
 		}

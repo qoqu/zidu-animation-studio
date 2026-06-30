@@ -8,7 +8,7 @@ import (
 	"zidu-animation-studio-v5/backend/internal/workflow"
 )
 
-// Stages 5-6 and 9-12: post-generation pipeline stages.
+// Stages 9-12: post-generation pipeline stages.
 // These are skeleton implementations that return structured
 // "not yet implemented" outputs. They are registered so the
 // /workflow/stages endpoint lists all 16 stages and the
@@ -16,11 +16,11 @@ import (
 //
 // Stage 7 (QA) and Stage 8 (Subtitles) have real implementations
 // in stage7_qa.go and stage8_subtitles.go.
+// Stage 5 (Image) and Stage 6 (Video) have real implementations
+// in stage5_image.go and stage6_video.go.
 //
 // Each remaining placeholder will be replaced by a real
 // implementation in a future sub-phase:
-//   - Stage 5: image generation (delegates to per-node P0-AI)
-//   - Stage 6: video generation (delegates to per-node P0-AI)
 //   - Stage 9: video concatenation (ffmpeg concat)
 //   - Stage 10: subtitle burn-in (ffmpeg subtitles filter)
 //   - Stage 11: final render (cover + metadata)
@@ -61,12 +61,9 @@ func (s *stagePlaceholder) EstimatedDuration(input workflow.StageInput) (int64, 
 	return 0, nil
 }
 
-func NewStage5Image() workflow.Stage {
-	return &stagePlaceholder{id: workflow.Stage5Image, displayName: "镜头图生成", desc: "Generates per-shot images via canvas P0-AI flow. Skeleton pending."}
-}
-func NewStage6Video() workflow.Stage {
-	return &stagePlaceholder{id: workflow.Stage6Video, displayName: "镜头视频生成", desc: "Generates per-shot videos via canvas P0-AI flow. Skeleton pending."}
-}
+// Stage 5 and 6 have real implementations in stage5_image.go
+// and stage6_video.go.
+
 func NewStage9Concat() workflow.Stage {
 	return &stagePlaceholder{id: workflow.Stage9Concat, displayName: "视频拼接", desc: "Concatenates per-shot videos into episode master. Skeleton pending."}
 }

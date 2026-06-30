@@ -75,7 +75,7 @@ func (s *stage7QA) Execute(ctx context.Context, input workflow.StageInput) (work
 	// Group panels by episode
 	epPanels := map[int][]map[string]interface{}{}
 	for _, p := range panels {
-		epNum, _ := p["episode"].(float64)
+		epNum := int(toFloat64(p["episode"]))
 		if epNum == 0 {
 			epNum = 1
 		}
@@ -278,13 +278,13 @@ func (s *stage7QA) Gate(input workflow.StageInput, output workflow.StageOutput) 
 		name, _ := c["name"].(string)
 		passed, _ := c["passed"].(bool)
 		msg, _ := c["message"].(string)
-		weight, _ := c["weight"].(float64)
+		weight := toFloat64(c["weight"])
 		gateChecks = append(gateChecks, workflow.GateCheck{
 			Name: name, Passed: passed, Message: msg, Weight: int(weight),
 		})
 	}
 
-	score, _ := output.Data["total_score"].(float64)
+	score := toFloat64(output.Data["total_score"])
 
 	return workflow.GateResult{
 		Pass: true, // QA never blocks the pipeline

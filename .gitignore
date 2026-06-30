@@ -45,3 +45,6 @@ test_sbv_field.py
 tsc_output.txt
 server.log.err
 
+backend/server.err
+backend/server.log
+backend/_verify_tmp/
