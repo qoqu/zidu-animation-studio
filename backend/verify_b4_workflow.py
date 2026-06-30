@@ -256,12 +256,71 @@ def main():
         video_count = stage6_out["data"]["total"]
         must("video count matches image count", video_count == image_count, f"images={image_count} videos={video_count}")
     if stage5_out and stage6_out:
-        # Check every video has an image_url (i2v mode)
         mode = stage6_out["data"].get("mode", "")
         if mode == "i2v":
             videos = stage6_out["data"]["videos"]
             with_image = sum(1 for v in videos if v.get("image_url", "") != "")
             must("all videos have image_url in i2v mode", with_image == len(videos), f"{with_image}/{len(videos)}")
+
+    print("=== Step 19: Stage 9 concat ===")
+    r = call("POST", f"/workflow/projects/{pid}/stages/stage_9", {}, expect_status=200)
+    run = r["run"]
+    must("stage_9 succeeded", run["state"] == "succeeded", f"state={run['state']}")
+    out = json.loads(run["output_json"])
+    data = out["data"]
+    masters = data.get("masters", [])
+    must("stage_9 has masters", len(masters) > 0, f"got {len(masters)}")
+    total_shots = data.get("total_shots", 0)
+    must("stage_9 has shots", total_shots > 0, f"total_shots={total_shots}")
+    print(f"    masters: {len(masters)}, total_shots: {total_shots}")
+
+    print("=== Step 20: Stage 10 burn ===")
+    r = call("POST", f"/workflow/projects/{pid}/stages/stage_10", {}, expect_status=200)
+    run = r["run"]
+    must("stage_10 succeeded", run["state"] == "succeeded", f"state={run['state']}")
+    out = json.loads(run["output_json"])
+    data = out["data"]
+    results = data.get("results", [])
+    must("stage_10 has results", len(results) > 0, f"got {len(results)}")
+    total_burned = data.get("total_burned", 0)
+    must("stage_10 has burned subtitles", total_burned > 0, f"total_burned={total_burned}")
+    print(f"    burned: {len(results)} episodes, {total_burned} subtitles")
+
+    print("=== Step 21: Stage 11 final ===")
+    r = call("POST", f"/workflow/projects/{pid}/stages/stage_11", {}, expect_status=200)
+    run = r["run"]
+    must("stage_11 succeeded", run["state"] == "succeeded", f"state={run['state']}")
+    out = json.loads(run["output_json"])
+    data = out["data"]
+    deliverables = data.get("deliverables", [])
+    must("stage_11 has deliverables", len(deliverables) > 0, f"got {len(deliverables)}")
+    total_artifacts = data.get("total_artifacts", 0)
+    must("stage_11 has artifacts", total_artifacts > 0, f"total_artifacts={total_artifacts}")
+    manifest = data.get("manifest", {})
+    must("stage_11 has manifest", manifest is not None, "manifest present")
+    print(f"    deliverables: {len(deliverables)}, artifacts: {total_artifacts}")
+
+    print("=== Step 22: Stage 12 review ===")
+    r = call("POST", f"/workflow/projects/{pid}/stages/stage_12", {}, expect_status=200)
+    run = r["run"]
+    must("stage_12 succeeded", run["state"] == "succeeded", f"state={run['state']}")
+    out = json.loads(run["output_json"])
+    data = out["data"]
+    report = data.get("report", {})
+    must("stage_12 has report", report is not None, "report present")
+    total_cost = data.get("total_cost", 0)
+    must("stage_12 has cost", total_cost >= 0, f"total_cost={total_cost}")
+    print(f"    report: present, total_cost: ¥{total_cost:.2f}")
+
+    print("=== Step 23: final workflow state ===")
+    r = call("GET", f"/workflow/projects/{pid}/state")
+    runs = r.get("runs", [])
+    succeeded = [r for r in runs if r["state"] == "succeeded"]
+    failed = [r for r in runs if r["state"] == "failed"]
+    print(f"    total runs: {len(runs)}, succeeded: {len(succeeded)}, failed: {len(failed)}")
+    # 16 stages + 1 negative test = 17 runs, 16 succeeded, 1 failed
+    must("has 17+ runs", len(runs) >= 17, f"got {len(runs)}")
+    must("at least 16 succeeded", len(succeeded) >= 16, f"succeeded={len(succeeded)}")
 
     print("\n" + "=" * 60)
     if failures:

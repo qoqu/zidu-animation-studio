@@ -19,12 +19,10 @@ import (
 // Stage 5 (Image) and Stage 6 (Video) have real implementations
 // in stage5_image.go and stage6_video.go.
 //
-// Each remaining placeholder will be replaced by a real
-// implementation in a future sub-phase:
-//   - Stage 9: video concatenation (ffmpeg concat)
-//   - Stage 10: subtitle burn-in (ffmpeg subtitles filter)
-//   - Stage 11: final render (cover + metadata)
-//   - Stage 12: data review (market feedback → Stage 0)
+// Stage 9/10/11/12 have real implementations in stage9_concat.go,
+// stage10_burn.go, stage11_final.go, stage12_review.go.
+// Only the stagePlaceholder type and its methods remain here
+// for potential future use.
 
 type stagePlaceholder struct {
 	id          workflow.StageID
@@ -61,21 +59,12 @@ func (s *stagePlaceholder) EstimatedDuration(input workflow.StageInput) (int64, 
 	return 0, nil
 }
 
-// Stage 5 and 6 have real implementations in stage5_image.go
-// and stage6_video.go.
+// Stage 5-12 all have real implementations now:
+// stage5_image.go, stage6_video.go, stage7_qa.go, stage8_subtitles.go,
+// stage9_concat.go, stage10_burn.go, stage11_final.go, stage12_review.go.
+// The stagePlaceholder type is kept for reference but no longer used.
 
-func NewStage9Concat() workflow.Stage {
-	return &stagePlaceholder{id: workflow.Stage9Concat, displayName: "视频拼接", desc: "Concatenates per-shot videos into episode master. Skeleton pending."}
-}
-func NewStage10Burn() workflow.Stage {
-	return &stagePlaceholder{id: workflow.Stage10Burn, displayName: "字幕烧入", desc: "Burns subtitles into master video. Skeleton pending."}
-}
-func NewStage11Final() workflow.Stage {
-	return &stagePlaceholder{id: workflow.Stage11Final, displayName: "终稿输出", desc: "Final render with cover + metadata. Skeleton pending."}
-}
-func NewStage12Review() workflow.Stage {
-	return &stagePlaceholder{id: workflow.Stage12Review, displayName: "数据复盘", desc: "Market feedback → Stage 0 loop. Skeleton pending."}
-}
+// --- placeholder constructors removed; stages 9-12 now have real implementations ---
 
 // ensure time import is used (placeholder for future implementations)
 var _ = time.Now
