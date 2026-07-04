@@ -48,3 +48,7 @@ server.log.err
 backend/server.err
 backend/server.log
 backend/_verify_tmp/
+
+# TypeScript build info
+*.tsbuildinfo
+

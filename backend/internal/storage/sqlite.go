@@ -6,6 +6,8 @@ import (
 	"log"
 	"strings"
 
+	"zidu-animation-studio-v5/backend/internal/provider"
+
 	_ "modernc.org/sqlite"
 )
 
@@ -122,6 +124,21 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 );
 CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id, created_at);
 
+CREATE TABLE IF NOT EXISTS provider_presets (
+    key TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    mode TEXT NOT NULL,                 -- image | video | text
+    request_mode TEXT NOT NULL,         -- image_generation | video_task | chat_completions | ...
+    api_url TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    default_size TEXT NOT NULL DEFAULT '',
+    default_extra_json TEXT NOT NULL DEFAULT '{}',
+    is_builtin INTEGER NOT NULL DEFAULT 1,
+    note TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_provider_presets_mode ON provider_presets(mode);
+
 CREATE TABLE IF NOT EXISTS style_baselines (
     id TEXT PRIMARY KEY,
     display_name TEXT NOT NULL DEFAULT '',
@@ -156,6 +173,9 @@ CREATE INDEX IF NOT EXISTS idx_workflow_runs_stage ON workflow_runs(project_id, 
 
 type Store struct {
 	db *sql.DB
+	// Presets is the v6 P1-UX-fox provider preset store.
+	// Exposed for handler injection; nil is tolerated.
+	Presets *provider.PresetStore
 }
 
 func Open(dbPath string) (*Store, error) {
@@ -172,7 +192,14 @@ func Open(dbPath string) (*Store, error) {
 	if err := migrate(db); err != nil {
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
-	return &Store{db: db}, nil
+	// v6 P1-UX-fox: seed the 47 built-in provider presets on
+	// first boot. EnsureBuiltinSeeds is idempotent (INSERT OR
+	// IGNORE) so it is safe to call every startup.
+	presetStore := provider.NewPresetStore(db)
+	if err := presetStore.EnsureBuiltinSeeds(); err != nil {
+		return nil, fmt.Errorf("seed provider presets: %w", err)
+	}
+	return &Store{db: db, Presets: presetStore}, nil
 }
 
 // migrate applies idempotent ALTERs for any column that may be missing
@@ -194,6 +221,15 @@ func migrate(db *sql.DB) error {
 	}
 	if err := ensureColumn(db, "nodes", "model_key",
 		"TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	// v6 P1-UX-fox: per-project 小狐狸式 AI settings
+	// (presetKey + lastXxxPresetKey + modelSettings + userModels).
+	// Distinct from default_model_keys_json: the latter is the
+	// resolver fallback chain (capability class -> provider key),
+	// this one stores the user-facing canvas composer state.
+	if err := ensureColumn(db, "projects", "ai_settings_json",
+		"TEXT NOT NULL DEFAULT '{}'"); err != nil {
 		return err
 	}
 	return nil

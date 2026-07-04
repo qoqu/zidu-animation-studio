@@ -87,6 +87,7 @@ func main() {
 			Workflow:    workflowStore,
 			Registry:    workflowRegistry,
 			StorageDir:  cfg.StorageDir,
+			Presets:     store.Presets,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

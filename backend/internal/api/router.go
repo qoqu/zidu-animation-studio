@@ -11,6 +11,7 @@ import (
 	"zidu-animation-studio-v5/backend/internal/history"
 	"zidu-animation-studio-v5/backend/internal/node"
 	"zidu-animation-studio-v5/backend/internal/project"
+	"zidu-animation-studio-v5/backend/internal/provider"
 	"zidu-animation-studio-v5/backend/internal/style"
 	"zidu-animation-studio-v5/backend/internal/workflow"
 )
@@ -25,6 +26,9 @@ type Deps struct {
 	Workflow    *workflow.Store
 	Registry    *workflow.Registry
 	StorageDir  string
+	// Presets is the v6 P1-UX-fox provider preset store.
+	// Optional: nil disables /api/v1/provider-presets.
+	Presets *provider.PresetStore
 }
 
 func NewRouter(d Deps) http.Handler {
@@ -91,6 +95,29 @@ func NewRouter(d Deps) http.Handler {
 		}
 		// P0-AI-5: provider list (model picker source)
 		r.Get("/providers", toHandlerFunc(NewProviderHandler()))
+		// P1-UX-fox: 47 built-in provider presets (image /
+		// video / text) + per-project ai_settings_json CRUD.
+		// The canvas composer (底部生成器) reads these to
+		// populate the preset dropdown and the active
+		// selection. Optional: gated on d.Presets so existing
+		// deployments without the column continue to boot.
+		if d.Presets != nil {
+			r.Mount("/provider-presets", NewProviderPresetsHandler(d.Presets))
+			// /api/v1/projects/{id}/ai-settings — chi's URL
+			// param syntax on a sub-router. We mount the
+			// handler at /projects/{id}/ai-settings so the
+			// project id lands in r.URL.Query after
+			// routeContext. The handler reads
+			// ?project_id= explicitly (more obvious than
+			// chi.URLParam), so the mount path is
+			// /projects/{id}/ai-settings and the handler
+			// uses chi.URLParam to find the id.
+			r.Route("/projects/{id}/ai-settings", func(rr chi.Router) {
+				hh := NewAISettingsHandler(d.Presets, d.Project)
+				rr.Get("/", http.HandlerFunc(hh.ServeHTTP))
+				rr.Put("/", http.HandlerFunc(hh.ServeHTTP))
+			})
+		}
 	})
 
 	return r

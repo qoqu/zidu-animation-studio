@@ -172,3 +172,31 @@ func (s *Store) Update(ctx context.Context, id string, in UpdateInput) (*Project
 	}
 	return existing, nil
 }
+
+// GetAISettingsBlob returns the raw ai_settings_json column
+// for a project. Empty string is not an error (the project
+// exists but has no settings yet). v6 P1-UX-fox: small thin
+// wrapper so the API handler can read the canvas composer
+// state without leaking the full Project struct.
+func (s *Store) GetAISettingsBlob(ctx context.Context, id string) (string, error) {
+	var blob sql.NullString
+	err := s.db.QueryRowContext(ctx,
+		`SELECT ai_settings_json FROM projects WHERE id=?`, id).Scan(&blob)
+	if err != nil {
+		return "", err
+	}
+	if !blob.Valid {
+		return "", nil
+	}
+	return blob.String, nil
+}
+
+// SetAISettingsBlob overwrites the ai_settings_json column.
+// Pass an empty string to clear. No size limit is enforced
+// here; the schema migration set the column to TEXT.
+func (s *Store) SetAISettingsBlob(ctx context.Context, id, blob string) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE projects SET ai_settings_json=?, updated_at=? WHERE id=?`,
+		blob, time.Now().UTC(), id)
+	return err
+}
