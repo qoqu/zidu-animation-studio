@@ -168,6 +168,47 @@ func (h *HistoryHandler) applyInverse(ctx context.Context, a history.Action) err
 	case history.ActionUpdateState:
 		return h.restoreAssetState(ctx, a.TargetID, a.Before)
 
+	case history.ActionApplyTemplate:
+		// Apply a workflow template: Before is empty; After holds
+		// the entire {nodes, connections} graph we just created.
+		// Inverse = delete every node + connection in After.
+		// Order matters: delete connections first (they reference
+		// nodes via FK), then nodes. Edges in After are stored as
+		// connection.Connection structs, so we need to extract
+		// the IDs.
+		if a.After == nil {
+			return errors.New("apply_template: After snapshot is empty")
+		}
+		rawConns, _ := a.After["connections"].([]interface{})
+		for _, rc := range rawConns {
+			m, ok := rc.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			id, _ := m["id"].(string)
+			if id == "" {
+				continue
+			}
+			if err := h.conns.Delete(ctx, id); err != nil {
+				return fmt.Errorf("undo apply_template delete conn %s: %w", id, err)
+			}
+		}
+		rawNodes, _ := a.After["nodes"].([]interface{})
+		for _, rn := range rawNodes {
+			m, ok := rn.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			id, _ := m["id"].(string)
+			if id == "" {
+				continue
+			}
+			if err := h.nodes.Delete(ctx, id); err != nil {
+				return fmt.Errorf("undo apply_template delete node %s: %w", id, err)
+			}
+		}
+		return nil
+
 	default:
 		return fmt.Errorf("unknown action type %q", a.ActionType)
 	}

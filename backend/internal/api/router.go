@@ -61,6 +61,23 @@ func NewRouter(d Deps) http.Handler {
 	if d.History != nil {
 		projectHandler.MountHistory(NewHistoryHandler(d.History, d.Node, d.Connection, d.Asset).Routes())
 	}
+	// P1-UX-fox Step 2: build the workflow-templates handler
+	// up front and attach its apply RPC to the project handler
+	// BEFORE we ask the project handler for its routes. chi
+	// routers are immutable once built; Routes() snapshots the
+	// current applyTpl into a fresh chi router and the snapshot
+	// is final. So the order here is load-bearing:
+	//   1. NewProjectHandler (no applyTpl)
+	//   2. MountHistory (sets history)
+	//   3. MountApply  (sets applyTpl)
+	//   4. projectHandler.Routes()  <-- final
+	if d.Node != nil && d.Connection != nil {
+		tplH := NewWorkflowTemplatesHandler(d.Node, d.Connection)
+		if d.History != nil {
+			tplH.WithHistory(d.History)
+		}
+		projectHandler.MountApply(tplH.apply)
+	}
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Mount("/projects", projectHandler.Routes())
@@ -117,6 +134,22 @@ func NewRouter(d Deps) http.Handler {
 				rr.Get("/", http.HandlerFunc(hh.ServeHTTP))
 				rr.Put("/", http.HandlerFunc(hh.ServeHTTP))
 			})
+		}
+		// P1-UX-fox Step 2: workflow templates (preset
+		// pipelines). GET /workflow-templates lists available
+		// blueprints. The apply-template POST is mounted via
+		// the project handler (see the up-front MountApply
+		// call above) so it shares the /{id}/* sub-trie with
+		// /{id}/history.
+		if d.Node != nil && d.Connection != nil {
+			// Build a fresh handler for the catalogue route
+			// only — apply is attached above. We rebuild here
+			// instead of reusing the tplH from the up-front
+			// block because we want to avoid creating a
+			// second apply RPC. Routes() on a fresh handler
+			// is cheap.
+			catH := NewWorkflowTemplatesHandler(d.Node, d.Connection)
+			r.Mount("/workflow-templates", catH.Routes())
 		}
 	})
 

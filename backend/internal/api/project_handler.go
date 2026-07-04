@@ -10,8 +10,13 @@ import (
 )
 
 type ProjectHandler struct {
-	store  *project.Store
+	store   *project.Store
 	history http.Handler
+	// applyTpl is the workflow-template apply RPC, attached
+	// via MountApply and registered at /{id}/apply-template
+	// alongside /{id}/history. Optional: nil disables the
+	// endpoint.
+	applyTpl http.HandlerFunc
 }
 
 func NewProjectHandler(store *project.Store) *ProjectHandler {
@@ -22,6 +27,17 @@ func NewProjectHandler(store *project.Store) *ProjectHandler {
 // /{id}/history. The project's {id} URL parameter is preserved.
 func (h *ProjectHandler) MountHistory(hh http.Handler) { h.history = hh }
 
+// MountApply attaches a single handler (the workflow-templates
+// apply RPC) at /{id}/apply-template. Wiring it via the project
+// handler's own Routes() keeps it in the same chi scope as
+// /{id}/history — siblings inside one router don't shadow each
+// other, but adding it as a top-level r.Route("/projects/{pid}")
+// on the parent router would shadow /{id}/history/undo because
+// chi's Route creates a new sub-trie. ProjectHandler is the
+// owner of /{id}/* and that's where all project-scoped actions
+// belong.
+func (h *ProjectHandler) MountApply(handler http.HandlerFunc) { h.applyTpl = handler }
+
 func (h *ProjectHandler) Routes() http.Handler {
 	r := chi.NewRouter()
 	r.Get("/", h.list)
@@ -31,6 +47,9 @@ func (h *ProjectHandler) Routes() http.Handler {
 	r.Delete("/{id}", h.delete)
 	if h.history != nil {
 		r.Mount("/{id}/history", h.history)
+	}
+	if h.applyTpl != nil {
+		r.Post("/{id}/apply-template", h.applyTpl)
 	}
 	return r
 }
