@@ -206,32 +206,13 @@ func (d *dashScopeLLM) Close() error {
 }
 
 func init() {
-	// Register the Qwen chat models v5 cares about. Costs
-	// are per-1k-token RMB (2025-08 snapshot). LLM is the
-	// only provider type that re-reads the DASHSCOPE_API_KEY
-	// at every Generate call (see the env-var check at the
-	// top of Generate). The apiKey passed to NewDashScopeLLM
-	// is the value at init() time and may go stale; if the
-	// workflow sees auth errors, restart the server to
-	// re-init the LLM providers.
-	//
-	// B1.1: extended to 7-model fallback chain (mirrors v4
-	// novel_to_source.py TEXT_MODEL_FALLBACK_CHAIN). All
-	// entries are dashscope OpenAI-compatible chat models.
+	// All real DashScope LLM registrations removed (v5.0.0-dev-WF-Cleanup).
+	// The registry only has mock-chat now. Users configure real LLMs
+	// per-stage or globally via the "custom HTTP LLM" form in the
+	// WorkflowPanel, which stores a `custom:llm:{base64(json)}` key
+	// in projectKeys. llm_helper.go parses that and builds a custom
+	// HTTP provider on demand, bypassing this registry entirely.
+	// Re-enable by adding Register(NewDashScopeLLM(...)) calls here.
 	apiKey := os.Getenv("DASHSCOPE_API_KEY")
-	// Primary trio (registered before B1, kept for compat)
-	_ = Register(NewDashScopeLLM("qwen3.7-plus", 0.002, 0.006, apiKey))
-	_ = Register(NewDashScopeLLM("qwen3.7-coder", 0.002, 0.006, apiKey))
-	_ = Register(NewDashScopeLLM("qwen3-max", 0.020, 0.060, apiKey))
-	// B1.1 7-model fallback chain extras (cheaper / older
-	// variants; same OpenAI-compatible API). Each name
-	// gets registered so the resolver layer can pick it
-	// up; if a model name is deprecated upstream the call
-	// will surface a 4xx and we move to the next.
-	_ = Register(NewDashScopeLLM("qwen3.7-plus-2026-05-26", 0.002, 0.006, apiKey))
-	_ = Register(NewDashScopeLLM("qwen3.7-max-preview", 0.020, 0.060, apiKey))
-	_ = Register(NewDashScopeLLM("qwen3.6-plus-2026-04-02", 0.002, 0.006, apiKey))
-	_ = Register(NewDashScopeLLM("qwen3.6-max-preview", 0.020, 0.060, apiKey))
-	_ = Register(NewDashScopeLLM("qwen3.6-flash", 0.000, 0.000, apiKey))     // free tier
-	_ = Register(NewDashScopeLLM("qwen3.5-flash", 0.000, 0.000, apiKey))     // free tier
+	_ = apiKey // kept so the env-var probe is still valid at startup
 }

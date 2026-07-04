@@ -42,15 +42,16 @@ func extractSegmentsAsMapSlice(v interface{}) []map[string]interface{} {
 // name; provider is dashscope. The chain is tried top-to-
 // bottom; the first to return a non-error wins. 403 free-
 // tier errors skip without retry (matches v4 behaviour).
-var llmFallbackChain = []string{
-	"qwen3.7-plus",
-	"qwen3.7-plus-2026-05-26",
-	"qwen3.7-max-preview",
-	"qwen3.6-plus-2026-04-02",
-	"qwen3.6-max-preview",
-	"qwen3.6-flash",
-	"qwen3.5-flash",
-}
+//
+// v5.0.0-dev-WF-Cleanup: dashscope LLM registrations
+// removed. Real LLM access now goes through the
+// "custom HTTP LLM" form in the WorkflowPanel, which
+// writes a `custom:llm:{base64(json)}` key into
+// projectKeys. This chain is intentionally empty so that
+// when no project-level override is set, the stage
+// falls straight through to the mock provider. Re-populate
+// if dashscope registration is restored.
+var llmFallbackChain = []string{}
 
 // callLLMWithFallback is the shared LLM caller used by all
 // LLM-driven stages (Stage 0 / 0.5 / 2 / 4 / 8). It first
@@ -162,7 +163,7 @@ func callLLMWithFallback(ctx context.Context, systemPrompt, userPrompt string, p
 			}
 		}
 	}
-	return "", "", fmt.Errorf("all %d models + mock failed: %w", len(llmFallbackChain), lastErr)
+	return "", "", fmt.Errorf("llm fallback chain empty and mock unreachable: %w", lastErr)
 }
 
 // parseCustomLLMKey decodes a "custom:llm:{base64(json)}" key into a
