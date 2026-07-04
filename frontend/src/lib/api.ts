@@ -239,3 +239,78 @@ export const Generate = {
   events: (taskId: string): EventSource =>
     new EventSource(`${BASE}/tasks/${taskId}/events`),
 };
+
+// === Workflow (B1-B4) ===
+// 后端 4 个端点：list stages / project state / run stage / get run
+// 16 个 Stage 全部有真实实现 (B4 完成后 0 placeholder)
+
+export type StageID =
+  | "stage_0" | "stage_0_5" | "stage_1" | "stage_2"
+  | "stage_3a" | "stage_3b" | "stage_3c" | "stage_4"
+  | "stage_5" | "stage_6" | "stage_7" | "stage_8"
+  | "stage_9" | "stage_10" | "stage_11" | "stage_12";
+
+export type StageInfo = {
+  id: StageID;
+  display_name: string;
+  description: string;
+};
+
+export type RunState = "pending" | "running" | "succeeded" | "failed";
+
+export type WorkflowRun = {
+  id: string;
+  project_id: string;
+  stage_id: StageID;
+  state: RunState;
+  output_json: string;
+  gate_json: string;
+  error: string;
+  started_at: string;
+  finished_at: string;
+};
+
+export type WorkflowState = {
+  project_id: string;
+  runs: WorkflowRun[];
+};
+
+export type StageRunResponse = {
+  run: WorkflowRun;
+};
+
+export const Workflow = {
+  listStages: () => http<{ stages: StageInfo[]; count: number }>("GET", "/workflow/stages"),
+  getState: (projectId: string) => http<WorkflowState>("GET", `/workflow/projects/${projectId}/state`),
+  runStage: (projectId: string, stageId: StageID, params?: Record<string, unknown>) =>
+    http<StageRunResponse>("POST", `/workflow/projects/${projectId}/stages/${stageId}`, { params: params || {} }),
+  getRun: (runId: string) => http<WorkflowRun>("GET", `/workflow/runs/${runId}`),
+};
+
+// 16 Stage 显示元数据（前端本地，跟后端 display_name 对齐）
+export const STAGE_META: Record<StageID, { label: string; icon: string; color: string; desc: string }> = {
+  stage_0:   { label: "剧本拆解", icon: "📜", color: "#6366f1", desc: "LLM 拆分小说为分集剧本" },
+  stage_0_5: { label: "集级大纲", icon: "📋", color: "#8b5cf6", desc: "LLM 生成分集计划" },
+  stage_1:   { label: "项目初始化", icon: "⚙️", color: "#64748b", desc: "初始化项目配置" },
+  stage_2:   { label: "资产提取", icon: "🏗️", color: "#f59e0b", desc: "LLM 提取角色/场景/道具" },
+  stage_3a:  { label: "角色 Prompt", icon: "👤", color: "#f59e0b", desc: "编译角色生成提示词" },
+  stage_3b:  { label: "场景 Prompt", icon: "🏛️", color: "#10b981", desc: "编译场景生成提示词" },
+  stage_3c:  { label: "道具 Prompt", icon: "🗝️", color: "#14b8a6", desc: "编译道具生成提示词" },
+  stage_4:   { label: "分镜面板", icon: "🎬", color: "#0ea5e9", desc: "LLM 生成分镜面板" },
+  stage_5:   { label: "镜头图生成", icon: "🖼️", color: "#06b6d4", desc: "生成每镜图片" },
+  stage_6:   { label: "镜头视频生成", icon: "🎥", color: "#3b82f6", desc: "生成每镜视频" },
+  stage_7:   { label: "QA 质检", icon: "🔍", color: "#a855f7", desc: "视觉一致性/音频同步检查" },
+  stage_8:   { label: "字幕生成", icon: "💬", color: "#a855f7", desc: "LLM 生成 SRT 字幕" },
+  stage_9:   { label: "视频拼接", icon: "🔗", color: "#ef4444", desc: "ffmpeg 拼接每集" },
+  stage_10:  { label: "字幕烧入", icon: "🔥", color: "#ef4444", desc: "ffmpeg 烧入字幕" },
+  stage_11:  { label: "终稿输出", icon: "📦", color: "#6366f1", desc: "打包交付物 + manifest" },
+  stage_12:  { label: "数据复盘", icon: "📊", color: "#64748b", desc: "pipeline 指标 + 市场反馈" },
+};
+
+// Stage 执行顺序（用于流水线 UI）
+export const STAGE_ORDER: StageID[] = [
+  "stage_0", "stage_0_5", "stage_1", "stage_2",
+  "stage_3a", "stage_3b", "stage_3c", "stage_4",
+  "stage_5", "stage_6", "stage_7", "stage_8",
+  "stage_9", "stage_10", "stage_11", "stage_12",
+];

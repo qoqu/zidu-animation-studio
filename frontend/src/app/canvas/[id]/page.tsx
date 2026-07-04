@@ -4,6 +4,7 @@ import { useParams, useRouter } from "next/navigation";
 import { Projects, Nodes, Connections, Assets, NODE_META, type Project, type CanvasNode, type NodeType, type Connection, type ConnectionType, type Asset, type AssetState, type Size } from "@/lib/api";
 import NodeActions from "@/components/NodeActions";
 import TaskPanel from "@/components/TaskPanel";
+import WorkflowPanel from "@/components/WorkflowPanel";
 
   type Drag =
     | { kind: "node"; nodeId: string; nodeIds: string[]; startX: number; startY: number; nodeX0: number; nodeY0: number; startPositions: Record<string, { x: number; y: number }> }
@@ -55,6 +56,8 @@ export default function CanvasPage() {
   const [loading, setLoading] = useState(true);
   // P0-AI-1: AI 一键生成面板显示开关
   const [showActions, setShowActions] = useState(false);
+  // Workflow 面板显示开关
+  const [showWorkflow, setShowWorkflow] = useState(false);
   // 多选：selectedNodeIds 集合
   const [selectedNodeIds, setSelectedNodeIds] = useState<Set<string>>(new Set());
   // 撤销重做 stack（按 action 时间倒序，最近的 action 在尾）
@@ -496,6 +499,18 @@ export default function CanvasPage() {
         <button onClick={() => router.push("/")} style={{ background: "transparent", border: "none", color: "#a3a3a3", fontSize: 13 }}>← 返回项目列表</button>
         <h1 style={{ fontSize: 15, fontWeight: 500, flex: 1 }}>{project.title}</h1>
         <span style={{ fontSize: 12, color: "#737373" }}>{nodes.length} 节点 · {connections.length} 连线 · {assets.length} 资产</span>
+        <button
+          onClick={() => setShowWorkflow((s) => !s)}
+          style={{
+            padding: "6px 14px", fontSize: 12, fontWeight: 600,
+            background: showWorkflow ? "#3b82f6" : "transparent",
+            border: "1px solid #3b82f6",
+            color: showWorkflow ? "#fff" : "#93c5fd",
+            borderRadius: 4, cursor: "pointer",
+          }}
+        >
+          {showWorkflow ? "✕ 关闭" : "🔄 工作流"}
+        </button>
         {clipboard && <span style={{ fontSize: 11, color: "#10b981" }}>📋 已复制 {clipboard.node.title}</span>}
       </header>
 
@@ -848,6 +863,14 @@ export default function CanvasPage() {
           onTaskDone={() => { /* 完成后可触发资产列表刷新 */ }}
           onClose={() => setActiveTaskId(null)}
         />
+
+        {/* Workflow 面板 */}
+        {showWorkflow && (
+          <WorkflowPanel
+            projectId={projectId}
+            onClose={() => setShowWorkflow(false)}
+          />
+        )}
 
         {/* P1-UX-8: 画布右键菜单 — 整理布局 */}
         {contextMenu && (
