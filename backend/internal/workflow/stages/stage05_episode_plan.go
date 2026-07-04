@@ -60,9 +60,9 @@ const stage05SystemPrompt = `你是小说→漫剧分集规划专家。请为每
 4. core_conflict 抓本集最核心的戏剧矛盾（不是环境描写）
 5. 严格按 JSON 输出，不要 markdown 包裹`
 
-func callStage05LLM(ctx context.Context, segmentsJSON string) (string, string, error) {
+func callStage05LLM(ctx context.Context, segmentsJSON string, projectKeys map[string]string) (string, string, error) {
 	return callLLMWithFallback(ctx, stage05SystemPrompt,
-		"小说分集原文：\n\n"+segmentsJSON)
+		"小说分集原文：\n\n"+segmentsJSON, projectKeys, string(workflow.Stage05Episode))
 }
 
 func parseStage05JSON(raw string) (map[string]interface{}, error) {
@@ -124,7 +124,7 @@ func (s *stage05EpisodePlan) Execute(ctx context.Context, input workflow.StageIn
 		return workflow.StageOutput{}, fmt.Errorf("marshal segments: %w", err)
 	}
 
-	model, raw, err := callStage05LLM(ctx, string(segBlob))
+	model, raw, err := callStage05LLM(ctx, string(segBlob), input.ProjectKeys)
 	if err != nil {
 		return workflow.StageOutput{}, fmt.Errorf("stage05 LLM: %w", err)
 	}

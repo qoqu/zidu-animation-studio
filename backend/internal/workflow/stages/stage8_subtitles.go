@@ -113,7 +113,7 @@ func (s *stage8Subtitles) Execute(ctx context.Context, input workflow.StageInput
 
 			if shouldNarrate {
 				userPrompt := fmt.Sprintf("镜头描述：%s\n请生成一句旁白字幕。", action)
-				model, raw, err := callLLMWithFallback(ctx, stage8SystemPrompt, userPrompt)
+				model, raw, err := callLLMWithFallback(ctx, stage8SystemPrompt, userPrompt, input.ProjectKeys, string(workflow.Stage8Subtitles))
 				if err == nil {
 					modelsUsed = append(modelsUsed, model)
 					narration := extractNarrationFromJSON(raw)

@@ -86,7 +86,7 @@ func NewRouter(d Deps) http.Handler {
 		styleHandler.RegisterRoutes(r)
 		// 14-stage workflow (B1: 4 stages registered)
 		if d.Workflow != nil && d.Registry != nil {
-			wh := NewWorkflowHandler(d.Workflow, d.Registry)
+			wh := NewWorkflowHandler(d.Workflow, d.Registry, d.Project)
 			r.Mount("/workflow", wh.Routes())
 		}
 		// P0-AI-5: provider list (model picker source)

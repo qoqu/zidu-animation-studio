@@ -11,6 +11,7 @@ export type Project = {
   source_type: "novel" | "script" | "image" | "manual";
   source_ref: string;
   style_baseline_id: string;
+  default_model_keys?: Record<string, string>;
   metadata: Record<string, unknown>;
   created_at: string;
   updated_at: string;

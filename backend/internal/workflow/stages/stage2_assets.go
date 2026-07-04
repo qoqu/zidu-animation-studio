@@ -77,7 +77,7 @@ var stage2SystemPrompts = map[string]string{
 
 // callStage2LLM is the shared LLM call for all 3 asset-class
 // extractions. Uses the shared 7-model fallback chain helper.
-func callStage2LLM(ctx context.Context, novelText, assetClass string) (string, string, error) {
+func callStage2LLM(ctx context.Context, novelText, assetClass string, projectKeys map[string]string) (string, string, error) {
 	sys, ok := stage2SystemPrompts[assetClass]
 	if !ok {
 		return "", "", fmt.Errorf("unknown asset class %q", assetClass)
@@ -86,7 +86,7 @@ func callStage2LLM(ctx context.Context, novelText, assetClass string) (string, s
 	if len([]rune(truncated)) > 25000 {
 		truncated = string([]rune(truncated)[:25000])
 	}
-	return callLLMWithFallback(ctx, sys, "小说内容：\n\n"+truncated)
+	return callLLMWithFallback(ctx, sys, "小说内容：\n\n"+truncated, projectKeys, string(workflow.Stage2Assets))
 }
 
 // parseStage2JSON extracts the asset array from the LLM
@@ -169,7 +169,7 @@ func (s *stage2Assets) Execute(ctx context.Context, input workflow.StageInput) (
 	modelsUsed := []string{}
 
 	for _, cls := range []string{"characters", "scenes", "props"} {
-		model, raw, err := callStage2LLM(ctx, text, cls)
+		model, raw, err := callStage2LLM(ctx, text, cls, input.ProjectKeys)
 		if err != nil {
 			return workflow.StageOutput{}, fmt.Errorf("stage2/%s LLM: %w", cls, err)
 		}

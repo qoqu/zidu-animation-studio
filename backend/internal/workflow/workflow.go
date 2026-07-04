@@ -77,9 +77,10 @@ var (
 // stages, indexed by stage ID, so a Stage never has to query
 // the Store for its predecessor.
 type StageInput struct {
-	PID      string                 `json:"project_id"`
-	Params   map[string]interface{} `json:"params"`
-	Upstream map[StageID]StageOutput `json:"upstream"`
+	PID         string                 `json:"project_id"`
+	Params      map[string]interface{} `json:"params"`
+	Upstream    map[StageID]StageOutput `json:"upstream"`
+	ProjectKeys map[string]string      `json:"project_keys"` // per-project model overrides (e.g. "llm" -> "llm:dashscope:qwen3.7-plus")
 }
 
 // StageOutput is what each Stage produces. Data is a free-form

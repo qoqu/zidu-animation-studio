@@ -90,13 +90,13 @@ var stage0LLMFallbackChain = llmFallbackChain
 // callStage0LLM walks the shared 7-model fallback chain
 // (see llm_helper.go). Returns (modelName, text, nil) on
 // success. Falls through to mock if all real models fail.
-func callStage0LLM(ctx context.Context, sourceText string) (string, string, error) {
+func callStage0LLM(ctx context.Context, sourceText string, projectKeys map[string]string) (string, string, error) {
 	truncated := sourceText
 	if len([]rune(truncated)) > 25000 {
 		truncated = string([]rune(truncated)[:25000])
 	}
 	return callLLMWithFallback(ctx, stage0SystemPrompt,
-		fmt.Sprintf("小说内容：\n\n%s", truncated))
+		fmt.Sprintf("小说内容：\n\n%s", truncated), projectKeys, string(workflow.Stage0Script))
 }
 
 // stripJSONFence removes the optional ```json ... ``` wrapper
@@ -128,7 +128,7 @@ func (s *stage0Script) Execute(ctx context.Context, input workflow.StageInput) (
 		return workflow.StageOutput{}, fmt.Errorf("%w: source_text required", workflow.ErrInvalidInput)
 	}
 
-	model, raw, err := callStage0LLM(ctx, text)
+	model, raw, err := callStage0LLM(ctx, text, input.ProjectKeys)
 	if err != nil {
 		return workflow.StageOutput{}, fmt.Errorf("stage0 LLM: %w", err)
 	}

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState, useCallback, useRef } from "react";
-import { Workflow, STAGE_META, STAGE_ORDER, type StageID, type WorkflowRun, type RunState } from "@/lib/api";
+import { Workflow, STAGE_META, STAGE_ORDER, type StageID, type WorkflowRun, type RunState, Projects, Providers, type ProviderInfo } from "@/lib/api";
 
 type Props = {
   projectId: string;
@@ -31,12 +31,25 @@ export default function WorkflowPanel({ projectId, onClose }: Props) {
   const [expandedStage, setExpandedStage] = useState<StageID | null>(null);
   const [sourceText, setSourceText] = useState("");
   const [showSourceInput, setShowSourceInput] = useState(false);
+  const [fileName, setFileName] = useState("");
+  const [showModelConfig, setShowModelConfig] = useState(false);
+  const [llmProviders, setLlmProviders] = useState<ProviderInfo[]>([]);
+  const [llmLoading, setLlmLoading] = useState(false);
+  const [llmSaved, setLlmSaved] = useState("");
+  const [projectKeys, setProjectKeys] = useState<Record<string, string>>({});
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Stages that need LLM model selection
+  const LLM_STAGES: StageID[] = ["stage_0", "stage_0_5", "stage_2", "stage_4", "stage_8"];
 
   const load = useCallback(async () => {
     try {
-      const state = await Workflow.getState(projectId);
+      const [state, proj] = await Promise.all([
+        Workflow.getState(projectId),
+        Projects.get(projectId),
+      ]);
       setRuns(state.runs || []);
+      setProjectKeys(proj.default_model_keys || {});
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -64,6 +77,18 @@ export default function WorkflowPanel({ projectId, onClose }: Props) {
       }
     };
   }, [runs, load]);
+
+  const setStageModel = async (stageId: StageID, modelKey: string) => {
+    try {
+      const newKeys = { ...projectKeys, [stageId]: modelKey };
+      setProjectKeys(newKeys);
+      await Projects.update(projectId, { default_model_keys: newKeys });
+      setLlmSaved(stageId);
+      setTimeout(() => setLlmSaved(""), 2000);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   const runStage = async (stageId: StageID) => {
     setRunning(stageId);
@@ -142,6 +167,46 @@ export default function WorkflowPanel({ projectId, onClose }: Props) {
         </div>
       )}
 
+      {/* Model config panel */}
+      {showModelConfig && (
+        <div style={{ padding: "12px 16px", borderBottom: "1px solid #262626", background: "#0f0f0f" }}>
+          <label style={{ fontSize: 11, color: "#737373", display: "block", marginBottom: 4 }}>全局默认 LLM (所有 Stage 的兜底)</label>
+          {llmLoading ? (
+            <div style={{ fontSize: 12, color: "#525252" }}>加载模型列表…</div>
+          ) : (
+            <select
+              value={projectKeys["llm"] || ""}
+              onChange={async (e) => {
+                const v = e.target.value;
+                const newKeys = { ...projectKeys, llm: v };
+                setProjectKeys(newKeys);
+                try {
+                  await Projects.update(projectId, { default_model_keys: newKeys });
+                  setLlmSaved("global");
+                  setTimeout(() => setLlmSaved(""), 2000);
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : String(err));
+                }
+              }}
+              style={{ width: "100%", padding: 6, background: "#171717", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 4, fontSize: 12 }}
+            >
+              <option value="">-- 默认使用 mock --</option>
+              {llmProviders.map((p) => (
+                <option key={p.key} value={p.key}>
+                  {p.model} ({p.vendor}){p.cost_rmb > 0 ? ` ¥${p.cost_rmb}/次` : " 免费"}
+                </option>
+              ))}
+            </select>
+          )}
+          {llmSaved === "global" && <div style={{ fontSize: 11, color: "#10b981", marginTop: 4 }}>✓ 全局默认已保存</div>}
+          {(projectKeys["llm"] === "llm:mock:mock-chat" || !projectKeys["llm"]) && (
+            <div style={{ fontSize: 11, color: "#f59e0b", marginTop: 4 }}>⚠ 未配真 LLM，Stage 0/0.5/2/4/8 将用 mock（假数据）</div>
+          )}
+          <div style={{ fontSize: 11, color: "#525252", marginTop: 6, lineHeight: 1.5 }}>展开各 LLM Stage 可单独配置模型。Stage 级别优先于全局默认。</div>
+          <button onClick={() => setShowModelConfig(false)} style={{ marginTop: 6, padding: "4px 10px", background: "transparent", border: "1px solid #404040", color: "#a3a3a3", borderRadius: 3, fontSize: 11 }}>收起</button>
+        </div>
+      )}
+
       {/* Source text input for Stage 0 */}
       {showSourceInput && (
         <div style={{ padding: "12px 16px", borderBottom: "1px solid #262626", background: "#0f0f0f" }}>
@@ -153,7 +218,30 @@ export default function WorkflowPanel({ projectId, onClose }: Props) {
             placeholder="粘贴小说原文... Stage 0 会用 LLM 拆分为分集剧本"
             style={{ width: "100%", padding: 8, background: "#171717", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 4, fontSize: 12, fontFamily: "monospace", resize: "vertical" }}
           />
-          <button onClick={() => setShowSourceInput(false)} style={{ marginTop: 4, padding: "4px 10px", background: "transparent", border: "1px solid #404040", color: "#a3a3a3", borderRadius: 3, fontSize: 11 }}>收起</button>
+          <div style={{ display: "flex", gap: 8, marginTop: 4, alignItems: "center" }}>
+            <button onClick={() => setShowSourceInput(false)} style={{ padding: "4px 10px", background: "transparent", border: "1px solid #404040", color: "#a3a3a3", borderRadius: 3, fontSize: 11 }}>收起</button>
+            <label style={{ padding: "4px 10px", background: "transparent", border: "1px solid #404040", color: "#a3a3a3", borderRadius: 3, fontSize: 11, cursor: "pointer", display: "inline-block" }}>
+              📂 导入文件
+              <input
+                type="file"
+                accept=".md,.txt"
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    const text = String(reader.result || "");
+                    setSourceText(text);
+                    setFileName(file.name);
+                  };
+                  reader.readAsText(file, "utf-8");
+                  e.target.value = "";
+                }}
+              />
+            </label>
+            {fileName && <span style={{ fontSize: 10, color: "#525252" }}>已导入: {fileName}</span>}
+          </div>
         </div>
       )}
 
@@ -180,6 +268,29 @@ export default function WorkflowPanel({ projectId, onClose }: Props) {
           }}
         >
           📝 输入
+        </button>
+        <button
+          onClick={async () => {
+            setShowModelConfig((s) => !s);
+            if (!llmProviders.length) {
+              setLlmLoading(true);
+              try {
+                const resp = await Providers.list();
+                const llms = resp.providers.filter((p) => p.type === "llm");
+                setLlmProviders(llms);
+              } catch (e) {
+                setError(e instanceof Error ? e.message : String(e));
+              } finally {
+                setLlmLoading(false);
+              }
+            }
+          }}
+          style={{
+            padding: "8px 12px", background: showModelConfig ? "#262626" : "transparent",
+            border: "1px solid #404040", color: "#a3a3a3", borderRadius: 4, fontSize: 12,
+          }}
+        >
+          ⚙️ 模型
         </button>
       </div>
 
@@ -287,6 +398,26 @@ export default function WorkflowPanel({ projectId, onClose }: Props) {
                     {run.finished_at && <div>完成: {new Date(run.finished_at).toLocaleString("zh-CN")}</div>}
                     {run.error && <div style={{ color: "#fca5a5" }}>错误: {run.error}</div>}
 
+                    {/* Per-stage LLM model selector */}
+                    {LLM_STAGES.includes(stageId) && (
+                      <div style={{ marginTop: 6, padding: 6, background: "#171717", borderRadius: 4 }}>
+                        <label style={{ color: "#9ca3af", display: "block", marginBottom: 4 }}>本阶段 LLM 模型</label>
+                        <select
+                          value={projectKeys[stageId] || ""}
+                          onChange={(e) => setStageModel(stageId, e.target.value)}
+                          style={{ width: "100%", padding: 4, background: "#0a0a0a", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 3, fontSize: 11 }}
+                        >
+                          <option value="">跟随全局默认 ({projectKeys["llm"] || "mock"})</option>
+                          {llmProviders.map((p) => (
+                            <option key={p.key} value={p.key}>
+                              {p.model} ({p.vendor}){p.cost_rmb > 0 ? ` ¥${p.cost_rmb}/次` : " 免费"}
+                            </option>
+                          ))}
+                        </select>
+                        {llmSaved === stageId && <span style={{ color: "#10b981", marginLeft: 4 }}>✓ 已保存</span>}
+                      </div>
+                    )}
+
                     {/* Gate details */}
                     {run.gate_json && (() => {
                       try {
@@ -321,7 +452,26 @@ export default function WorkflowPanel({ projectId, onClose }: Props) {
                 {/* Expanded idle stage — show description */}
                 {isExpanded && !run && (
                   <div style={{ padding: "8px 16px 12px 52px", background: "#0f0f0f", fontSize: 11, color: "#525252" }}>
-                    {meta.desc}。点击 ▶ 执行此阶段。
+                    <div style={{ marginBottom: 6 }}>{meta.desc}。点击 ▶ 执行此阶段。</div>
+                    {/* Per-stage LLM model selector for idle LLM stages */}
+                    {LLM_STAGES.includes(stageId) && (
+                      <div style={{ padding: 6, background: "#171717", borderRadius: 4 }}>
+                        <label style={{ color: "#9ca3af", display: "block", marginBottom: 4 }}>本阶段 LLM 模型</label>
+                        <select
+                          value={projectKeys[stageId] || ""}
+                          onChange={(e) => setStageModel(stageId, e.target.value)}
+                          style={{ width: "100%", padding: 4, background: "#0a0a0a", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 3, fontSize: 11 }}
+                        >
+                          <option value="">跟随全局默认 ({projectKeys["llm"] || "mock"})</option>
+                          {llmProviders.map((p) => (
+                            <option key={p.key} value={p.key}>
+                              {p.model} ({p.vendor}){p.cost_rmb > 0 ? ` ¥${p.cost_rmb}/次` : " 免费"}
+                            </option>
+                          ))}
+                        </select>
+                        {llmSaved === stageId && <span style={{ color: "#10b981", marginLeft: 4 }}>✓ 已保存</span>}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

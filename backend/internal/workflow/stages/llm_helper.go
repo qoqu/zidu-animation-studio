@@ -51,15 +51,43 @@ var llmFallbackChain = []string{
 }
 
 // callLLMWithFallback is the shared LLM caller used by all
-// three LLM-driven stages (Stage 0 / 0.5 / 2). It walks the
-// 7-model chain; if all dashscope models fail, it falls
-// through to the mock provider so the stage can still emit
-// a structured response. Returns (modelName, text, nil) on
-// success. modelName starts with "mock:" if the result came
-// from the mock fallback (the gate flags this so the user
-// sees the run is degraded).
-func callLLMWithFallback(ctx context.Context, systemPrompt, userPrompt string) (string, string, error) {
+// LLM-driven stages (Stage 0 / 0.5 / 2 / 4 / 8). It first
+// checks projectKeys for a stage-specific or "llm" override,
+// then walks the 7-model fallback chain; if all dashscope
+// models fail, it falls through to the mock provider so the
+// stage can still emit a structured response. Returns
+// (modelName, text, nil) on success. modelName starts with
+// "mock:" if the result came from the mock fallback (the gate
+// flags this so the user sees the run is degraded).
+func callLLMWithFallback(ctx context.Context, systemPrompt, userPrompt string, projectKeys map[string]string, stageID string) (string, string, error) {
 	reg := provider.Default()
+
+	// 1. Check project-level override for this specific stage
+	//    Keys tried: stageID (e.g. "stage_0"), then "llm" (generic)
+	for _, k := range []string{stageID, "llm"} {
+		if v, ok := projectKeys[k]; ok && v != "" {
+			p, err := reg.Get(v)
+			if err != nil {
+				continue
+			}
+			resp, err := p.Generate(ctx, provider.GenerationRequest{
+				Prompt: userPrompt,
+				Extra: map[string]interface{}{
+					"system":          systemPrompt,
+					"response_format": "json_object",
+					"max_tokens":      4096,
+					"temperature":     0.3,
+				},
+			})
+			if err != nil {
+				continue
+			}
+			text, _ := resp.RawMeta["text"].(string)
+			if text != "" {
+				return p.Model(), text, nil
+			}
+		}
+	}
 	var lastErr error
 	for _, modelName := range llmFallbackChain {
 		for attempt := 0; attempt < 2; attempt++ {

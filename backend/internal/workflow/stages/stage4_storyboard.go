@@ -128,7 +128,7 @@ func (s *stage4Storyboard) Execute(ctx context.Context, input workflow.StageInpu
 			fmt.Fprintf(&userPrompt, "  [%s] %s\n", label, text)
 		}
 
-		model, raw, err := callLLMWithFallback(ctx, stage4SystemPrompt, userPrompt.String())
+		model, raw, err := callLLMWithFallback(ctx, stage4SystemPrompt, userPrompt.String(), input.ProjectKeys, string(workflow.Stage4Storyboard))
 		if err != nil {
 			return workflow.StageOutput{}, fmt.Errorf("stage4 ep%d LLM: %w", epInt, err)
 		}

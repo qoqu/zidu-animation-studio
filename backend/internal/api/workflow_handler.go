@@ -17,16 +17,18 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"zidu-animation-studio-v5/backend/internal/project"
 	"zidu-animation-studio-v5/backend/internal/workflow"
 )
 
 type WorkflowHandler struct {
 	store    *workflow.Store
 	registry *workflow.Registry
+	projects *project.Store
 }
 
-func NewWorkflowHandler(store *workflow.Store, registry *workflow.Registry) *WorkflowHandler {
-	return &WorkflowHandler{store: store, registry: registry}
+func NewWorkflowHandler(store *workflow.Store, registry *workflow.Registry, projects *project.Store) *WorkflowHandler {
+	return &WorkflowHandler{store: store, registry: registry, projects: projects}
 }
 
 func (h *WorkflowHandler) Routes() http.Handler {
@@ -156,10 +158,21 @@ func (h *WorkflowHandler) runStage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Load project default_model_keys so stages can use
+	// project-level model overrides via the resolver.
+	var projectKeys map[string]string
+	if h.projects != nil {
+		proj, err := h.projects.Get(r.Context(), pid)
+		if err == nil && proj.DefaultModelKeys != nil {
+			projectKeys = proj.DefaultModelKeys
+		}
+	}
+
 	input := workflow.StageInput{
-		PID:      pid,
-		Params:   in.Params,
-		Upstream: upstream,
+		PID:         pid,
+		Params:      in.Params,
+		Upstream:    upstream,
+		ProjectKeys: projectKeys,
 	}
 	out, execErr := stage.Execute(r.Context(), input)
 	gate, _ := stage.Gate(input, out)
