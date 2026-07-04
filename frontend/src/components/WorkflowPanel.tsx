@@ -37,6 +37,12 @@ export default function WorkflowPanel({ projectId, onClose }: Props) {
   const [llmLoading, setLlmLoading] = useState(false);
   const [llmSaved, setLlmSaved] = useState("");
   const [projectKeys, setProjectKeys] = useState<Record<string, string>>({});
+  // Custom LLM input state
+  const [customLLMUrl, setCustomLLMUrl] = useState("");
+  const [customLLMKey, setCustomLLMKey] = useState("");
+  const [customLLMModel, setCustomLLMModel] = useState("");
+  const [customLLMTarget, setCustomLLMTarget] = useState<string>(""); // "llm" or stageId
+  const [showCustomLLMForm, setShowCustomLLMForm] = useState(false);
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Stages that need LLM model selection
@@ -85,6 +91,27 @@ export default function WorkflowPanel({ projectId, onClose }: Props) {
       await Projects.update(projectId, { default_model_keys: newKeys });
       setLlmSaved(stageId);
       setTimeout(() => setLlmSaved(""), 2000);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  // Save custom LLM config as base64-encoded key
+  const saveCustomLLM = async () => {
+    if (!customLLMUrl || !customLLMModel) return;
+    const payload = JSON.stringify({ api_url: customLLMUrl, api_key: customLLMKey, model: customLLMModel });
+    // base64 encode
+    const b64 = btoa(unescape(encodeURIComponent(payload)));
+    const key = `custom:llm:${b64}`;
+    const target = customLLMTarget || "llm";
+    const newKeys = { ...projectKeys, [target]: key };
+    setProjectKeys(newKeys);
+    try {
+      await Projects.update(projectId, { default_model_keys: newKeys });
+      setLlmSaved(target);
+      setTimeout(() => setLlmSaved(""), 2000);
+      setShowCustomLLMForm(false);
+      setCustomLLMUrl(""); setCustomLLMKey(""); setCustomLLMModel(""); setCustomLLMTarget("");
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -202,6 +229,62 @@ export default function WorkflowPanel({ projectId, onClose }: Props) {
           {(projectKeys["llm"] === "llm:mock:mock-chat" || !projectKeys["llm"]) && (
             <div style={{ fontSize: 11, color: "#f59e0b", marginTop: 4 }}>⚠ 未配真 LLM，Stage 0/0.5/2/4/8 将用 mock（假数据）</div>
           )}
+          {/* Custom LLM config */}
+          <div style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid #1a1a1a" }}>
+            {showCustomLLMForm ? (
+              <div>
+                <label style={{ fontSize: 11, color: "#9ca3af", display: "block", marginBottom: 4 }}>
+                  自定义 LLM (OpenAI兼容接口)
+                </label>
+                <select
+                  value={customLLMTarget}
+                  onChange={(e) => setCustomLLMTarget(e.target.value)}
+                  style={{ width: "100%", padding: 4, background: "#171717", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 3, fontSize: 11, marginBottom: 4 }}
+                >
+                  <option value="llm">应用子：全局默认</option>
+                  {LLM_STAGES.map((s) => (
+                    <option key={s} value={s}>应用子：{STAGE_META[s]?.label}</option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={customLLMUrl}
+                  onChange={(e) => setCustomLLMUrl(e.target.value)}
+                  placeholder="API URL (如 https://api.openai.com/v1/chat/completions)"
+                  style={{ width: "100%", padding: 6, background: "#171717", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 3, fontSize: 11, marginBottom: 4, boxSizing: "border-box" }}
+                />
+                <input
+                  type="text"
+                  value={customLLMKey}
+                  onChange={(e) => setCustomLLMKey(e.target.value)}
+                  placeholder="API Key (可选)"
+                  style={{ width: "100%", padding: 6, background: "#171717", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 3, fontSize: 11, marginBottom: 4, boxSizing: "border-box" }}
+                />
+                <input
+                  type="text"
+                  value={customLLMModel}
+                  onChange={(e) => setCustomLLMModel(e.target.value)}
+                  placeholder="模型名 (如 gpt-4o / deepseek-chat / claude-3-5-sonnet)"
+                  style={{ width: "100%", padding: 6, background: "#171717", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 3, fontSize: 11, marginBottom: 6, boxSizing: "border-box" }}
+                />
+                <div style={{ display: "flex", gap: 4 }}>
+                  <button
+                    onClick={saveCustomLLM}
+                    disabled={!customLLMUrl || !customLLMModel}
+                    style={{ padding: "4px 10px", background: (!customLLMUrl || !customLLMModel) ? "#1a1a1a" : "#1e40af", border: "none", color: "white", borderRadius: 3, fontSize: 11, cursor: (!customLLMUrl || !customLLMModel) ? "not-allowed" : "pointer" }}
+                  >保存</button>
+                  <button onClick={() => { setShowCustomLLMForm(false); setCustomLLMUrl(""); setCustomLLMKey(""); setCustomLLMModel(""); setCustomLLMTarget(""); }} style={{ padding: "4px 10px", background: "transparent", border: "1px solid #404040", color: "#a3a3a3", borderRadius: 3, fontSize: 11 }}>取消</button>
+                </div>
+              </div>
+            ) : (
+              <button onClick={() => setShowCustomLLMForm(true)} style={{ padding: "4px 10px", background: "transparent", border: "1px solid #404040", color: "#a3a3a3", borderRadius: 3, fontSize: 11, cursor: "pointer" }}>
+                + 添加自定义 LLM
+              </button>
+            )}
+            {Object.entries(projectKeys).filter(([, v]) => v.startsWith("custom:llm:")).length > 0 && (
+              <div style={{ fontSize: 11, color: "#10b981", marginTop: 4 }}>✓ 已配置自定义 LLM</div>
+            )}
+          </div>
           <div style={{ fontSize: 11, color: "#525252", marginTop: 6, lineHeight: 1.5 }}>展开各 LLM Stage 可单独配置模型。Stage 级别优先于全局默认。</div>
           <button onClick={() => setShowModelConfig(false)} style={{ marginTop: 6, padding: "4px 10px", background: "transparent", border: "1px solid #404040", color: "#a3a3a3", borderRadius: 3, fontSize: 11 }}>收起</button>
         </div>
@@ -407,13 +490,16 @@ export default function WorkflowPanel({ projectId, onClose }: Props) {
                           onChange={(e) => setStageModel(stageId, e.target.value)}
                           style={{ width: "100%", padding: 4, background: "#0a0a0a", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 3, fontSize: 11 }}
                         >
-                          <option value="">跟随全局默认 ({projectKeys["llm"] || "mock"})</option>
+                          <option value="">跟随全局默认 ({projectKeys["llm"] ? (projectKeys["llm"].startsWith("custom:llm:") ? "自定义LLM" : projectKeys["llm"].split(":").pop()) : "mock"})</option>
                           {llmProviders.map((p) => (
                             <option key={p.key} value={p.key}>
                               {p.model} ({p.vendor}){p.cost_rmb > 0 ? ` ¥${p.cost_rmb}/次` : " 免费"}
                             </option>
                           ))}
                         </select>
+                        {projectKeys[stageId]?.startsWith("custom:llm:") && (
+                          <div style={{ fontSize: 10, color: "#10b981", marginTop: 2 }}>✓ 使用自定义 LLM</div>
+                        )}
                         {llmSaved === stageId && <span style={{ color: "#10b981", marginLeft: 4 }}>✓ 已保存</span>}
                       </div>
                     )}
@@ -462,13 +548,16 @@ export default function WorkflowPanel({ projectId, onClose }: Props) {
                           onChange={(e) => setStageModel(stageId, e.target.value)}
                           style={{ width: "100%", padding: 4, background: "#0a0a0a", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 3, fontSize: 11 }}
                         >
-                          <option value="">跟随全局默认 ({projectKeys["llm"] || "mock"})</option>
+                          <option value="">跟随全局默认 ({projectKeys["llm"] ? (projectKeys["llm"].startsWith("custom:llm:") ? "自定义LLM" : projectKeys["llm"].split(":").pop()) : "mock"})</option>
                           {llmProviders.map((p) => (
                             <option key={p.key} value={p.key}>
                               {p.model} ({p.vendor}){p.cost_rmb > 0 ? ` ¥${p.cost_rmb}/次` : " 免费"}
                             </option>
                           ))}
                         </select>
+                        {projectKeys[stageId]?.startsWith("custom:llm:") && (
+                          <div style={{ fontSize: 10, color: "#10b981", marginTop: 2 }}>✓ 使用自定义 LLM</div>
+                        )}
                         {llmSaved === stageId && <span style={{ color: "#10b981", marginLeft: 4 }}>✓ 已保存</span>}
                       </div>
                     )}

@@ -201,6 +201,16 @@ func (s *stage0Script) Gate(input workflow.StageInput, output workflow.StageOutp
 		{Name: "hook_per_episode", Weight: 15, Passed: false, Message: "some episodes missing hook"},
 	}
 	segs, _ := output.Data["segments"].([]map[string]interface{})
+	if segs == nil {
+		// Try []interface{} (JSON round-trip case)
+		if rawSegs, ok := output.Data["segments"].([]interface{}); ok {
+			for _, rs := range rawSegs {
+				if sm, ok := rs.(map[string]interface{}); ok {
+					segs = append(segs, sm)
+				}
+			}
+		}
+	}
 	checks[0].Passed = len(segs) > 0
 	if checks[0].Passed {
 		checks[0].Message = fmt.Sprintf("%d segments", len(segs))
@@ -214,8 +224,11 @@ func (s *stage0Script) Gate(input workflow.StageInput, output workflow.StageOutp
 		if strings.TrimSpace(t) != "" {
 			nonEmpty++
 		}
-		if c, ok := seg["char_count"].(int); ok {
+		switch c := seg["char_count"].(type) {
+		case int:
 			totalChars += c
+		case float64:
+			totalChars += int(c)
 		}
 		if cp, _ := seg["climax_point"].(string); strings.TrimSpace(cp) != "" {
 			climaxOK++

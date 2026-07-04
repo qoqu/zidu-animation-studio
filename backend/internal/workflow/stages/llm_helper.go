@@ -2,6 +2,8 @@ package stages
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -64,28 +66,44 @@ func callLLMWithFallback(ctx context.Context, systemPrompt, userPrompt string, p
 
 	// 1. Check project-level override for this specific stage
 	//    Keys tried: stageID (e.g. "stage_0"), then "llm" (generic)
+	//    Supports two key formats:
+	//    - Registry key: "llm:dashscope:qwen3.7-plus" (looked up in registry)
+	//    - Custom key:   "custom:llm:{base64(json)}" (dynamic, not in registry)
 	for _, k := range []string{stageID, "llm"} {
-		if v, ok := projectKeys[k]; ok && v != "" {
-			p, err := reg.Get(v)
+		v, ok := projectKeys[k]
+		if !ok || v == "" {
+			continue
+		}
+
+		var p provider.Provider
+		if strings.HasPrefix(v, "custom:llm:") {
+			p = parseCustomLLMKey(v)
+			if p == nil {
+				continue
+			}
+		} else {
+			var err error
+			p, err = reg.Get(v)
 			if err != nil {
 				continue
 			}
-			resp, err := p.Generate(ctx, provider.GenerationRequest{
-				Prompt: userPrompt,
-				Extra: map[string]interface{}{
-					"system":          systemPrompt,
-					"response_format": "json_object",
-					"max_tokens":      4096,
-					"temperature":     0.3,
-				},
-			})
-			if err != nil {
-				continue
-			}
-			text, _ := resp.RawMeta["text"].(string)
-			if text != "" {
-				return p.Model(), text, nil
-			}
+		}
+
+		resp, err := p.Generate(ctx, provider.GenerationRequest{
+			Prompt: userPrompt,
+			Extra: map[string]interface{}{
+				"system":          systemPrompt,
+				"response_format": "json_object",
+				"max_tokens":      4096,
+				"temperature":     0.3,
+			},
+		})
+		if err != nil {
+			continue
+		}
+		text, _ := resp.RawMeta["text"].(string)
+		if text != "" {
+			return p.Model(), text, nil
 		}
 	}
 	var lastErr error
@@ -145,4 +163,39 @@ func callLLMWithFallback(ctx context.Context, systemPrompt, userPrompt string, p
 		}
 	}
 	return "", "", fmt.Errorf("all %d models + mock failed: %w", len(llmFallbackChain), lastErr)
+}
+
+// parseCustomLLMKey decodes a "custom:llm:{base64(json)}" key into a
+// custom HTTP provider configured for LLM chat. The JSON payload has
+// fields: api_url, api_key, model. This lets users configure any
+// OpenAI-compatible LLM endpoint from the frontend without registering
+// a new provider in the backend.
+func parseCustomLLMKey(key string) provider.Provider {
+	// Format: custom:llm:{base64(json)}
+	parts := strings.SplitN(key, ":", 3)
+	if len(parts) < 3 || parts[0] != "custom" || parts[1] != "llm" {
+		return nil
+	}
+	jsonBytes, err := base64.StdEncoding.DecodeString(parts[2])
+	if err != nil {
+		return nil
+	}
+	var cfg struct {
+		APIURL string `json:"api_url"`
+		APIKey string `json:"api_key"`
+		Model  string `json:"model"`
+	}
+	if err := json.Unmarshal(jsonBytes, &cfg); err != nil {
+		return nil
+	}
+	if cfg.APIURL == "" || cfg.Model == "" {
+		return nil
+	}
+	return provider.NewCustomHTTP(provider.CustomHTTPConfig{
+		APIURL:       cfg.APIURL,
+		APIKey:       cfg.APIKey,
+		Model:        cfg.Model,
+		RequestMode:  "llm_chat",
+		TypeOverride: provider.TypeLLM,
+	})
 }

@@ -40,13 +40,14 @@ type CustomHTTPConfig struct {
 	APIURL             string
 	APIKey             string
 	Model              string
-	RequestMode        string // image_generation | video_task | agnes_image_generation | agnes_video_task | ai666_video_task
+	RequestMode        string // image_generation | video_task | agnes_image_generation | agnes_video_task | ai666_video_task | llm_chat
 	Quality            string // e.g. "1024x1024" or "720p"
 	Ratio              string // e.g. "16:9"
 	ExtraJSON          string // raw JSON string merged into request body
 	SeedanceInputMode  string // "reference" | "first_last" (video only)
 	ReferenceImages    []string
 	Prompt             string
+	TypeOverride       ProviderType // TypeImage for image/video modes, TypeLLM for llm_chat. If empty, auto-detected.
 }
 
 // customHTTPProvider implements the Provider interface for dynamic
@@ -60,20 +61,34 @@ type customHTTPProvider struct {
 // The caller is expected to call Generate exactly once; the provider
 // is not safe for reuse after Close.
 func NewCustomHTTP(cfg CustomHTTPConfig) Provider {
+	// Auto-detect type from request mode if not set
+	if cfg.TypeOverride == "" {
+		if cfg.RequestMode == "llm_chat" {
+			cfg.TypeOverride = TypeLLM
+		} else {
+			cfg.TypeOverride = TypeImage
+		}
+	}
 	return &customHTTPProvider{
 		cfg: cfg,
 		cli: &http.Client{Timeout: 4 * time.Minute},
 	}
 }
 
-func (c *customHTTPProvider) Name() string         { return "custom:http:" + c.cfg.Model }
-func (c *customHTTPProvider) Type() ProviderType   { return TypeImage }
-func (c *customHTTPProvider) Vendor() string       { return "custom" }
-func (c *customHTTPProvider) Model() string        { return c.cfg.Model }
+func (c *customHTTPProvider) Name() string       { return "custom:http:" + c.cfg.Model }
+func (c *customHTTPProvider) Type() ProviderType { return c.cfg.TypeOverride }
+func (c *customHTTPProvider) Vendor() string     { return "custom" }
+func (c *customHTTPProvider) Model() string      { return c.cfg.Model }
 func (c *customHTTPProvider) Capabilities() []Capability {
+	if c.cfg.TypeOverride == TypeLLM {
+		return []Capability{CapChat}
+	}
 	return []Capability{CapText2Image}
 }
 func (c *customHTTPProvider) HasCapability(cap Capability) bool {
+	if c.cfg.TypeOverride == TypeLLM {
+		return cap == CapChat
+	}
 	return cap == CapText2Image || cap == CapI2V
 }
 func (c *customHTTPProvider) HealthCheck(ctx context.Context) error { return nil }
@@ -99,6 +114,8 @@ func (c *customHTTPProvider) Generate(ctx context.Context, req GenerationRequest
 	var err error
 
 	switch c.cfg.RequestMode {
+	case "llm_chat":
+		resp, err = c.doLLMChat(ctx, prompt, req.Extra)
 	case "image_generation":
 		resp, err = c.doImageGeneration(ctx, prompt, refImgs)
 	case "agnes_image_generation":
@@ -522,4 +539,114 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n] + "..."
+}
+
+// doLLMChat handles OpenAI-compatible /v1/chat/completions endpoint.
+// Supports system + user messages, JSON mode, temperature, max_tokens.
+// The response text is returned in RawMeta["text"].
+func (c *customHTTPProvider) doLLMChat(ctx context.Context, prompt string, extra map[string]interface{}) (GenerationResponse, error) {
+	// Build request body — OpenAI chat completions format
+	messages := []interface{}{}
+
+	// System message from extra (set by llm_helper.go)
+	systemMsg := ""
+	if s, ok := extra["system"].(string); ok {
+		systemMsg = s
+	}
+	if systemMsg != "" {
+		messages = append(messages, map[string]interface{}{
+			"role":    "system",
+			"content": systemMsg,
+		})
+	}
+	messages = append(messages, map[string]interface{}{
+		"role":    "user",
+		"content": prompt,
+	})
+
+	body := map[string]interface{}{
+		"model":    c.cfg.Model,
+		"messages": messages,
+	}
+
+	// Merge knobs from req.Extra (response_format, max_tokens, temperature, etc.)
+	for k, v := range extra {
+		if k == "system" {
+			continue
+		}
+		body[k] = v
+	}
+
+	// Also merge config ExtraJSON for any additional overrides
+	if c.cfg.ExtraJSON != "" {
+		var cfgExtra map[string]interface{}
+		if json.Unmarshal([]byte(c.cfg.ExtraJSON), &cfgExtra) == nil {
+			delete(cfgExtra, "system")
+			for k, v := range cfgExtra {
+				body[k] = v
+			}
+		}
+	}
+
+	bodyBytes, _ := json.Marshal(body)
+
+	httpReq, err := http.NewRequestWithContext(ctx, "POST", c.cfg.APIURL, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return GenerationResponse{}, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	if c.cfg.APIKey != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
+	}
+
+	httpResp, err := c.cli.Do(httpReq)
+	if err != nil {
+		return GenerationResponse{}, fmt.Errorf("%w: %v", ErrUpstream, err)
+	}
+	defer httpResp.Body.Close()
+
+	raw, _ := io.ReadAll(httpResp.Body)
+	if httpResp.StatusCode >= 400 {
+		return GenerationResponse{}, fmt.Errorf("%w: status=%d body=%s", ErrUpstream, httpResp.StatusCode, truncate(string(raw), 500))
+	}
+
+	// Parse OpenAI-compatible response:
+	// {choices: [{message: {content: "..."}}], usage: {...}}
+	var resp struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+		Usage struct {
+			TotalTokens int `json:"total_tokens"`
+		} `json:"usage"`
+		Error *struct {
+			Message string `json:"message"`
+			Type    string `json:"type"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return GenerationResponse{}, fmt.Errorf("%w: unmarshal: %v body=%s", ErrUpstream, err, truncate(string(raw), 200))
+	}
+	if resp.Error != nil {
+		return GenerationResponse{}, fmt.Errorf("%w: %s", ErrUpstream, resp.Error.Message)
+	}
+	if len(resp.Choices) == 0 {
+		return GenerationResponse{}, fmt.Errorf("%w: empty choices array", ErrUpstream)
+	}
+
+	text := resp.Choices[0].Message.Content
+	if text == "" {
+		return GenerationResponse{}, fmt.Errorf("%w: empty content in response", ErrUpstream)
+	}
+
+	return GenerationResponse{
+		Outputs: []Output{},
+		RawMeta: map[string]interface{}{
+			"text":         text,
+			"model":        c.cfg.Model,
+			"total_tokens": resp.Usage.TotalTokens,
+		},
+	}, nil
 }
