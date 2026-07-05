@@ -592,7 +592,14 @@ func runGenerateViaStages(ctx context.Context, n *node.Node, nodeStore *node.Sto
 		return
 	}
 	if !gate.Pass {
-		markStageTaskFailed(taskID, "gate failed: score="+fmt.Sprintf("%.0f", gate.Score))
+		// Build detailed gate failure message so the user can see which checks failed.
+		failedNames := []string{}
+		for _, c := range gate.Details {
+			if !c.Passed {
+				failedNames = append(failedNames, c.Name+"("+c.Message+")")
+			}
+		}
+		markStageTaskFailed(taskID, fmt.Sprintf("gate failed: score=%.0f failed=[%s]", gate.Score, strings.Join(failedNames, ",")))
 		return
 	}
 
@@ -754,7 +761,14 @@ func runOneStage(ctx context.Context, registry *workflow.Registry, sid workflow.
 	}
 	gate, _ := stage.Gate(input, out)
 	if !gate.Pass {
-		return workflow.StageOutput{}, fmt.Errorf("%s gate failed (score=%.0f)", sid, gate.Score)
+		failedNames := []string{}
+		for _, c := range gate.Details {
+			if !c.Passed {
+				failedNames = append(failedNames, c.Name+"("+c.Message+")")
+			}
+		}
+		msg := fmt.Sprintf("%s gate failed (score=%.0f failed=[%s])", sid, gate.Score, strings.Join(failedNames, ","))
+		return workflow.StageOutput{}, fmt.Errorf("%s", msg)
 	}
 	return out, nil
 }
