@@ -5,7 +5,7 @@
 // node.metadata.api_overrides = { apiUrl?, model?, size?, quality?, ratio?, extraJson? }
 // 后端 generate handler 读 metadata 合并预设 + 覆盖
 
-export type PresetMode = "image" | "video";
+export type PresetMode = "image" | "video" | "llm";
 
 export type AIPreset = {
   key: string;
@@ -709,6 +709,39 @@ export const AI_PRESETS: AIPreset[] = [
     qualityOptions: ["16:9", "9:16", "1:1"],
     ratioOptions: ["16:9", "9:16", "1:1"],
     extraJson: '{\n  "seconds": 5,\n  "reference_field": "input_reference"\n}',
+  },
+  // === LLM 预设 (Stage 0/0.5/2/4 真实 LLM 调用) ===
+  // 走 custom_http.go 的 doLLMChat: OpenAI 兼容 /v1/chat/completions
+  // system 消息由后端 llm_helper 注入, 这里只填 URL/Key/Model
+  {
+    key: "custom-llm",
+    name: "自定义 LLM (OpenAI 兼容)",
+    note: "完全自定义的 OpenAI 兼容 chat completions。填 URL、Key、Model。剧本/资产/分镜的真实 LLM 验证入口。",
+    mode: "llm",
+    requestMode: "llm_chat",
+    apiUrl: "",
+    model: "",
+    size: "",
+    quality: "",
+    ratio: "",
+    qualityOptions: [],
+    ratioOptions: [],
+    extraJson: '{\n  "response_format": "json_object",\n  "max_tokens": 4096,\n  "temperature": 0.3\n}',
+  },
+  {
+    key: "dashscope-llm",
+    name: "DashScope 兼容 LLM",
+    note: "阿里云 DashScope OpenAI 兼容接口 (https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions)。预设 url, 只需填 Key + Model。",
+    mode: "llm",
+    requestMode: "llm_chat",
+    apiUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+    model: "qwen-plus",
+    size: "",
+    quality: "",
+    ratio: "",
+    qualityOptions: [],
+    ratioOptions: [],
+    extraJson: '{\n  "response_format": "json_object",\n  "max_tokens": 4096,\n  "temperature": 0.3\n}',
   },
 ];
 

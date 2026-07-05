@@ -12,9 +12,8 @@
 
 "use client";
 
-import { useEffect, useState, useRef } from "react";
-import { useMemo } from "react";
-import { Providers, Generate, type ProviderInfo, type TaskInfo, type CanvasNode, type Connection, type Asset } from "../lib/api";
+import { useEffect, useMemo, useState, useRef } from "react";
+import { Providers, Generate, Projects, type ProviderInfo, type TaskInfo, type CanvasNode, type Connection, type Asset } from "../lib/api";
 import { AI_PRESETS, getPresetsByMode, getPresetByKey, getPresetsGroupedByVendor, type AIPreset } from "../lib/presets";
 
 type Props = {
@@ -22,6 +21,10 @@ type Props = {
   nodeType: string;       // 节点类型,用来过滤 provider (image/video/llm)
   nodeTitle: string;      // 节点标题,显示用
   defaultPrompt: string;  // 节点 metadata.prompt,生成时回填
+  // P1-UX-LLM-3: 项目 ID (用于 "保存到项目" 按钮持久化 LLM/Image/Video
+  // 配置到 project.default_model_keys,workflow runner 在生成时读取)。
+  // 没传时不显示 "保存到项目" 按钮,只在本节点生效。
+  projectId?: string;
   refNodes?: { id: string; title: string; type: string }[];  // P0-AI-3: 项目内可被 @引用的节点
   // P1-UX-2: reference-mode picker. We need the full canvas
   // graph (all nodes + connections + assets) to compute which
@@ -58,7 +61,7 @@ const FIELDS = [
   { key: "dialogue", label: "对话/旁白", placeholder: "本镜台词(留空=无)", type: "text" as const,  full: true  },
 ];
 
-export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt, refNodes = [], allNodes = [], allConnections = [], allAssets = [], onTaskStart, onClone, onClose }: Props) {
+export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt, projectId, refNodes = [], allNodes = [], allConnections = [], allAssets = [], onTaskStart, onClone, onClose }: Props) {
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [modelKey, setModelKey] = useState<string>("");
   const [prompt, setPrompt] = useState<string>(defaultPrompt);
@@ -91,12 +94,30 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
   const [quality, setQuality] = useState("");
   const [ratio, setRatio] = useState("");
   const [extraJson, setExtraJson] = useState("");
+  // P1-UX-LLM-3: 保存 LLM/Image/Video API 配置到 project.default_model_keys
+  // 让 workflow runner 生成时自动读到 (而不是节点临时传 params.api_preset)
+  const [savingToProject, setSavingToProject] = useState(false);
+  const [saveToProjectOk, setSaveToProjectOk] = useState(false);
+  const [saveToProjectErr, setSaveToProjectErr] = useState("");
 
-  // 节点 mode 决定显示 image 还是 video 预设
-  const presetMode = (TYPE_MAP[nodeType] || "image") as "image" | "video";
+  // 节点 mode 决定显示 image 还是 video 还是 llm 预设
+  const presetMode = (TYPE_MAP[nodeType] || "image") as "image" | "video" | "llm";
   const availablePresets = getPresetsByMode(presetMode);
   const groupedPresets = getPresetsGroupedByVendor();
   const currentPreset = presetKey ? getPresetByKey(presetKey) : undefined;
+
+  // P1-UX-fox fix: 手填 apiUrl+modelId 但 presetKey 为空时
+  // 隐式激活 "custom-llm" preset, 让后端走 custom_http 路径
+  // 而不是静默走 registry mock LLM
+  const effectivePresetKey = useMemo(
+    () => presetKey || ((apiUrl.trim() && modelId.trim()) ? "custom-llm" : ""),
+    [presetKey, apiUrl, modelId]
+  );
+  const effectivePreset = effectivePresetKey ? getPresetByKey(effectivePresetKey) : undefined;
+  const effectiveRequestMode = useMemo(
+    () => currentPreset?.requestMode || (effectivePresetKey === "custom-llm" ? "llm_chat" : undefined),
+    [currentPreset, effectivePresetKey]
+  );
 
   // 选预设时自动填入默认值
   function selectPreset(key: string) {
@@ -109,6 +130,60 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
       setRatio(p.ratio || "");
       setExtraJson(p.extraJson);
     }
+  }
+
+  // P1-UX-LLM-3: 把当前 4 字段配置序列化并写入 project.default_model_keys[mode]
+  // workflow runner 读 project.default_model_keys 自动调真实 LLM
+  // 支持 3 种 mode: image / video / llm
+  // 仅在 projectId 存在时可用
+  async function saveToProject() {
+    if (!projectId) {
+      setSaveToProjectErr("需要 projectId (page.tsx 没传)");
+      return;
+    }
+    if (!apiUrl && !effectivePresetKey) {
+      setSaveToProjectErr("API URL 和预设都为空,不知道要保存什么");
+      return;
+    }
+    setSavingToProject(true);
+    setSaveToProjectOk(false);
+    setSaveToProjectErr("");
+    try {
+      // 序列化: 4 字段 → JSON → base64 → custom:{mode}:{base64}
+      const cfg = {
+        api_url: apiUrl,
+        api_key: apiKey,
+        model: modelId,
+        // 额外传给 provider 的字段
+        ...(quality ? { quality, size: quality } : {}),
+        ...(ratio ? { ratio } : {}),
+        ...(extraJson ? { extra: safeParseJson(extraJson) } : {}),
+        ...(effectiveRequestMode ? { request_mode: effectiveRequestMode } : {}),
+        ...(effectivePresetKey ? { preset_key: effectivePresetKey } : {}),
+      };
+      const cfg_json = JSON.stringify(cfg);
+      // base64 在浏览器用 btoa (utf-8 需要先 encode)
+      const cfg_b64 = btoa(unescape(encodeURIComponent(cfg_json)));
+      const custom_key = `custom:${presetMode}:${cfg_b64}`;
+
+      // 调 Projects.update 写 default_model_keys[{presetMode}] = [custom_key]
+      // 后端: project.go Update 接受 default_model_keys
+      const updated = await Projects.update(projectId, {
+        default_model_keys: { [presetMode]: custom_key },
+      } as any);
+      console.log("[saveToProject] ok, project=", updated?.id, "stored key=", custom_key.slice(0, 60) + "...");
+      setSaveToProjectOk(true);
+    } catch (e: any) {
+      console.error("[saveToProject] err", e);
+      setSaveToProjectErr(String(e?.message || e));
+    } finally {
+      setSavingToProject(false);
+    }
+  }
+
+  // 解析 extra_json 字段,失败返回 {} (不阻断保存)
+  function safeParseJson(s: string): Record<string, unknown> {
+    try { return JSON.parse(s); } catch { return {}; }
   }
 
   // P0-AI-3: @引用 — 从 prompt 中提取所有 @N 并显示对应节点
@@ -248,15 +323,17 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
       // stage_2 抽资产 / stage_4 6 镜分镜)。
       // 后端会批量创建 character/scene/prop/storyboard 节点
       // + data_flow 边 + 写回 metadata.spawned_node_ids。
+      // effectivePresetKey/effectiveRequestMode 由 useMemo 算好:
+      // 手填 apiUrl+modelId 也走 custom_http
       const baseParams: Record<string, unknown> = {
-        api_preset: presetKey,
+        api_preset: effectivePresetKey,
         api_url: apiUrl,
         api_key: apiKey,
         model_id: modelId,
         quality,
         ratio,
         extra_json: extraJson,
-        request_mode: currentPreset?.requestMode,
+        request_mode: effectiveRequestMode,
         seedance_input_mode: currentPreset?.seedanceInputMode,
       };
       if (nodeType === "script" && sourceText.trim()) {
@@ -268,7 +345,8 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
         // P1-UX-2: 上游资产 ID 列表
         ref_assets: refAssetList.map((a) => a.id),
         // P1-UX-API: 节点级 API 设置 — 预设 + 覆盖
-        params: presetKey ? baseParams : undefined,
+        // effectivePresetKey 非空 OR (apiUrl+modelId 都填) 都走 custom_http
+        params: effectivePresetKey ? baseParams : undefined,
       });
       onTaskStart?.(t);
     } catch (e) {
@@ -618,7 +696,7 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
           }}
         >
           {showApiSettings ? "▼" : "▶"} API 设置 (预设 + 自定义)
-          {presetKey && <span style={{ color: "#fbbf24" }}>· {currentPreset?.name || presetKey}</span>}
+          {effectivePresetKey && <span style={{ color: "#fbbf24" }}>· {effectivePreset?.name || effectivePresetKey}</span>}
         </button>
         {showApiSettings && (
           <div style={{ marginTop: 6, padding: 8, background: "#0f0f17", borderRadius: 4, border: "1px solid #262626" }}>
@@ -724,6 +802,39 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
             <div style={{ fontSize: 10, color: "#737373", marginTop: 4 }}>
               💡 选预设后自动填入默认值,可覆盖任意字段。API Key 只存本地浏览器。
             </div>
+
+            {/* P1-UX-LLM-3: 保存到项目 — workflow runner 生成时读 project.default_model_keys */}
+            {projectId && (
+              <div style={{ marginTop: 8, padding: 6, background: "#1a1a2e", borderRadius: 3, border: "1px solid #4a3a8a" }}>
+                <div style={{ fontSize: 10, color: "#a78bfa", marginBottom: 4, fontWeight: 600 }}>
+                  💾 保存到项目 (持久化 LLM/Image/Video 配置)
+                </div>
+                <div style={{ fontSize: 10, color: "#737373", marginBottom: 6, lineHeight: 1.4 }}>
+                  点保存后,项目所有未来生成的节点都会自动用这个配置(不再依赖节点临时传参)。
+                  workflow runner 在 stage 0/0.5/2/4/8 生成时会读 project.default_model_keys。
+                </div>
+                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <button
+                    onClick={saveToProject}
+                    disabled={savingToProject}
+                    style={{
+                      background: savingToProject ? "#262626" : "#4a3a8a",
+                      color: "#fff",
+                      border: "none",
+                      borderRadius: 3,
+                      padding: "4px 10px",
+                      fontSize: 11,
+                      cursor: savingToProject ? "wait" : "pointer",
+                      fontWeight: 600,
+                    }}
+                  >
+                    {savingToProject ? "保存中..." : "💾 保存到项目"}
+                  </button>
+                  {saveToProjectOk && <span style={{ fontSize: 10, color: "#10b981" }}>✅ 已保存,下次生成自动生效</span>}
+                  {saveToProjectErr && <span style={{ fontSize: 10, color: "#f87171" }}>❌ {saveToProjectErr}</span>}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

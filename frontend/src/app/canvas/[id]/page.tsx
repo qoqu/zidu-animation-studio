@@ -810,6 +810,7 @@ export default function CanvasPage() {
             nodeType={selectedNode.type}
             nodeTitle={selectedNode.title}
             defaultPrompt={String(selectedNode.metadata.prompt ?? "")}
+            projectId={projectId}
               refNodes={nodes
                 .filter((n) => ["image", "video", "storyboard"].includes(n.type) && n.id !== selectedNode.id)
                 .sort((a, b) => a.id.localeCompare(b.id))
