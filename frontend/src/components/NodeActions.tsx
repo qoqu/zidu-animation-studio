@@ -62,6 +62,11 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [modelKey, setModelKey] = useState<string>("");
   const [prompt, setPrompt] = useState<string>(defaultPrompt);
+  // P1-UX-fox Step 3: 小说内容(script 节点专用)。后端 stage_0
+  // 走 params.source_text 启动 4 阶段流水线(stage_0 / 0_5 /
+  // 2 / 4),任务完成后自动批量创建 character/scene/prop/
+  // storyboard 节点 + data_flow 边。
+  const [sourceText, setSourceText] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
   const [providersErr, setProvidersErr] = useState<string>("");
   const [showFields, setShowFields] = useState(false);
@@ -237,23 +242,33 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
       const finalPrompt = fieldLines.length > 0
         ? `${prompt}\n\n--- 结构化字段 ---\n${fieldLines.join("\n")}`
         : prompt;
+      // P1-UX-fox Step 3: 拼 params。script 节点必须有 source_text,
+      // stage_0 走 params.source_text 启动整条 4 阶段流水线
+      // (stage_0 novel→segments / stage_05→episode_plan /
+      // stage_2 抽资产 / stage_4 6 镜分镜)。
+      // 后端会批量创建 character/scene/prop/storyboard 节点
+      // + data_flow 边 + 写回 metadata.spawned_node_ids。
+      const baseParams: Record<string, unknown> = {
+        api_preset: presetKey,
+        api_url: apiUrl,
+        api_key: apiKey,
+        model_id: modelId,
+        quality,
+        ratio,
+        extra_json: extraJson,
+        request_mode: currentPreset?.requestMode,
+        seedance_input_mode: currentPreset?.seedanceInputMode,
+      };
+      if (nodeType === "script" && sourceText.trim()) {
+        baseParams.source_text = sourceText.trim();
+      }
       const t = await Generate.start(nodeId, {
         model_key: modelKey,
         prompt: finalPrompt,
         // P1-UX-2: 上游资产 ID 列表
         ref_assets: refAssetList.map((a) => a.id),
         // P1-UX-API: 节点级 API 设置 — 预设 + 覆盖
-        params: presetKey ? {
-          api_preset: presetKey,
-          api_url: apiUrl,
-          api_key: apiKey,
-          model_id: modelId,
-          quality,
-          ratio,
-          extra_json: extraJson,
-          request_mode: currentPreset?.requestMode,
-          seedance_input_mode: currentPreset?.seedanceInputMode,
-        } : undefined,
+        params: presetKey ? baseParams : undefined,
       });
       onTaskStart?.(t);
     } catch (e) {
@@ -460,10 +475,44 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
         </div>
       )}
 
+      {/* P1-UX-fox Step 3: 小说内容大文本框(仅 script 节点显示)。
+         后端 stage_0 / stage_05 / stage_2 / stage_4 流水线以
+         params.source_text 作为唯一输入,缺失时
+         stage_0 会返回 "source_text required" 错误。
+         任务完成后 character/scene/prop/storyboard 节点会被
+         自动批量创建,前端通过 onTaskDone 回调刷新画布。 */}
+      {nodeType === "script" && (
+        <div style={{ marginBottom: 6 }}>
+          <label style={{ display: "block", fontSize: 10, color: "#a3a3a3", marginBottom: 2 }}>
+            📖 小说内容 (source_text) — 粘整本小说或一章均可
+          </label>
+          <textarea
+            value={sourceText}
+            onChange={(e) => setSourceText(e.target.value)}
+            placeholder="把小说文本粘到这里。后端会自动拆 6 段剧本 + 抽角色/场景/道具 + 生成 6 镜分镜,完成后画布会出现 N 个子节点..."
+            rows={6}
+            style={{
+              width: "100%",
+              padding: "6px 8px",
+              borderRadius: 4,
+              border: "1px solid #444",
+              background: "#0f0f17",
+              color: "#fff",
+              fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+              fontSize: 11,
+              resize: "vertical",
+            }}
+          />
+          <div style={{ fontSize: 10, color: "#737373", marginTop: 2 }}>
+            💡 跑完约 1-2 分钟(mac LLM mock),真实 LLM 看 prompt 长度。空 = 跳过整条 pipeline
+          </div>
+        </div>
+      )}
+
       <textarea
         value={prompt}
         onChange={(e) => setPrompt(e.target.value)}
-        placeholder="prompt (回车换行,空 = 节点默认)"
+        placeholder="prompt (回车换行,空 = 节点默认 — script 节点可留空,走 source_text 流水线)"
         rows={2}
         style={{
           width: "100%",

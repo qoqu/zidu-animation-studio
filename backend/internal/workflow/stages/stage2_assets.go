@@ -4,12 +4,21 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"regexp"
 	"strings"
 	"time"
 
 	"zidu-animation-studio-v5/backend/internal/workflow"
 )
+
+func mapKeys[M ~map[K]V, K comparable, V any](m M) []K {
+	out := make([]K, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}
 
 // Stage 2: project_spec + episode_plans -> asset_manifest.json.
 // B1 used regex + name-frequency heuristic; B1.1 uses 3 LLM
@@ -132,7 +141,21 @@ func (s *stage2Assets) Execute(ctx context.Context, input workflow.StageInput) (
 	// Stage 0.5 may write either `[]map[string]interface{}`
 	// (in-process) or `[]interface{}` (after engine JSON
 	// round-trip). Accept either.
+	up, hasUp := input.Upstream[workflow.Stage05Episode]
+	if !hasUp {
+		log.Printf("stage2 DEBUG: Stage05Episode missing from upstream; keys=%v", mapKeys(input.Upstream))
+	} else if !up.Success {
+		log.Printf("stage2 DEBUG: Stage05Episode upstream Success=false")
+	} else {
+		_, ok := up.Data["episode_plans"]
+		log.Printf("stage2 DEBUG: Stage05Episode upstream ok=%v, data keys=%v", ok, mapKeys(up.Data))
+	}
 	plans := extractSegmentsAsMapSlice(input.Upstream[workflow.Stage05Episode].Data["episode_plans"])
+	log.Printf("stage2 DEBUG: extracted %d plans", len(plans))
+	for i, p := range plans {
+		beatsRaw := extractBeatsAsMapSlice(p["beats"])
+		log.Printf("stage2 DEBUG:   plan[%d] keys=%v, beats=%d", i, mapKeys(p), len(beatsRaw))
+	}
 
 	// Build the full script text (all beats concatenated) for
 	// the LLM. v4 novel_to_source concatenates full chapters;
@@ -140,13 +163,7 @@ func (s *stage2Assets) Execute(ctx context.Context, input workflow.StageInput) (
 	// they're richer in nouns/props than the original prose).
 	var allText strings.Builder
 	for _, p := range plans {
-		beatsRaw, _ := p["beats"].([]interface{})
-		beats := make([]map[string]interface{}, 0, len(beatsRaw))
-		for _, b := range beatsRaw {
-			if bm, ok := b.(map[string]interface{}); ok {
-				beats = append(beats, bm)
-			}
-		}
+		beats := extractBeatsAsMapSlice(p["beats"])
 		for _, b := range beats {
 			if t, ok := b["text"].(string); ok {
 				allText.WriteString(t)
@@ -155,6 +172,7 @@ func (s *stage2Assets) Execute(ctx context.Context, input workflow.StageInput) (
 		}
 	}
 	text := allText.String()
+	log.Printf("stage2 DEBUG: built text length=%d", len(text))
 	if strings.TrimSpace(text) == "" {
 		return workflow.StageOutput{}, fmt.Errorf("%w: no episode_plans text to extract from", workflow.ErrInvalidInput)
 	}
@@ -201,11 +219,29 @@ func (s *stage2Assets) Execute(ctx context.Context, input workflow.StageInput) (
 
 	spec, _ := input.Upstream[workflow.Stage1Init].Data["project_spec"].(map[string]interface{})
 
+	// Convert []map[string]interface{} → []interface{} so
+	// the canvas spawner (which asserts .([]interface{}))
+	// can iterate. Without this, the assertion silently
+	// fails and the spawner creates 0 nodes even though
+	// stage 2 has data.
+	charsAny := make([]interface{}, len(characters))
+	for i, c := range characters {
+		charsAny[i] = c
+	}
+	scenesAny := make([]interface{}, len(scenes))
+	for i, sc := range scenes {
+		scenesAny[i] = sc
+	}
+	propsAny := make([]interface{}, len(props))
+	for i, p := range props {
+		propsAny[i] = p
+	}
+
 	manifest := map[string]interface{}{
 		"project_id":   input.PID,
-		"characters":   characters,
-		"scenes":       scenes,
-		"props":        props,
+		"characters":   charsAny,
+		"scenes":       scenesAny,
+		"props":        propsAny,
 		"total_assets": len(characters) + len(scenes) + len(props),
 		"created_at":   time.Now().UTC().Format(time.RFC3339),
 		"budget_rmb":   spec["budget_rmb"],

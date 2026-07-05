@@ -845,7 +845,13 @@ export default function CanvasPage() {
         {/* P0-AI-4: 右下角浮动任务面板 (SSE 实时进度) */}
         <TaskPanel
           activeTaskId={activeTaskId}
-          onTaskDone={() => { /* 完成后可触发资产列表刷新 */ }}
+          onTaskDone={() => {
+            // P1-UX-fox Step 3: 任务完成后(succeeded/failed 都触发)
+            // 重拉 nodes/connections/assets,把后端 batch-spawned 的
+            // character/scene/prop/storyboard 节点并入画布。
+            // 之前这里只有注释,画布看不到任何子节点 → "空壳"反馈。
+            load();
+          }}
           onClose={() => setActiveTaskId(null)}
         />
 

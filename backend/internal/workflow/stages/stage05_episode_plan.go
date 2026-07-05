@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
+	"reflect"
 	"strings"
 	"time"
 
@@ -29,40 +31,35 @@ type stage05EpisodePlan struct{}
 func NewStage05EpisodePlan() workflow.Stage { return new(stage05EpisodePlan) }
 
 func (s *stage05EpisodePlan) ID() workflow.StageID { return workflow.Stage05Episode }
-func (s *stage05EpisodePlan) DisplayName() string { return "集级大纲" }
+func (s *stage05EpisodePlan) DisplayName() string { return "闆嗙骇澶х翰" }
 func (s *stage05EpisodePlan) Description() string {
 	return "Turns Stage 0 segments into 3-act beat skeletons (setup/confrontation/climax) + emotion intensity 1-10. B1.1 uses qwen3.7-plus for narrative-aware beats; B1 used length-equal-split."
 }
 
-const stage05SystemPrompt = `你是小说→漫剧分集规划专家。请为每集设计三幕节拍骨架（setup/confrontation/climax），输出严格 JSON：
-
+const stage05SystemPrompt = `浣犳槸灏忚鈫掓极鍓у垎闆嗚鍒掍笓瀹躲€傝涓烘瘡闆嗚璁′笁骞曡妭鎷嶉鏋讹紙setup/confrontation/climax锛夛紝杈撳嚭涓ユ牸 JSON锛?
 {
   "episode_plans": [
     {
       "episode": 1,
-      "title": "第N章 章节名",
+      "title": "绗琋绔?绔犺妭鍚?,
       "beats": [
-        {"label": "setup",         "text": "开篇铺陈（20-60字）", "char_count": 35},
-        {"label": "confrontation", "text": "冲突对抗（20-60字）", "char_count": 42},
-        {"label": "climax",        "text": "高潮/钩子（20-60字）", "char_count": 38}
+        {"label": "setup",         "text": "寮€绡囬摵闄堬紙20-60瀛楋級", "char_count": 35},
+        {"label": "confrontation", "text": "鍐茬獊瀵规姉锛?0-60瀛楋級", "char_count": 42},
+        {"label": "climax",        "text": "楂樻疆/閽╁瓙锛?0-60瀛楋級", "char_count": 38}
       ],
       "emotion_intensity": 4,
-      "core_conflict": "本集核心矛盾的一句话（15-30字）"
+      "core_conflict": "鏈泦鏍稿績鐭涚浘鐨勪竴鍙ヨ瘽锛?5-30瀛楋級"
     }
   ],
   "total_episodes": 4
 }
 
-要求：
-1. 严格三幕：setup（铺陈角色/情境）→ confrontation（核心冲突爆发）→ climax（高潮或钩子落地）
-2. 每幕 text 字段用画面化语言描述（不是剧情复述），让画师/编剧能直接转镜头
-3. emotion_intensity 1-10 整数（10=最爽/最虐），单调上升是常见节奏但不必死板
-4. core_conflict 抓本集最核心的戏剧矛盾（不是环境描写）
-5. 严格按 JSON 输出，不要 markdown 包裹`
+瑕佹眰锛?1. 涓ユ牸涓夊箷锛歴etup锛堥摵闄堣鑹?鎯呭锛夆啋 confrontation锛堟牳蹇冨啿绐佺垎鍙戯級鈫?climax锛堥珮娼垨閽╁瓙钀藉湴锛?2. 姣忓箷 text 瀛楁鐢ㄧ敾闈㈠寲璇█鎻忚堪锛堜笉鏄墽鎯呭杩帮級锛岃鐢诲笀/缂栧墽鑳界洿鎺ヨ浆闀滃ご
+3. emotion_intensity 1-10 鏁存暟锛?0=鏈€鐖?鏈€铏愶級锛屽崟璋冧笂鍗囨槸甯歌鑺傚浣嗕笉蹇呮鏉?4. core_conflict 鎶撴湰闆嗘渶鏍稿績鐨勬垙鍓х煕鐩撅紙涓嶆槸鐜鎻忓啓锛?5. 涓ユ牸鎸?JSON 杈撳嚭锛屼笉瑕?markdown 鍖呰９`
 
 func callStage05LLM(ctx context.Context, segmentsJSON string, projectKeys map[string]string) (string, string, error) {
 	return callLLMWithFallback(ctx, stage05SystemPrompt,
-		"小说分集原文：\n\n"+segmentsJSON, projectKeys, string(workflow.Stage05Episode))
+		"灏忚鍒嗛泦鍘熸枃锛歕n\n"+segmentsJSON, projectKeys, string(workflow.Stage05Episode))
 }
 
 func parseStage05JSON(raw string) (map[string]interface{}, error) {
@@ -132,8 +129,21 @@ func (s *stage05EpisodePlan) Execute(ctx context.Context, input workflow.StageIn
 	if err != nil {
 		return workflow.StageOutput{}, fmt.Errorf("stage05 LLM output: %w", err)
 	}
+	log.Printf("stage05 DEBUG: parseStage05JSON data keys=%v", mapKeys(data))
+	plansRawAny, plansOk := data["episode_plans"]
+	log.Printf("stage05 DEBUG: episode_plans type=%T, ok=%v", plansRawAny, plansOk)
+	if plansOk {
+		log.Printf("stage05 DEBUG: episode_plans len=%d", reflect.ValueOf(plansRawAny).Len())
+		if pr, ok := plansRawAny.([]interface{}); ok && len(pr) > 0 {
+			first, _ := pr[0].(map[string]interface{})
+			log.Printf("stage05 DEBUG: plan[0] keys=%v", mapKeys(first))
+			if beatsAny, hasB := first["beats"]; hasB {
+				log.Printf("stage05 DEBUG: plan[0].beats type=%T, len=%d", beatsAny, reflect.ValueOf(beatsAny).Len())
+			}
+		}
+	}
 
-	plansRaw, _ := data["episode_plans"].([]interface{})
+	plansRaw, _ := plansRawAny.([]interface{})
 	if len(plansRaw) == 0 {
 		return workflow.StageOutput{}, fmt.Errorf("stage05 LLM: no episode_plans in output")
 	}
@@ -289,7 +299,7 @@ func (s *stage05EpisodePlan) EstimateCost(input workflow.StageInput) (float64, e
 		return 0, nil
 	}
 	segs, _ := prev.Data["segments"].([]map[string]interface{})
-	// ~1500 chars × N episodes input, ~600 tokens × 3 beats × N output
+	// ~1500 chars 脳 N episodes input, ~600 tokens 脳 3 beats 脳 N output
 	eps := len(segs)
 	inTokens := float64(eps) * 1500 * 0.7
 	outTokens := float64(eps) * 3 * 600

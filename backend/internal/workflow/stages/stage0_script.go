@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -262,6 +263,11 @@ func (s *stage0Script) Gate(input workflow.StageInput, output workflow.StageOutp
 		} else {
 			pass = false
 		}
+	}
+	fmt.Fprintf(os.Stderr, "STAGE0_GATE: score=%.0f pass=%v segs=%d nonEmpty=%d totalChars=%d climaxOK=%d hookOK=%d\n",
+		float64(score), pass, len(segs), nonEmpty, totalChars, climaxOK, hookOK)
+	for _, c := range checks {
+		fmt.Fprintf(os.Stderr, "STAGE0_GATE:   check=%-22s weight=%-3d passed=%v msg=%s\n", c.Name, c.Weight, c.Passed, c.Message)
 	}
 	return workflow.GateResult{Pass: pass, Score: float64(score), Details: checks}, nil
 }

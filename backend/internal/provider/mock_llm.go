@@ -23,10 +23,18 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 	"time"
 )
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
 
 type mockLLM struct {
 	model string
@@ -272,6 +280,58 @@ func assetExtractMock(text, assetClass string) string {
 	return string(b)
 }
 
+// storyboardMock builds a 6-panel storyboard (one per
+// beat, 2-shot default) for stage 4. Matches the schema
+// parseStage4JSON expects: {"panels":[...]} with shot_index,
+// beat_index, shot_type, camera, action, dialogue, duration,
+// characters_present, scene_hint, notes. Pure mock data —
+// real LLM fills real prose based on the beat text.
+func storyboardMock(text string) string {
+	// Count the beats in the user prompt (lines starting
+	// with "  ["). Default to 3 if none found.
+	beatCount := 3
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "[") {
+			beatCount++
+		}
+	}
+	if beatCount > 6 {
+		beatCount = 6
+	}
+	if beatCount < 1 {
+		beatCount = 1
+	}
+	panels := make([]map[string]interface{}, 0, beatCount*2)
+	idx := 1
+	for b := 0; b < beatCount; b++ {
+		// 2 panels per beat (a setup + a beat close).
+		for k := 0; k < 2; k++ {
+			shotType := "establishing"
+			camera := "static"
+			if k == 1 {
+				shotType = "closeup"
+				camera = "push_in"
+			}
+			panels = append(panels, map[string]interface{}{
+				"shot_index":         idx,
+				"beat_index":         b,
+				"shot_type":          shotType,
+				"camera":             camera,
+				"action":             fmt.Sprintf("[mock] 第 %d 拍镜头 %d：交代 beat %d 的视觉", b+1, k+1, b+1),
+				"dialogue":           "",
+				"duration":           3,
+				"characters_present": []string{"[mock] 主角"},
+				"scene_hint":         "[mock] 玄冰宫论道台",
+				"notes":              "",
+			})
+			idx++
+		}
+	}
+	out := map[string]interface{}{"panels": panels}
+	b, _ := json.Marshal(out)
+	return string(b)
+}
+
 // Generate returns a deterministic canned response that
 // matches the calling stage's expected shape. Detected
 // from the system prompt keyword: "分集结构" → chapter
@@ -282,30 +342,58 @@ func (m *mockLLM) Generate(ctx context.Context, req GenerationRequest) (Generati
 	sys, _ := req.Extra["system"].(string)
 	prompt := extractUserPrompt(req.Prompt)
 
+	// Primary routing: stage_id injected by callLLMWithFallback.
+	// More reliable than the legacy Chinese-keyword matcher because
+	// stage system prompts are sometimes stored as GBK bytes.
+	stageID, _ := req.Extra["stage_id"].(string)
+
 	var text string
-	switch {
-	case strings.Contains(sys, "分集结构"):
+	switch stageID {
+	case "stage_0":
 		text = chapterSplitMock(prompt)
-	case strings.Contains(sys, "三幕节拍"):
+	case "stage_0_5":
 		text = episodePlanMock(prompt)
-	case strings.Contains(sys, "角色"):
+	case "stage_2_characters":
 		text = assetExtractMock(prompt, "characters")
-	case strings.Contains(sys, "场景"):
+	case "stage_2_scenes":
 		text = assetExtractMock(prompt, "scenes")
-	case strings.Contains(sys, "道具"):
+	case "stage_2_props":
 		text = assetExtractMock(prompt, "props")
+	case "stage_4":
+		text = storyboardMock(prompt)
 	default:
-		// Unknown system prompt — echo with a marker
-		echo := prompt
-		if len(echo) > 80 {
-			echo = echo[:80] + "..."
+		// Order matters: most-specific keyword first. The
+		// props system prompt contains "角色" (归属角色),
+		// so checking "角色" before "道具" makes every
+		// stage 2 call resolve to characters. Use the user
+		// prompt keyword (which has class-specific framing)
+		// rather than the system prompt.
+		combined := sys + "\n" + prompt
+		switch {
+		case strings.Contains(sys, "分集结构"):
+			text = chapterSplitMock(prompt)
+		case strings.Contains(sys, "三幕节拍"):
+			text = episodePlanMock(prompt)
+		case strings.Contains(combined, "道具"):
+			text = assetExtractMock(prompt, "props")
+		case strings.Contains(combined, "场景"):
+			text = assetExtractMock(prompt, "scenes")
+		case strings.Contains(combined, "角色"):
+			text = assetExtractMock(prompt, "characters")
 		}
-		text = fmt.Sprintf("[mock-%s] %s", m.model, echo)
-		if rf, ok := req.Extra["response_format"].(string); ok && rf == "json_object" {
-			text = fmt.Sprintf(`{"mock":true,"model":"%s","echo":%q}`, m.model, echo)
+		if text == "" {
+			echo := prompt
+			if len(echo) > 80 {
+				echo = echo[:80] + "..."
+			}
+			text = fmt.Sprintf("[mock-%s] %s", m.model, echo)
+			if rf, ok := req.Extra["response_format"].(string); ok && rf == "json_object" {
+				text = fmt.Sprintf(`{"mock":true,"model":"%s","echo":%q}`, m.model, echo)
+			}
 		}
 	}
 	text = strings.TrimSpace(text)
+	fmt.Fprintf(os.Stderr, "MOCK_LLM_DEBUG: model=%s sys_match=%q textlen=%d text_first80=%q\n", m.model, sys[:min(40,len(sys))], len(text), text[:min(80,len(text))])
 
 	return GenerationResponse{
 		Outputs: []Output{{MimeType: "text/plain"}},

@@ -23,6 +23,7 @@ package api
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -33,8 +34,12 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"zidu-animation-studio-v5/backend/internal/asset"
+	"zidu-animation-studio-v5/backend/internal/connection"
 	"zidu-animation-studio-v5/backend/internal/node"
+	"zidu-animation-studio-v5/backend/internal/project"
 	"zidu-animation-studio-v5/backend/internal/provider"
+	"zidu-animation-studio-v5/backend/internal/workflow"
+	"zidu-animation-studio-v5/backend/internal/workflow/stages"
 )
 
 // TaskInfo is the JSON shape returned by /generate + /tasks/{id}.
@@ -91,9 +96,24 @@ func (s *taskStore) get(id string) (TaskInfo, bool) {
 // NewGenerateHandler returns POST /nodes/{id}/generate handler.
 // Kept as a closure (rather than a struct method) because it
 // reads only package-globals (provider.Default, globalTasks) and
-// the node store passed in. P1-UX-6 also wires the asset
+// the stores passed in. P1-UX-6 also wires the asset
 // store + storage dir for auto-mount.
-func NewGenerateHandler(nodeStore *node.Store, assetStore *asset.Store, storageDir string) http.Handler {
+//
+// P1-UX-fox Step 3: also wires the workflow registry + project
+// store + connection store + node store so the handler can
+// dispatch by node type to the 16-stage runner. Script /
+// episode_plan / character / scene / prop / storyboard /
+// subtitles nodes route to the appropriate Stage.Execute().
+// image / video / concatenate nodes keep the legacy provider
+// path (the workflow runner doesn't generate raw image/video
+// bytes — it orchestrates them, not produce them).
+//
+// The nodeStore is passed twice: once for the read-only node
+// lookup at the top of the request, and once via Deps.Node so
+// the stage-runner path can write spawned_node_ids back onto
+// the origin node. The two parameters are intentionally the
+// same instance (router.go wires a single *node.Store).
+func NewGenerateHandler(nodeStore *node.Store, assetStore *asset.Store, connStore *connection.Store, projectStore *project.Store, registry *workflow.Registry, storageDir string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -182,7 +202,12 @@ func NewGenerateHandler(nodeStore *node.Store, assetStore *asset.Store, storageD
 		if assetStore != nil && storageDir != "" {
 			mounter = NewAssetMounter(storageDir, assetStore)
 		}
-		go runGenerate(bgCtx, n, task.ID, chosenKey, chosenPrompt, req.RefAssets, req.Params, mounter, assetStore)
+		// P1-UX-fox Step 3: pass the workflow deps so
+		// runGenerate can dispatch script / episode_plan /
+		// character / scene / prop / storyboard / subtitles
+		// to the 16-stage runner. The legacy provider path
+		// stays for image / video / concatenate.
+		go runGenerate(bgCtx, n, nodeStore, task.ID, chosenKey, chosenPrompt, req.RefAssets, req.Params, mounter, assetStore, connStore, projectStore, registry)
 
 		writeJSON(w, http.StatusOK, task)
 	})
@@ -195,11 +220,40 @@ func NewGenerateHandler(nodeStore *node.Store, assetStore *asset.Store, storageD
 // so the SSE consumer sees them. P1-UX-6: on success, the
 // remote URL is auto-mounted to local storage and the task
 // is updated with output_asset_id + a local /storage URL.
-func runGenerate(ctx context.Context, n *node.Node, taskID string, modelKey string, prompt string, refAssets []string, params map[string]interface{}, mounter *AssetMounter, assetStore *asset.Store) {
+//
+// P1-UX-fox Step 3: dispatches to the 16-stage workflow
+// runner for nodes that have a Stage equivalent
+// (script / episode_plan / character / scene / prop /
+// storyboard / subtitles / concatenate_subtitles). The
+// legacy provider-direct path is used for image / video /
+// concatenate nodes — those are media-producing stages that
+// the workflow runner doesn't run itself.
+func runGenerate(ctx context.Context, n *node.Node, nodeStore *node.Store, taskID string, modelKey string, prompt string, refAssets []string, params map[string]interface{}, mounter *AssetMounter, assetStore *asset.Store, connStore *connection.Store, projectStore *project.Store, registry *workflow.Registry) {
 	// Mark progress: queued -> submitted to provider
 	if t, ok := globalTasks.get(taskID); ok {
 		t.Progress = 10
 		globalTasks.put(t)
+	}
+
+	// P1-UX-fox Step 3: dispatch by node type. The 16-stage
+	// runner is the source of truth for the "business logic"
+	// stages (script / episode_plan / asset extraction /
+	// storyboard / subtitles); image / video / concatenate
+	// keep the direct-provider path because the runner
+	// orchestrates but does not produce raw media bytes.
+	if registry != nil && projectStore != nil {
+		if sid, ok := nodeTypeToStageID(n.Type); ok {
+			runGenerateViaStages(ctx, n, nodeStore, taskID, sid, prompt, params, projectStore, registry, connStore)
+			return
+		}
+		// script is special: it runs three stages back-to-back
+		// (stage_0 novel→segments, stage_2 segments→assets,
+		// stage_4 assets+segments→panels) and spawns 13 child
+		// nodes + data_flow edges.
+		if n.Type == node.TypeScript {
+			runGenerateScriptThreeStage(ctx, n, nodeStore, taskID, prompt, params, projectStore, registry, connStore)
+			return
+		}
 	}
 
 	start := time.Now()
@@ -453,3 +507,353 @@ func getStringParam(m map[string]interface{}, key string) string {
 	}
 	return ""
 }
+
+// ----------------------------------------------------------------------
+// P1-UX-fox Step 3: workflow runner integration
+// ----------------------------------------------------------------------
+
+// nodeTypeToStageID maps a v5 canvas node type to its equivalent
+// workflow stage. Nodes that produce raw media bytes (image /
+// video / concatenate) are intentionally NOT mapped here —
+// those keep the direct provider path because the workflow
+// runner orchestrates media production but does not run the
+// image / video providers itself.
+//
+// Script is also not mapped: it triggers a three-stage run
+// (see runGenerateScriptThreeStage) that ends with bulk node
+// spawning.
+func nodeTypeToStageID(nt node.NodeType) (workflow.StageID, bool) {
+	switch nt {
+	case node.TypeEpisodePlan:
+		return workflow.Stage05Episode, true
+	case node.TypeStyleBaseline:
+		return workflow.Stage1Init, true
+	case node.TypeCharacter:
+		return workflow.Stage3aCharacter, true
+	case node.TypeScene:
+		return workflow.Stage3bScene, true
+	case node.TypeProp:
+		return workflow.Stage3cProp, true
+	case node.TypeStoryboard:
+		return workflow.Stage4Storyboard, true
+	case node.TypeSubtitles:
+		return workflow.Stage8Subtitles, true
+	}
+	return "", false
+}
+
+// runGenerateViaStages is the single-stage path: dispatch one
+// canvas node's "AI 一键生成" to its workflow stage and write
+// the stage's StageOutput back into the node's metadata. No
+// downstream node spawning happens here — a character node
+// just becomes "this character has been prompt-generated", a
+// storyboard node becomes "this panel has been prompt-generated".
+//
+// The work is published through the global task broker so SSE
+// consumers see progress + the final state. We update the
+// task's OutputURL with a JSON-encoded dump of the stage output
+// (a canvas-side fallback when no real media URL exists).
+//
+// Captures nodeStore from the enclosing NewGenerateHandler
+// closure so we don't have to thread it through the call chain.
+func runGenerateViaStages(ctx context.Context, n *node.Node, nodeStore *node.Store, taskID string, sid workflow.StageID, prompt string, params map[string]interface{}, projectStore *project.Store, registry *workflow.Registry, connStore *connection.Store) {
+	stage, err := registry.Get(sid)
+	if err != nil {
+		markStageTaskFailed(taskID, "stage not found: "+err.Error())
+		return
+	}
+
+	// Build StageInput. source_text is the standard carrier
+	// for novel text / prompt text; the stages know to look
+	// there. We also pre-populate params with type-specific
+	// hints (e.g. asset_manifest for character nodes) when
+	// they're available in the request.
+	projectKeys := loadProjectKeys(ctx, projectStore, n.ProjectID)
+	input := workflow.StageInput{
+		PID:         n.ProjectID,
+		Params:      cloneStringMap(params),
+		Upstream:    map[workflow.StageID]workflow.StageOutput{},
+		ProjectKeys: projectKeys,
+	}
+	if _, ok := input.Params["source_text"]; !ok && prompt != "" {
+		input.Params["source_text"] = prompt
+	}
+
+	// Progress: 30 → submitted
+	updateTaskProgress(taskID, 30)
+
+	start := time.Now()
+	out, execErr := stage.Execute(ctx, input)
+	gate, _ := stage.Gate(input, out)
+	dur := time.Since(start)
+
+	if execErr != nil {
+		markStageTaskFailed(taskID, "stage execute: "+execErr.Error())
+		return
+	}
+	if !gate.Pass {
+		markStageTaskFailed(taskID, "gate failed: score="+fmt.Sprintf("%.0f", gate.Score))
+		return
+	}
+
+	// Write the stage output back to the node's metadata.
+	// We keep the existing metadata and overlay the data +
+	// gate + the LLM model name (so the user can see which
+	// LLM was used).
+	meta := map[string]interface{}{}
+	for k, v := range n.Metadata {
+		meta[k] = v
+	}
+	meta["stage_output"] = out.Data
+	meta["gate_score"] = gate.Score
+	if model, ok := out.Data["llm_model"].(string); ok {
+		meta["llm_model"] = model
+	}
+	meta["stage_id"] = string(sid)
+	meta["generated_at"] = time.Now().UTC().Format(time.RFC3339)
+
+	if _, err := nodeStore.Update(ctx, n.ID, node.UpdateInput{Metadata: &meta}); err != nil {
+		// Fall back to the direct node store call.
+		markStageTaskFailed(taskID, "write metadata: "+err.Error())
+		return
+	}
+
+	// Publish a final task record. We don't have a media URL
+	// to point at (this is a text-generation stage), so we
+	// embed the StageOutput as a JSON blob in OutputURL. The
+	// frontend knows to JSON.parse it when state=succeeded
+	// and output_url starts with "data:application/json".
+	updateTaskSucceeded(taskID, dur, 0.0, "data:application/json;base64,"+encodeJSONB64(out))
+}
+
+// runGenerateScriptThreeStage is the script node's "AI 一键
+// 生成" path. It runs three workflow stages back-to-back:
+//
+//	Stage 0   (novel → segments / 剧本段落)
+//	Stage 2   (segments → asset_manifest / 抽资产: 角色/场景/道具)
+//	Stage 4   (asset_manifest + segments → panels / 6 panel 故事板)
+//
+// After Stage 4, SpawnFromScript creates one node per
+// character / scene / prop / panel (13 nodes typical) and
+// wires a data_flow edge from the script node to each. The
+// origin node's metadata gets episode_plan + spawned_node_ids.
+//
+// The whole sequence runs in a single background goroutine
+// so the SSE stream can emit "running" → "succeeded" cleanly.
+// Any stage failure aborts the sequence and reports the
+// failed stage id in the task error.
+//
+// Captures nodeStore from the enclosing closure.
+func runGenerateScriptThreeStage(ctx context.Context, n *node.Node, nodeStore *node.Store, taskID string, prompt string, params map[string]interface{}, projectStore *project.Store, registry *workflow.Registry, connStore *connection.Store) {
+	projectKeys := loadProjectKeys(ctx, projectStore, n.ProjectID)
+
+	// Stage 0: novel → segments.
+	updateTaskProgress(taskID, 15)
+	stage0Out, err := runOneStage(ctx, registry, workflow.Stage0Script, workflow.StageInput{
+		PID: n.ProjectID,
+		Params: map[string]interface{}{
+			"source_text": firstNonEmpty(stringFromParams(params, "source_text"), stringFromMeta(n.Metadata, "source_text"), prompt),
+		},
+		Upstream:    map[workflow.StageID]workflow.StageOutput{},
+		ProjectKeys: projectKeys,
+	})
+	if err != nil {
+		markStageTaskFailed(taskID, "stage 0: "+err.Error())
+		return
+	}
+
+	// Stage 0.5: segments → episode_plans (3-act beats per
+	// episode). Without this, Stage 2's "no episode_plans text
+	// to extract from" gate trips. The mock LLM makes this
+	// fast and deterministic.
+	updateTaskProgress(taskID, 30)
+	stage05Out, err := runOneStage(ctx, registry, workflow.Stage05Episode, workflow.StageInput{
+		PID:         n.ProjectID,
+		Params:      map[string]interface{}{},
+		Upstream:    map[workflow.StageID]workflow.StageOutput{workflow.Stage0Script: stage0Out},
+		ProjectKeys: projectKeys,
+	})
+	if err != nil {
+		markStageTaskFailed(taskID, "stage 0.5: "+err.Error())
+		return
+	}
+
+	// Stage 2: episode_plans → asset_manifest.
+	updateTaskProgress(taskID, 55)
+	stage2Out, err := runOneStage(ctx, registry, workflow.Stage2Assets, workflow.StageInput{
+		PID:         n.ProjectID,
+		Params:      map[string]interface{}{},
+		Upstream:    map[workflow.StageID]workflow.StageOutput{workflow.Stage05Episode: stage05Out},
+		ProjectKeys: projectKeys,
+	})
+	if err != nil {
+		markStageTaskFailed(taskID, "stage 2: "+err.Error())
+		return
+	}
+
+	// Stage 4: asset_manifest + segments → panels.
+	updateTaskProgress(taskID, 80)
+	stage4Out, err := runOneStage(ctx, registry, workflow.Stage4Storyboard, workflow.StageInput{
+		PID: n.ProjectID,
+		Params: map[string]interface{}{},
+		Upstream: map[workflow.StageID]workflow.StageOutput{
+			workflow.Stage0Script:  stage0Out,
+			workflow.Stage05Episode: stage05Out,
+			workflow.Stage2Assets:  stage2Out,
+		},
+		ProjectKeys: projectKeys,
+	})
+	if err != nil {
+		markStageTaskFailed(taskID, "stage 4: "+err.Error())
+		return
+	}
+
+	// Combine the three outputs into a single data blob the
+	// Spawner can read, then call SpawnFromScript to fan out
+	// 13 nodes + data_flow edges.
+	combined := workflow.StageOutput{
+		Success: true,
+		Data: map[string]interface{}{
+			"segments":      stage0Out.Data["segments"],
+			"asset_manifest": stage2Out.Data["asset_manifest"],
+			"panels":        stage4Out.Data["panels"],
+		},
+	}
+
+	// Spawn.
+	updateTaskProgress(taskID, 90)
+	spawner := stages.NewSpawner(nodeStore, connStore)
+	report, err := spawner.SpawnFromScript(ctx, stages.SpawnOptions{
+		StageID:    workflow.Stage0Script,
+		OriginNode: n,
+		Output:     combined,
+	})
+	if err != nil {
+		markStageTaskFailed(taskID, "spawn: "+err.Error())
+		return
+	}
+
+	// Final task record. OutputURL is a JSON blob of the
+	// report so the frontend can refresh its canvas tree
+	// without a second round-trip.
+	updateTaskSucceeded(taskID, 0, 0.0, "data:application/json;base64,"+encodeSpawnReportB64(report))
+}
+
+// runOneStage is a tiny helper that calls registry.Get +
+// stage.Execute + stage.Gate, returning the StageOutput on
+// success. Errors are wrapped with the stage id for the SSE
+// error trail.
+func runOneStage(ctx context.Context, registry *workflow.Registry, sid workflow.StageID, input workflow.StageInput) (workflow.StageOutput, error) {
+	stage, err := registry.Get(sid)
+	if err != nil {
+		return workflow.StageOutput{}, fmt.Errorf("get %s: %w", sid, err)
+	}
+	out, err := stage.Execute(ctx, input)
+	if err != nil {
+		return workflow.StageOutput{}, fmt.Errorf("execute %s: %w", sid, err)
+	}
+	gate, _ := stage.Gate(input, out)
+	if !gate.Pass {
+		return workflow.StageOutput{}, fmt.Errorf("%s gate failed (score=%.0f)", sid, gate.Score)
+	}
+	return out, nil
+}
+
+// loadProjectKeys reads the project's DefaultModelKeys (which
+// the frontend populates from ai-settings). Empty map on miss
+// so call sites don't have to nil-check.
+func loadProjectKeys(ctx context.Context, projectStore *project.Store, pid string) map[string]string {
+	if projectStore == nil {
+		return map[string]string{}
+	}
+	proj, err := projectStore.Get(ctx, pid)
+	if err != nil || proj == nil || proj.DefaultModelKeys == nil {
+		return map[string]string{}
+	}
+	return proj.DefaultModelKeys
+}
+
+func updateTaskProgress(taskID string, progress int) {
+	if t, ok := globalTasks.get(taskID); ok {
+		t.Progress = progress
+		globalTasks.put(t)
+	}
+}
+
+func markStageTaskFailed(taskID, reason string) {
+	if t, ok := globalTasks.get(taskID); ok {
+		t.State = "failed"
+		t.Error = reason
+		t.Progress = 0
+		t.FinishedAt = time.Now().UTC().Format(time.RFC3339)
+		globalTasks.put(t)
+	}
+}
+
+func updateTaskSucceeded(taskID string, dur time.Duration, cost float64, outputURL string) {
+	if t, ok := globalTasks.get(taskID); ok {
+		t.State = "succeeded"
+		t.Progress = 100
+		t.CostRMB = cost
+		t.OutputURL = outputURL
+		if dur > 0 {
+			t.DurationMs = dur.Milliseconds()
+		}
+		t.FinishedAt = time.Now().UTC().Format(time.RFC3339)
+		globalTasks.put(t)
+	}
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func stringFromMeta(m map[string]interface{}, key string) string {
+	if v, ok := m[key].(string); ok {
+		return v
+	}
+	return ""
+}
+
+func stringFromParams(m map[string]interface{}, key string) string {
+	if m == nil {
+		return ""
+	}
+	if v, ok := m[key].(string); ok {
+		return v
+	}
+	return ""
+}
+
+// cloneStringMap shallow-copies a map[string]interface{} so
+// the caller's params are not mutated. Doesn't recurse.
+func cloneStringMap(in map[string]interface{}) map[string]interface{} {
+	out := make(map[string]interface{}, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+// encodeJSONB64 returns a base64-encoded JSON blob of v. Used
+// for the data:application/json URL the SSE consumer reads to
+// pull stage output back into the canvas.
+func encodeJSONB64(v interface{}) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return ""
+	}
+	return base64.StdEncoding.EncodeToString(b)
+}
+
+// encodeSpawnReportB64 is the same idea but for a SpawnReport
+// pointer. Kept separate so the call site reads cleanly.
+func encodeSpawnReportB64(r *stages.SpawnReport) string {
+	return encodeJSONB64(r)
+}
+

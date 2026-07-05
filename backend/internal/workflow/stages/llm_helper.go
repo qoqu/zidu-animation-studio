@@ -36,6 +36,27 @@ func extractSegmentsAsMapSlice(v interface{}) []map[string]interface{} {
 	return nil
 }
 
+// extractBeatsAsMapSlice is the nested version: a plan's
+// "beats" field can be []interface{} (after JSON round-trip)
+// or []map[string]interface{} (when a Stage produced it
+// directly without re-marshalling). Mirrors the
+// extractSegmentsAsMapSlice pattern, one level deeper.
+func extractBeatsAsMapSlice(v interface{}) []map[string]interface{} {
+	switch s := v.(type) {
+	case []map[string]interface{}:
+		return s
+	case []interface{}:
+		out := make([]map[string]interface{}, 0, len(s))
+		for _, item := range s {
+			if m, ok := item.(map[string]interface{}); ok {
+				out = append(out, m)
+			}
+		}
+		return out
+	}
+	return nil
+}
+
 // llmFallbackChain is the 7-model fallback order shared by
 // Stage 0, 0.5, and 2. Mirrors v4 novel_to_source.py
 // TEXT_MODEL_FALLBACK_CHAIN. Each entry is the bare model
@@ -97,6 +118,7 @@ func callLLMWithFallback(ctx context.Context, systemPrompt, userPrompt string, p
 				"response_format": "json_object",
 				"max_tokens":      4096,
 				"temperature":     0.3,
+				"stage_id":        stageID,
 			},
 		})
 		if err != nil {
@@ -123,6 +145,7 @@ func callLLMWithFallback(ctx context.Context, systemPrompt, userPrompt string, p
 					"response_format": "json_object",
 					"max_tokens":      4096,
 					"temperature":     0.3,
+					"stage_id":        stageID,
 				},
 			})
 			if err == nil {
@@ -154,6 +177,7 @@ func callLLMWithFallback(ctx context.Context, systemPrompt, userPrompt string, p
 				"response_format": "json_object",
 				"max_tokens":      4096,
 				"temperature":     0.3,
+				"stage_id":        stageID,
 			},
 		})
 		if err == nil {

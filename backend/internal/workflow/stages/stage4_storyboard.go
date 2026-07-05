@@ -143,10 +143,18 @@ func (s *stage4Storyboard) Execute(ctx context.Context, input workflow.StageInpu
 		perEpisode[fmt.Sprintf("%d", epInt)] = len(panels)
 	}
 
+	// Convert []map[string]interface{} → []interface{} so
+	// the canvas spawner (which asserts .([]interface{}))
+	// can iterate.
+	panelsAny := make([]interface{}, len(allPanels))
+	for i, p := range allPanels {
+		panelsAny[i] = p
+	}
+
 	return workflow.StageOutput{
 		Success: true,
 		Data: map[string]interface{}{
-			"panels":       allPanels,
+			"panels":       panelsAny,
 			"total_shots":  len(allPanels),
 			"per_episode":  perEpisode,
 			"llm_models":   modelsUsed,
