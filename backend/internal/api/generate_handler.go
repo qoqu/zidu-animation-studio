@@ -163,13 +163,13 @@ func NewGenerateHandler(nodeStore *node.Store, assetStore *asset.Store, connStor
 
 		// Build the generation request
 		prompt := req.Prompt
-		if prompt == "" {
+		if prompt == "" && n.Type != node.TypeScript {
 			// fall back to node.prompt metadata
 			if pm, ok := n.Metadata["prompt"].(string); ok {
 				prompt = pm
 			}
 		}
-		if prompt == "" {
+		if prompt == "" && n.Type != node.TypeScript {
 			http.Error(w, "no prompt in request and node has no prompt metadata", http.StatusBadRequest)
 			return
 		}

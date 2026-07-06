@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, useRef, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { Projects, Nodes, Connections, Assets, NODE_META, type Project, type CanvasNode, type NodeType, type Connection, type ConnectionType, type Asset, type AssetState, type Size } from "@/lib/api";
+import { Projects, Nodes, Connections, Assets, Generate, WorkflowTemplates, NODE_META, type Project, type CanvasNode, type NodeType, type Connection, type ConnectionType, type Asset, type AssetState, type Size, type WorkflowTemplate } from "@/lib/api";
 import NodeActions from "@/components/NodeActions";
 import TaskPanel from "@/components/TaskPanel";
 
@@ -55,6 +55,12 @@ export default function CanvasPage() {
   const [loading, setLoading] = useState(true);
   // P0-AI-1: AI 一键生成面板显示开关
   const [showActions, setShowActions] = useState(false);
+  // V4 预设工作流弹窗
+  const [showPresetModal, setShowPresetModal] = useState(false);
+  const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
+  const [selectedTemplate, setSelectedTemplate] = useState<string>("");
+  const [presetSourceText, setPresetSourceText] = useState("");
+  const [presetLoading, setPresetLoading] = useState(false);
   // 多选：selectedNodeIds 集合
   const [selectedNodeIds, setSelectedNodeIds] = useState<Set<string>>(new Set());
   // 撤销重做 stack（按 action 时间倒序，最近的 action 在尾）
@@ -497,6 +503,19 @@ export default function CanvasPage() {
         <h1 style={{ fontSize: 15, fontWeight: 500, flex: 1 }}>{project.title}</h1>
         <span style={{ fontSize: 12, color: "#737373" }}>{nodes.length} 节点 · {connections.length} 连线 · {assets.length} 资产</span>
         {clipboard && <span style={{ fontSize: 11, color: "#10b981" }}>📋 已复制 {clipboard.node.title}</span>}
+        <button
+          onClick={async () => {
+            setShowPresetModal(true);
+            try {
+              const r = await WorkflowTemplates.list();
+              setTemplates(r.templates || []);
+              if (r.templates?.length > 0) setSelectedTemplate(r.templates[0].id);
+            } catch (e) { setError(String(e)); }
+          }}
+          style={{ padding: "6px 14px", background: "#1e3a8a", color: "white", border: "none", borderRadius: 4, fontSize: 12, cursor: "pointer" }}
+        >
+          🚀 V4 预设工作流
+        </button>
       </header>
 
       {error && <div style={{ padding: "8px 16px", background: "#7f1d1d", color: "#fecaca", fontSize: 12 }}>⚠ {error}<button onClick={() => setError("")} style={{ float: "right", background: "transparent", border: "none", color: "#fecaca" }}>×</button></div>}
@@ -857,6 +876,93 @@ export default function CanvasPage() {
         />
 
         {/* AI 一键生成面板由 NodeActions 自身处理（点节点时打开），这里不再需要 */}
+
+        {/* V4 预设工作流弹窗 */}
+        {showPresetModal && (
+          <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 2000 }}
+               onClick={() => !presetLoading && setShowPresetModal(false)}>
+            <div style={{ background: "#171717", border: "1px solid #404040", borderRadius: 8, padding: 24, width: 560, maxWidth: "90vw", maxHeight: "80vh", overflowY: "auto" }}
+                 onClick={(e) => e.stopPropagation()}>
+              <h2 style={{ fontSize: 16, color: "#e5e5e5", marginBottom: 16 }}>🚀 V4 预设工作流</h2>
+
+              <label style={{ fontSize: 12, color: "#a3a3a3", display: "block", marginBottom: 4 }}>选择模板</label>
+              <select value={selectedTemplate} onChange={(e) => setSelectedTemplate(e.target.value)} disabled={presetLoading}
+                style={{ width: "100%", padding: 8, background: "#0a0a0a", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 4, fontSize: 13, marginBottom: 16 }}>
+                {templates.map((t) => (
+                  <option key={t.id} value={t.id}>{t.name}（{t.node_count} 节点 / {t.edge_count} 边）</option>
+                ))}
+              </select>
+
+              {templates.find((t) => t.id === selectedTemplate)?.description && (
+                <p style={{ fontSize: 11, color: "#737373", marginBottom: 16, lineHeight: 1.5 }}>
+                  {templates.find((t) => t.id === selectedTemplate)?.description}
+                </p>
+              )}
+
+              <label style={{ fontSize: 12, color: "#a3a3a3", display: "block", marginBottom: 4 }}>小说原文 (source_text)</label>
+              <textarea value={presetSourceText} onChange={(e) => setPresetSourceText(e.target.value)} disabled={presetLoading}
+                placeholder="粘整本小说或一章均可，Stage 0 会切割成 segments，Stage 0.5 生成集级大纲，Stage 2 抽资产，Stage 4 出 6 镜分镜"
+                style={{ width: "100%", height: 160, padding: 8, background: "#0a0a0a", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 4, fontSize: 12, resize: "vertical", fontFamily: "inherit", marginBottom: 16 }} />
+
+              <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                <button onClick={() => setShowPresetModal(false)} disabled={presetLoading}
+                  style={{ padding: "8px 16px", background: "transparent", border: "1px solid #404040", color: "#a3a3a3", borderRadius: 4, fontSize: 12, cursor: presetLoading ? "not-allowed" : "pointer" }}>
+                  取消
+                </button>
+                <button
+                  onClick={async () => {
+                    if (!selectedTemplate) { alert("请选择模板"); return; }
+                    if (!presetSourceText.trim()) { alert("请输入小说原文"); return; }
+                    if (presetLoading) return;
+                    setPresetLoading(true);
+                    setError("");
+                    try {
+                      // Step 1: apply-template 铺 19 节点 + 26 边
+                      const result = await WorkflowTemplates.apply(projectId, selectedTemplate);
+                      // Step 2: 找 script 节点
+                      const scriptNode = result.nodes?.find((n) => n.type === "script");
+                      if (!scriptNode) {
+                        // 没找到 script 节点，只刷新画布
+                        await load();
+                        setShowPresetModal(false);
+                        return;
+                      }
+                      // Step 3: 调 Generate.start 带 source_text 跑流水线
+                      const task = await Generate.start(scriptNode.id, {
+                        prompt: "",
+                        params: { source_text: presetSourceText.trim() },
+                      });
+                      setActiveTaskId(task.id);
+                      setShowPresetModal(false);
+                      // 刷新画布显示新节点
+                      await load();
+                    } catch (e) {
+                      setError(String(e));
+                      alert("预设工作流失败: " + String(e));
+                    } finally {
+                      setPresetLoading(false);
+                    }
+                  }}
+                  disabled={presetLoading || !presetSourceText.trim()}
+                  style={{
+                    padding: "8px 20px",
+                    background: presetLoading ? "#1e3a8a80" : "#1e3a8a",
+                    color: "white",
+                    border: "none",
+                    borderRadius: 4,
+                    fontSize: 12,
+                    cursor: (presetLoading || !presetSourceText.trim()) ? "not-allowed" : "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                  }}
+                >
+                  {presetLoading ? "⏳ 执行中..." : "🚀 铺节点并生成"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* P1-UX-8: 画布右键菜单 — 整理布局 */}
         {contextMenu && (

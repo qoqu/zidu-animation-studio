@@ -240,3 +240,31 @@ export const Generate = {
   events: (taskId: string): EventSource =>
     new EventSource(`${BASE}/tasks/${taskId}/events`),
 };
+
+// === Workflow Templates (P1-UX-fox Step 2) ===
+// GET /api/v1/workflow-templates 列出可用蓝图
+// POST /api/v1/projects/{id}/apply-template 一键铺节点+边
+
+export type WorkflowTemplate = {
+  id: string;
+  name: string;
+  description: string;
+  source: string;
+  node_count: number;
+  edge_count: number;
+};
+
+export type ApplyTemplateResponse = {
+  nodes: CanvasNode[];
+  connections: Connection[];
+};
+
+export const WorkflowTemplates = {
+  list: () => http<{ templates: WorkflowTemplate[] }>("GET", "/workflow-templates"),
+  apply: (projectId: string, templateId: string, originX?: number, originY?: number) =>
+    http<ApplyTemplateResponse>("POST", `/projects/${projectId}/apply-template`, {
+      template_id: templateId,
+      origin_x: originX ?? 0,
+      origin_y: originY ?? 0,
+    }),
+};
