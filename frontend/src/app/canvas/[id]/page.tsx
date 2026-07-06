@@ -503,25 +503,40 @@ export default function CanvasPage() {
         <h1 style={{ fontSize: 15, fontWeight: 500, flex: 1 }}>{project.title}</h1>
         <span style={{ fontSize: 12, color: "#737373" }}>{nodes.length} 节点 · {connections.length} 连线 · {assets.length} 资产</span>
         {clipboard && <span style={{ fontSize: 11, color: "#10b981" }}>📋 已复制 {clipboard.node.title}</span>}
-        <button
-          onClick={async () => {
-            setShowPresetModal(true);
-            try {
-              const r = await WorkflowTemplates.list();
-              setTemplates(r.templates || []);
-              if (r.templates?.length > 0) setSelectedTemplate(r.templates[0].id);
-            } catch (e) { setError(String(e)); }
-          }}
-          style={{ padding: "6px 14px", background: "#1e3a8a", color: "white", border: "none", borderRadius: 4, fontSize: 12, cursor: "pointer" }}
-        >
-          🚀 V4 预设工作流
-        </button>
       </header>
 
       {error && <div style={{ padding: "8px 16px", background: "#7f1d1d", color: "#fecaca", fontSize: 12 }}>⚠ {error}<button onClick={() => setError("")} style={{ float: "right", background: "transparent", border: "none", color: "#fecaca" }}>×</button></div>}
 
       <div style={{ flex: 1, display: "flex", position: "relative", overflow: "hidden" }}>
         <aside style={{ width: 180, borderRight: "1px solid #262626", padding: 12, overflowY: "auto", background: "#0a0a0a" }}>
+          <button
+            onClick={async () => {
+              setShowPresetModal(true);
+              try {
+                const r = await WorkflowTemplates.list();
+                setTemplates(r.templates || []);
+                if (r.templates?.length > 0) setSelectedTemplate(r.templates[0].id);
+              } catch (e) { setError(String(e)); }
+            }}
+            style={{
+              width: "100%",
+              padding: "8px 10px",
+              marginBottom: 12,
+              background: "#1e3a8a",
+              color: "white",
+              border: "none",
+              borderRadius: 4,
+              fontSize: 13,
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              fontWeight: 500,
+            }}
+          >
+            <span>🚀</span>
+            <span>全流程工作流</span>
+          </button>
           <h3 style={{ fontSize: 12, color: "#737373", marginBottom: 8, textTransform: "uppercase" }}>添加节点</h3>
           {(Object.keys(NODE_META) as NodeType[]).map((t) => {
             const m = NODE_META[t];
@@ -883,7 +898,7 @@ export default function CanvasPage() {
                onClick={() => !presetLoading && setShowPresetModal(false)}>
             <div style={{ background: "#171717", border: "1px solid #404040", borderRadius: 8, padding: 24, width: 560, maxWidth: "90vw", maxHeight: "80vh", overflowY: "auto" }}
                  onClick={(e) => e.stopPropagation()}>
-              <h2 style={{ fontSize: 16, color: "#e5e5e5", marginBottom: 16 }}>🚀 V4 预设工作流</h2>
+              <h2 style={{ fontSize: 16, color: "#e5e5e5", marginBottom: 16 }}>🚀 全流程工作流</h2>
 
               <label style={{ fontSize: 12, color: "#a3a3a3", display: "block", marginBottom: 4 }}>选择模板</label>
               <select value={selectedTemplate} onChange={(e) => setSelectedTemplate(e.target.value)} disabled={presetLoading}

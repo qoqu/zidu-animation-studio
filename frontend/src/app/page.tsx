@@ -10,7 +10,7 @@ export default function Home() {
   const [error, setError] = useState<string>("");
   const [creating, setCreating] = useState(false);
   const [newTitle, setNewTitle] = useState("");
-  const [newSourceType, setNewSourceType] = useState<"novel" | "script" | "manual">("novel");
+  const [newSourceType, setNewSourceType] = useState<"script" | "image" | "manual">("script");
 
   const load = async () => {
     setLoading(true);
@@ -27,6 +27,13 @@ export default function Home() {
 
   useEffect(() => { load(); }, []);
 
+    // 一期改造：剧本/资产/视频 三选项 → 后端 source_type 映射
+  // 剧本 → script、资产 → image、视频 → manual(后端 enum 不变)
+  const SOURCE_TYPE_LABEL: Record<string, string> = {
+    script: "剧本",
+    image: "资产",
+    manual: "视频",
+  };
   const create = async () => {
     if (!newTitle.trim()) return;
     try {
@@ -82,7 +89,7 @@ export default function Home() {
                   {p.description || <em style={{ color: "#525252" }}>无描述</em>}
                 </p>
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#525252" }}>
-                  <span>{p.source_type} · {p.style_baseline_id}</span>
+                  <span>{SOURCE_TYPE_LABEL[p.source_type] ?? p.source_type} · {p.style_baseline_id}</span>
                   <button onClick={(e) => { e.stopPropagation(); del(p.id); }} style={{ background: "transparent", border: "none", color: "#ef4444" }}>删除</button>
                 </div>
               </div>
@@ -103,11 +110,11 @@ export default function Home() {
               onKeyDown={(e) => e.key === "Enter" && create()}
               style={{ width: "100%", padding: 10, background: "#0a0a0a", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 4, marginBottom: 12, fontSize: 14 }}
             />
-            <select value={newSourceType} onChange={(e) => setNewSourceType(e.target.value as "novel" | "script" | "manual")}
+            <select value={newSourceType} onChange={(e) => setNewSourceType(e.target.value as "script" | "image" | "manual")}
                     style={{ width: "100%", padding: 10, background: "#0a0a0a", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 4, marginBottom: 16, fontSize: 14 }}>
-              <option value="novel">小说</option>
               <option value="script">剧本</option>
-              <option value="manual">手动</option>
+              <option value="image">资产</option>
+              <option value="manual">视频</option>
             </select>
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
               <button onClick={() => setCreating(false)} style={{ padding: "8px 16px", background: "transparent", color: "#a3a3a3", border: "1px solid #404040", borderRadius: 4 }}>取消</button>

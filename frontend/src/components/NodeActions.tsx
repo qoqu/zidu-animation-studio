@@ -70,6 +70,54 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
   // 2 / 4),任务完成后自动批量创建 character/scene/prop/
   // storyboard 节点 + data_flow 边。
   const [sourceText, setSourceText] = useState<string>("");
+  // 2026-07-06 P0-AI-ImportNovel: 本地 .md/.txt 导入相关 state
+  // - fileInputRef: 隐藏的 <input type="file"> 引用,JSX 上点击
+  //   按钮时手动 .click() 触发系统文件选择器
+  // - importedFileName: 成功导入后显示文件名(也是"内容是文件来"
+  //   的视觉标记,用户改 textarea 时会被清空)
+  // - importWarning: 大文件警告(>1MB 但仍读)
+  // - importError: 后缀错/读失败(走 try/catch + onerror)
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [importedFileName, setImportedFileName] = useState<string>("");
+  const [importWarning, setImportWarning] = useState<string>("");
+  const [importError, setImportError] = useState<string>("");
+
+  // 2026-07-06 P0-AI-ImportNovel: 本地 .md/.txt 导入 handler
+  // 流程: 验证后缀 → FileReader.readAsText 读内容 → setSourceText
+  // 失败分两类: 后缀不对(直接报错,不动 sourceText)
+  //            / 读失败(走 reader.onerror)
+  // 警告: 文本 >1MB 给提示但仍读(有些长篇小说是 5MB+)
+  function onImportFile(e: React.ChangeEvent<HTMLInputElement>) {
+    setImportError("");
+    setImportWarning("");
+    const file = e.target.files?.[0];
+    if (!file) return;
+    // 后缀白名单 — 只接 .md 和 .txt(忽略大小写,处理 .MD/.TXT)
+    const lower = file.name.toLowerCase();
+    if (!lower.endsWith(".md") && !lower.endsWith(".txt")) {
+      setImportError(`❌ 不支持的文件类型: ${file.name} — 仅接受 .md / .txt`);
+      // 清 input value,允许用户重新选同一文件
+      e.target.value = "";
+      return;
+    }
+    // FileReader 客户端读取,不上传服务器(隐私优先)
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const text = String(ev.target?.result || "");
+      setSourceText(text);
+      setImportedFileName(file.name);
+      if (file.size > 1024 * 1024) {
+        const mb = (file.size / 1024 / 1024).toFixed(2);
+        setImportWarning(`⚠️ 文件较大 (${mb} MB),生成可能较慢,可考虑分章节导入`);
+      }
+    };
+    reader.onerror = () => {
+      setImportError(`❌ 读取失败: ${file.name}`);
+    };
+    reader.readAsText(file, "utf-8");
+    // 清 input value 允许重选同名文件
+    e.target.value = "";
+  }
   const [submitting, setSubmitting] = useState(false);
   const [providersErr, setProvidersErr] = useState<string>("");
   const [showFields, setShowFields] = useState(false);
@@ -558,16 +606,69 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
          params.source_text 作为唯一输入,缺失时
          stage_0 会返回 "source_text required" 错误。
          任务完成后 character/scene/prop/storyboard 节点会被
-         自动批量创建,前端通过 onTaskDone 回调刷新画布。 */}
+         自动批量创建,前端通过 onTaskDone 回调刷新画布。
+
+         2026-07-06 P0-AI-ImportNovel: 增加 .md/.txt 本地文件导入
+         按钮(用 FileReader.readAsText 客户端读取,不上传)。
+         限制:仅接受 .md / .txt 后缀;超过 1MB 给警告;
+         失败给错误提示;已选文件名会显示在按钮旁。 */}
       {nodeType === "script" && (
         <div style={{ marginBottom: 6 }}>
-          <label style={{ display: "block", fontSize: 10, color: "#a3a3a3", marginBottom: 2 }}>
-            📖 小说内容 (source_text) — 粘整本小说或一章均可
-          </label>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+            <label style={{ fontSize: 10, color: "#a3a3a3" }}>
+              📖 小说内容 (source_text) — 粘整本小说或一章均可
+            </label>
+            <div style={{ flex: 1 }} />
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".md,.txt,text/markdown,text/plain"
+              onChange={onImportFile}
+              style={{ display: "none" }}
+            />
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              title="选择本地 .md / .txt 文件导入(浏览器内读取,不上传服务器)"
+              style={{
+                background: "#1a1a2e",
+                color: "#a78bfa",
+                border: "1px solid #4a3a8a",
+                borderRadius: 3,
+                padding: "3px 8px",
+                fontSize: 11,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              📂 导入 .md / .txt
+            </button>
+            {importedFileName && (
+              <span
+                title={importedFileName}
+                style={{
+                  fontSize: 10,
+                  color: "#10b981",
+                  maxWidth: 160,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                📄 {importedFileName}
+              </span>
+            )}
+          </div>
           <textarea
             value={sourceText}
-            onChange={(e) => setSourceText(e.target.value)}
-            placeholder="把小说文本粘到这里。后端会自动拆 6 段剧本 + 抽角色/场景/道具 + 生成 6 镜分镜,完成后画布会出现 N 个子节点..."
+            onChange={(e) => {
+              setSourceText(e.target.value);
+              // 用户手动改文本时,清掉已选文件名标记(避免误以为还是文件内容)
+              if (importedFileName) {
+                setImportedFileName("");
+                setImportWarning("");
+              }
+            }}
+            placeholder="把小说文本粘到这里,或点右上方「📂 导入 .md / .txt」选择本地文件。后端会自动拆 6 段剧本 + 抽角色/场景/道具 + 生成 6 镜分镜,完成后画布会出现 N 个子节点..."
             rows={6}
             style={{
               width: "100%",
@@ -581,6 +682,17 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
               resize: "vertical",
             }}
           />
+          {(importWarning || importError) && (
+            <div
+              style={{
+                fontSize: 10,
+                marginTop: 2,
+                color: importError ? "#f87171" : "#fbbf24",
+              }}
+            >
+              {importError || importWarning}
+            </div>
+          )}
           <div style={{ fontSize: 10, color: "#737373", marginTop: 2 }}>
             💡 跑完约 1-2 分钟(mac LLM mock),真实 LLM 看 prompt 长度。空 = 跳过整条 pipeline
           </div>
