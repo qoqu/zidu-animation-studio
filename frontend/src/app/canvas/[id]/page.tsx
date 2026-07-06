@@ -60,12 +60,52 @@ export default function CanvasPage() {
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
   const [selectedTemplate, setSelectedTemplate] = useState<string>("");
   const [presetSourceText, setPresetSourceText] = useState("");
+  // 2026-07-06 P0-AI-ImportNovel: 全流程工作流弹窗的 .md/.txt 本地导入
+  // - presetFileInputRef: 隐藏的 <input type="file"> 引用
+  // - presetImportedFileName: 成功导入后显示文件名(用户改 textarea 时清空)
+  // - presetImportWarning: 大文件警告(>1MB 但仍读)
+  // - presetImportError: 后缀错/读失败
+  const presetFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [presetImportedFileName, setPresetImportedFileName] = useState<string>("");
+  const [presetImportWarning, setPresetImportWarning] = useState<string>("");
+  const [presetImportError, setPresetImportError] = useState<string>("");
   const [presetLoading, setPresetLoading] = useState(false);
   // 多选：selectedNodeIds 集合
   const [selectedNodeIds, setSelectedNodeIds] = useState<Set<string>>(new Set());
   // 撤销重做 stack（按 action 时间倒序，最近的 action 在尾）
   const undoStack = useRef<HistoryEntry[]>([]);
   const redoStack = useRef<HistoryEntry[]>([]);
+
+  // 2026-07-06 P0-AI-ImportNovel: 全流程工作流弹窗的 .md/.txt 本地导入 handler
+  // 跟 NodeActions.tsx 里 script 节点的导入逻辑完全一致(只接 .md/.txt,>1MB
+  // 警告,失败报错,后缀白名单),两份代码独立但行为统一
+  function onPresetImportFile(e: React.ChangeEvent<HTMLInputElement>) {
+    setPresetImportError("");
+    setPresetImportWarning("");
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const lower = file.name.toLowerCase();
+    if (!lower.endsWith(".md") && !lower.endsWith(".txt")) {
+      setPresetImportError(`❌ 不支持的文件类型: ${file.name} — 仅接受 .md / .txt`);
+      e.target.value = "";
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const text = String(ev.target?.result || "");
+      setPresetSourceText(text);
+      setPresetImportedFileName(file.name);
+      if (file.size > 1024 * 1024) {
+        const mb = (file.size / 1024 / 1024).toFixed(2);
+        setPresetImportWarning(`⚠️ 文件较大 (${mb} MB),生成可能较慢,可考虑分章节导入`);
+      }
+    };
+    reader.onerror = () => {
+      setPresetImportError(`❌ 读取失败: ${file.name}`);
+    };
+    reader.readAsText(file, "utf-8");
+    e.target.value = "";
+  }
 
   // 记录 action（每次修改节点/连线后调用，传入 undo 和 redo 函数）
   const pushHistory = (undo: () => Promise<void> | void, redo: () => Promise<void> | void, label: string) => {
@@ -914,10 +954,72 @@ export default function CanvasPage() {
                 </p>
               )}
 
-              <label style={{ fontSize: 12, color: "#a3a3a3", display: "block", marginBottom: 4 }}>小说原文 (source_text)</label>
-              <textarea value={presetSourceText} onChange={(e) => setPresetSourceText(e.target.value)} disabled={presetLoading}
-                placeholder="粘整本小说或一章均可，Stage 0 会切割成 segments，Stage 0.5 生成集级大纲，Stage 2 抽资产，Stage 4 出 6 镜分镜"
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
+                <label style={{ fontSize: 12, color: "#a3a3a3" }}>小说原文 (source_text)</label>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <input
+                    ref={presetFileInputRef}
+                    type="file"
+                    accept=".md,.txt,text/markdown,text/plain"
+                    onChange={onPresetImportFile}
+                    style={{ display: "none" }}
+                  />
+                  <button
+                    onClick={() => presetFileInputRef.current?.click()}
+                    disabled={presetLoading}
+                    title="选择本地 .md / .txt 文件导入(浏览器内读取,不上传服务器)"
+                    style={{
+                      background: "transparent",
+                      color: "#a78bfa",
+                      border: "1px solid #4a3a8a",
+                      borderRadius: 4,
+                      padding: "4px 10px",
+                      fontSize: 11,
+                      cursor: presetLoading ? "not-allowed" : "pointer",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    📂 导入 .md / .txt
+                  </button>
+                  {presetImportedFileName && (
+                    <span
+                      title={presetImportedFileName}
+                      style={{
+                        fontSize: 11,
+                        color: "#10b981",
+                        maxWidth: 160,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      📄 {presetImportedFileName}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <textarea value={presetSourceText} onChange={(e) => {
+                setPresetSourceText(e.target.value);
+                // 用户手动改文本时,清掉已选文件名标记
+                if (presetImportedFileName) {
+                  setPresetImportedFileName("");
+                  setPresetImportWarning("");
+                }
+              }} disabled={presetLoading}
+                placeholder="粘整本小说或一章均可，或点上方「📂 导入 .md / .txt」选本地文件。Stage 0 会切割成 segments，Stage 0.5 生成集级大纲，Stage 2 抽资产，Stage 4 出 6 镜分镜"
                 style={{ width: "100%", height: 160, padding: 8, background: "#0a0a0a", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 4, fontSize: 12, resize: "vertical", fontFamily: "inherit", marginBottom: 16 }} />
+              {(presetImportError || presetImportWarning) ? (
+                <div
+                  style={{
+                    fontSize: 11,
+                    marginTop: -12,
+                    marginBottom: 16,
+                    color: presetImportError ? "#f87171" : "#fbbf24",
+                  }}
+                >
+                  {presetImportError || presetImportWarning}
+                </div>
+              ) : null}
 
               <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
                 <button onClick={() => setShowPresetModal(false)} disabled={presetLoading}
