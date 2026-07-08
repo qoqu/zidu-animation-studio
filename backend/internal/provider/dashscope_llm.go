@@ -206,13 +206,18 @@ func (d *dashScopeLLM) Close() error {
 }
 
 func init() {
-	// All real DashScope LLM registrations removed (v5.0.0-dev-WF-Cleanup).
-	// The registry only has mock-chat now. Users configure real LLMs
-	// per-stage or globally via the "custom HTTP LLM" form in the
-	// WorkflowPanel, which stores a `custom:llm:{base64(json)}` key
-	// in projectKeys. llm_helper.go parses that and builds a custom
-	// HTTP provider on demand, bypassing this registry entirely.
-	// Re-enable by adding Register(NewDashScopeLLM(...)) calls here.
+	// DashScope LLM registrations for v5 P1-UX-LLM-NodePanel.
+	// Costs are RMB per 1k tokens (input / output) from 2025-08 pricing.
+	// qwen3.7-plus:  workhorse for stage 0 extraction (~0.002/0.004)
+	// qwen3.7-coder: code-aware, optional for asset code-gen
+	// qwen3-max:     premium deep reasoning (~0.006/0.012)
 	apiKey := os.Getenv("DASHSCOPE_API_KEY")
-	_ = apiKey // kept so the env-var probe is still valid at startup
+	if apiKey == "" {
+		// No key at startup — skip registration, runtime will fail
+		// with clear error when user tries to generate.
+		return
+	}
+	_ = Register(NewDashScopeLLM("qwen3.7-plus", 0.002, 0.004, apiKey))
+	_ = Register(NewDashScopeLLM("qwen3.7-coder", 0.002, 0.004, apiKey))
+	_ = Register(NewDashScopeLLM("qwen3-max", 0.006, 0.012, apiKey))
 }
