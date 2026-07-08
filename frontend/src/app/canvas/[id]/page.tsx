@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, useRef, useCallback } from "react";
+import { useEffect, useState, useRef, useCallback, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Projects, Nodes, Connections, Assets, Generate, WorkflowTemplates, NODE_META, type Project, type CanvasNode, type NodeType, type Connection, type ConnectionType, type Asset, type AssetState, type Size, type WorkflowTemplate } from "@/lib/api";
 import NodeActions from "@/components/NodeActions";
@@ -130,6 +130,11 @@ export default function CanvasPage() {
 
   const svgRef = useRef<SVGSVGElement>(null);
   const dragRef = useRef<Drag>(null);
+  // P1-性能:节点 DOM 引用 Map,拖动期直接改 transform attribute,绕开 React state 重渲染
+  const nodeRefs = useRef<Map<string, SVGGElement>>(new Map());
+  // 拖动期是否在 react-state-bypass 模式
+  const dragBypassRef = useRef(false);
+  const lastDragPosRef = useRef<Record<string, { x: number; y: number }>>({});
   const [wireMouseWorld, setWireMouseWorld] = useState<{ x: number; y: number } | null>(null);
 
   const load = useCallback(async () => {
@@ -153,6 +158,103 @@ export default function CanvasPage() {
   }, [projectId]);
 
   useEffect(() => { load(); }, [load]);
+
+  // 闪烁修复 1/2：selectedAssets 用 useMemo,避免 assets 变时无条件 filter 重算
+  // 【铁律】hook 不能放在早返回之后——必须紧跟 useState/useRef 区
+  const selectedNode = nodes.find((n) => n.id === selectedNodeId) || null;
+  const selectedAssets = useMemo(
+    () => (selectedNode ? assets.filter((a) => a.node_id === selectedNode.id) : []),
+    [assets, selectedNode]
+  );
+  // 闪烁修复 2/2：assetCount 提到 nodes.map 外面,group 一次算完,避免 41 节点×N 资产 = 41N 次 filter
+  const assetCountByNode = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const a of assets) m.set(a.node_id, (m.get(a.node_id) || 0) + 1);
+    return m;
+  }, [assets]);
+
+  // 2026-07-08 P1-UX-line-flow: 主路/支路分类计数,用于顶部小标
+  const edgeStats = useMemo(() => {
+    const FLOW_NODES = new Set(["script", "episode_plan", "style_baseline", "storyboard", "image", "video", "subtitles", "concatenate"]);
+    let main = 0, branch = 0;
+    for (const c of connections) {
+      const f = nodes.find((n) => n.id === c.from_node_id);
+      const t = nodes.find((n) => n.id === c.to_node_id);
+      if (!f || !t) continue;
+      if (FLOW_NODES.has(f.type) && FLOW_NODES.has(t.type)) main++;
+      else branch++;
+    }
+    return { main, branch };
+  }, [connections, nodes]);
+
+  // 2026-07-08 P1-UX-line-channel: 分道算法 - 同向出入的线在端点处水平错开
+  // 7 根 style_baseline→asset 扇出 + 7 根 asset→storyboard 汇入 必须分道,不然一束
+  // entryOffset: 目标端 (to) 顶边 X 偏移,出端 (from) 底边 X 偏移
+  // 偏移规则: index 0→0, 1→+10, 2→-10, 3→+20, 4→-20 ... 中心对称
+  const edgeOffsetById = useMemo(() => {
+    const STEP = 10;
+    const groupedByTo = new Map<string, string[]>();
+    const groupedByFrom = new Map<string, string[]>();
+    for (const c of connections) {
+      const ta = groupedByTo.get(c.to_node_id) || [];
+      ta.push(c.id);
+      groupedByTo.set(c.to_node_id, ta);
+      const fa = groupedByFrom.get(c.from_node_id) || [];
+      fa.push(c.id);
+      groupedByFrom.set(c.from_node_id, fa);
+    }
+    const result = new Map<string, { entry: number; exit: number }>();
+    for (const c of connections) {
+      const eList = groupedByTo.get(c.to_node_id) || [];
+      const xList = groupedByFrom.get(c.from_node_id) || [];
+      const ei = eList.indexOf(c.id);
+      const xi = xList.indexOf(c.id);
+      const eOff = (ei % 2 === 0 ? 1 : -1) * Math.floor((ei + 1) / 2) * STEP;
+      const xOff = (xi % 2 === 0 ? 1 : -1) * Math.floor((xi + 1) / 2) * STEP;
+      result.set(c.id, { entry: eOff, exit: xOff });
+    }
+    return result;
+  }, [connections]);
+
+  // 2026-07-07 P1-UX-pan: 把所有节点包围盒居中到 main 可视区
+  // - 包围盒用 nodes 自身坐标 + size 算 min/max,留 40px padding
+  // - scale 限制 [0.3, 1.2],load 完自动调一次 + 提供手动按钮
+  const fitView = useCallback(() => {
+    if (nodes.length === 0) return;
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0) return;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const n of nodes) {
+      if (n.position.x < minX) minX = n.position.x;
+      if (n.position.y < minY) minY = n.position.y;
+      if (n.position.x + n.size.width > maxX) maxX = n.position.x + n.size.width;
+      if (n.position.y + n.size.height > maxY) maxY = n.position.y + n.size.height;
+    }
+    const pad = 40;
+    const bw = maxX - minX;
+    const bh = maxY - minY;
+    if (bw <= 0 || bh <= 0) return;
+    const scaleX = (rect.width - pad * 2) / bw;
+    const scaleY = (rect.height - pad * 2) / bh;
+    const scale = Math.max(0.3, Math.min(1.2, Math.min(scaleX, scaleY)));
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    setViewport({
+      scale,
+      x: rect.width / 2 - cx * scale,
+      y: rect.height / 2 - cy * scale,
+    });
+  }, [nodes]);
+
+  // load 完成后等一帧再 fit(svg mount 完才能拿 rect)
+  const didFitRef = useRef(false);
+  useEffect(() => {
+    if (loading) return;
+    if (nodes.length === 0) return;
+    if (didFitRef.current) return;
+    const t = setTimeout(() => { fitView(); didFitRef.current = true; }, 60);
+    return () => clearTimeout(t);
+  }, [loading, nodes.length, fitView]);
 
   const toWorld = useCallback((sx: number, sy: number) => {
     const rect = svgRef.current?.getBoundingClientRect();
@@ -215,7 +317,11 @@ export default function CanvasPage() {
   };
 
   const onCanvasMouseDown = (e: React.MouseEvent) => {
-    if (e.target !== e.currentTarget) return;
+    // 2026-07-07 P1-UX-pan: 节点铺满后 SVG 没有空白可点,改用 closest 检测节点
+    // 点中节点/handle/resize 跳过,其他(连线/网格/连接点)都允许 pan
+    const t = e.target as Element | null;
+    if (t && t.closest && t.closest('[data-canvas-node]')) return;
+    if (t && t.closest && t.closest('[data-canvas-port],[data-canvas-resize]')) return;
     setSelectedNodeId(null);
     setSelectedNodeIds(new Set());
     setPendingWire(null);
@@ -228,11 +334,17 @@ export default function CanvasPage() {
     if (d.kind === "node") {
       const dx = (e.clientX - d.startX) / viewport.scale;
       const dy = (e.clientY - d.startY) / viewport.scale;
-      setNodes((prev) => prev.map((n) => {
-        const sp = d.startPositions[n.id];
-        if (!sp) return n;
-        return { ...n, position: { x: sp.x + dx, y: sp.y + dy } };
-      }));
+      // P1-性能:拖动期直接改 SVG <g> 的 transform attribute,完全绕开 React state,
+      // 否则 41 节点 setNodes 会触发 41 节点重渲染 → 1017ms forced reflow
+      dragBypassRef.current = true;
+      const last = lastDragPosRef.current;
+      for (const id of d.nodeIds) {
+        const sp = d.startPositions[id];
+        if (!sp) continue;
+        const g = nodeRefs.current.get(id);
+        if (g) g.setAttribute("transform", `translate(${sp.x + dx} ${sp.y + dy})`);
+        last[id] = { x: sp.x + dx, y: sp.y + dy };
+      }
     } else if (d.kind === "pan") {
       setViewport((v) => ({ ...v, x: d.panX0 + (e.clientX - d.startX), y: d.panY0 + (e.clientY - d.startY) }));
     } else if (d.kind === "wire") {
@@ -258,11 +370,22 @@ export default function CanvasPage() {
       // are logged but don't break the drag UX.
       const dx = (e.clientX - d.startX) / viewport.scale;
       const dy = (e.clientY - d.startY) / viewport.scale;
+      const last = lastDragPosRef.current;
+      // P1-性能:拖动期间没调 setNodes,这里 commit 一次性同步 React state
+      // 否则画布看起来动了但 state 没动,下次 render 节点会跳回
+      setNodes((prev) => prev.map((n) => {
+        const np = last[n.id];
+        if (!np) return n;
+        return { ...n, position: { x: np.x, y: np.y } };
+      }));
+      dragBypassRef.current = false;
       for (const id of d.nodeIds) {
         const sp = d.startPositions[id];
         if (!sp) continue;
-        try { await Nodes.update(id, { position: { x: sp.x + dx, y: sp.y + dy } }); } catch {}
+        const np = last[id] || { x: sp.x + dx, y: sp.y + dy };
+        try { await Nodes.update(id, { position: { x: np.x, y: np.y } }); } catch {}
       }
+      lastDragPosRef.current = {};
     } else if (d.kind === "wire") {
       const w = toWorld(e.clientX, e.clientY);
       const target = findNearestPort(w, d.fromNodeId, d.fromPort);
@@ -321,16 +444,25 @@ export default function CanvasPage() {
     } catch (e: unknown) { setError(e instanceof Error ? e.message : String(e)); }
   };
 
-  const onWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    const delta = -e.deltaY * 0.001;
-    const newScale = Math.min(2, Math.max(0.3, viewport.scale * (1 + delta)));
-    const rect = svgRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-    setViewport((v) => ({ scale: newScale, x: mx - (mx - v.x) * (newScale / v.scale), y: my - (my - v.y) * (newScale / v.scale) }));
-  };
+  // P1-性能:React wheel 事件默认 passive=true → preventDefault() 静默失败且刷控制台
+  // 用原生非 passive 监听器 + setViewport(走 React state,但 preventDefault 生效抑制页面滚动)
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el) return;
+    const handler = (e: WheelEvent) => {
+      e.preventDefault();
+      const delta = -e.deltaY * 0.001;
+      const rect = el.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      setViewport((v) => {
+        const newScale = Math.min(2, Math.max(0.3, v.scale * (1 + delta)));
+        return { scale: newScale, x: mx - (mx - v.x) * (newScale / v.scale), y: my - (my - v.y) * (newScale / v.scale) };
+      });
+    };
+    el.addEventListener("wheel", handler, { passive: false });
+    return () => { el.removeEventListener("wheel", handler); };
+  }, []);
 
   // P1-UX-8: 自动布局 — 拓扑分层 BFS,每层横排,孤立节点放右下。
   // 纯函数:输入 nodes/connections,输出 Map<id, {x, y}>。
@@ -533,15 +665,12 @@ export default function CanvasPage() {
   if (loading) return <div style={{ padding: 40, color: "#737373" }}>加载画布…</div>;
   if (!project) return <div style={{ padding: 40, color: "#ef4444" }}>项目不存在</div>;
 
-  const selectedNode = nodes.find((n) => n.id === selectedNodeId) || null;
-  const selectedAssets = selectedNode ? assets.filter((a) => a.node_id === selectedNode.id) : [];
-
   return (
     <div style={{ height: "100vh", display: "flex", flexDirection: "column" }}>
       <header style={{ padding: "10px 16px", borderBottom: "1px solid #262626", display: "flex", alignItems: "center", gap: 12, background: "#0a0a0a" }}>
         <button onClick={() => router.push("/")} style={{ background: "transparent", border: "none", color: "#a3a3a3", fontSize: 13 }}>← 返回项目列表</button>
         <h1 style={{ fontSize: 15, fontWeight: 500, flex: 1 }}>{project.title}</h1>
-        <span style={{ fontSize: 12, color: "#737373" }}>{nodes.length} 节点 · {connections.length} 连线 · {assets.length} 资产</span>
+        <span style={{ fontSize: 12, color: "#737373" }}>{nodes.length} 节点 · <span style={{ color: "#60a5fa" }}>{edgeStats.main} 主路</span> · <span style={{ color: "#a3a3a3" }}>{edgeStats.branch} 支线</span> · {assets.length} 资产</span>
         {clipboard && <span style={{ fontSize: 11, color: "#10b981" }}>📋 已复制 {clipboard.node.title}</span>}
       </header>
 
@@ -611,7 +740,6 @@ export default function CanvasPage() {
             onMouseDown={onCanvasMouseDown}
             onMouseMove={onMouseMove}
             onMouseUp={onMouseUp}
-            onWheel={onWheel}
             onContextMenu={(e) => {
               e.preventDefault();
               // P1-UX-8: 画布空白处右键弹菜单
@@ -639,15 +767,27 @@ export default function CanvasPage() {
                 const from = nodes.find((n) => n.id === c.from_node_id);
                 const to = nodes.find((n) => n.id === c.to_node_id);
                 if (!from || !to) return null;
-                const x1 = from.position.x + from.size.width / 2;
+                // 2026-07-08 P1-UX-line-channel: 分道偏移 - entryOffset 用于入端 X, exitOffset 用于出端 X
+                const off = edgeOffsetById.get(c.id) || { entry: 0, exit: 0 };
+                const x1 = from.position.x + from.size.width / 2 + off.exit;
                 const y1 = from.position.y + from.size.height;
-                const x2 = to.position.x + to.size.width / 2;
+                const x2 = to.position.x + to.size.width / 2 + off.entry;
                 const y2 = to.position.y;
                 const color = CONNECTION_COLORS[c.connection_type];
-                const midY = (y1 + y2) / 2;
+                // 2026-07-08 P1-UX-line-flow: 主路 vs 支路
+                // 主路 = 两端都在"生成链节点"集合(script/episode_plan/style_baseline/storyboard/image/video/subtitles/concatenate)
+                // 支路 = 任意一端是资产(character/scene/prop)→ 资产引用,不画箭头
+                const FLOW_NODES = new Set(["script", "episode_plan", "style_baseline", "storyboard", "image", "video", "subtitles", "concatenate"]);
+                const isMain = FLOW_NODES.has(from.type) && FLOW_NODES.has(to.type);
+                // 2026-07-08 P1-UX-line-channel: 三段正交折线(垂直+水平+垂直) + 端点 X 偏移
+                const midY = y1 + (y2 - y1) * 0.5;
+                const strokeWidth = isMain ? 2.5 : 1.2;
+                const opacity = isMain ? 0.85 : 0.45;
+                const dasharray = isMain ? undefined : "4,3";
+                const arrowMarker = isMain ? `url(#arrow-${c.connection_type === "data_flow" ? "data" : c.connection_type === "control_flow" ? "control" : "dependency"})` : undefined;
                 return (
                   <g key={c.id} style={{ cursor: "pointer" }} onClick={(e) => { e.stopPropagation(); if (confirm(`删除连线 (${c.connection_type})？`)) deleteConnection(c.id); }}>
-                    <path d={`M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`} stroke={color} strokeWidth={2} fill="none" opacity={0.7} markerEnd={`url(#arrow-${c.connection_type === "data_flow" ? "data" : c.connection_type === "control_flow" ? "control" : "dependency"})`} />
+                    <path d={`M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`} stroke={color} strokeWidth={strokeWidth} fill="none" opacity={opacity} {...(dasharray ? { strokeDasharray: dasharray } : {})} {...(arrowMarker ? { markerEnd: arrowMarker } : {})} />
                   </g>
                 );
               })}
@@ -666,27 +806,45 @@ export default function CanvasPage() {
                 const selected = n.id === selectedNodeId || selectedNodeIds.has(n.id);
                 const w = n.size.width;
                 const h = n.size.height;
-                const assetCount = assets.filter((a) => a.node_id === n.id).length;
+                const assetCount = assetCountByNode.get(n.id) || 0;
+                // 2026-07-08 P1-UX-node-status: 边框颜色 根据 status 取,默认 = 节点类型色
+                const nodeStatus = (n.metadata?.status as string) || "idle";
+                const statusColor: Record<string, string> = {
+                  idle: m.color,          // 未跑 - 节点色
+                  running: "#3b82f6",     // 跑中 - 亮蓝
+                  succeeded: "#10b981",   // 成功 - 绿
+                  failed: "#ef4444",      // 失败 - 红
+                };
+                const borderColor = statusColor[nodeStatus] || m.color;
                 return (
-                  <g key={n.id} transform={`translate(${n.position.x} ${n.position.y})`} style={{ cursor: "grab" }}
+                  <g key={n.id} data-canvas-node="1" ref={(el) => { if (el) nodeRefs.current.set(n.id, el); else nodeRefs.current.delete(n.id); }} transform={`translate(${n.position.x} ${n.position.y})`} style={{ cursor: "grab" }}
                      onMouseDown={(e) => onNodeMouseDown(e, n)}>
                     {selected && <rect x={-4} y={-4} width={w + 8} height={h + 8} rx={8} fill="none" stroke="#3b82f6" strokeWidth={2} />}
-                    <rect width={w} height={h} rx={6} fill="#171717" stroke={m.color} strokeWidth={selected ? 2 : 1} />
+                    <rect width={w} height={h} rx={6} fill="#171717" stroke={borderColor} strokeWidth={selected ? 2 : 1} />
                     <rect width={w} height={6} rx={6} fill={m.color} />
                     <rect y={3} width={w} height={3} fill={m.color} />
                     <text x={12} y={32} fontSize={18} fill={m.color}>{m.icon}</text>
                     <text x={36} y={32} fontSize={13} fontWeight={500} fill="#e5e5e5">{n.title}</text>
                     <text x={12} y={52} fontSize={10} fill="#737373">{n.type}</text>
                     {assetCount > 0 && <text x={w - 12} y={52} fontSize={10} fill="#a3a3a3" textAnchor="end">📦 {assetCount}</text>}
+                    {/* 2026-07-08 P1-UX-node-status: 状态徽章 (右上角小圈 + 文字) */}
+                    {nodeStatus !== "idle" && (
+                      <g>
+                        <circle cx={w - 10} cy={14} r={5} fill={borderColor} stroke="#0a0a0a" strokeWidth={1} />
+                        <text x={w - 16} y={18} fontSize={9} fill={borderColor} textAnchor="end">
+                          {nodeStatus === "running" ? "⏳" : nodeStatus === "succeeded" ? "✓" : "✗"}
+                        </text>
+                      </g>
+                    )}
 
-                    <circle cx={w / 2} cy={0} r={5} fill="#10b981" stroke="#0a0a0a" strokeWidth={2} style={{ cursor: "crosshair" }}
+                    <circle data-canvas-port="1" cx={w / 2} cy={0} r={5} fill="#10b981" stroke="#0a0a0a" strokeWidth={2} style={{ cursor: "crosshair" }}
                             onMouseDown={(e) => onPortMouseDown(e, n.id, "in")} />
-                    <circle cx={w / 2} cy={h} r={5} fill="#3b82f6" stroke="#0a0a0a" strokeWidth={2} style={{ cursor: "crosshair" }}
+                    <circle data-canvas-port="1" cx={w / 2} cy={h} r={5} fill="#3b82f6" stroke="#0a0a0a" strokeWidth={2} style={{ cursor: "crosshair" }}
                             onMouseDown={(e) => onPortMouseDown(e, n.id, "out")} />
 
                     {/* resize 柄（仅选中时显示） */}
                     {selected && (
-                      <rect x={w - 10} y={h - 10} width={10} height={10} fill="#3b82f6" stroke="white" strokeWidth={1} style={{ cursor: "nwse-resize" }}
+                      <rect data-canvas-resize="1" x={w - 10} y={h - 10} width={10} height={10} fill="#3b82f6" stroke="white" strokeWidth={1} style={{ cursor: "nwse-resize" }}
                             onMouseDown={(e) => onResizeHandleMouseDown(e, n)} />
                     )}
                   </g>
@@ -694,6 +852,26 @@ export default function CanvasPage() {
               })}
             </g>
           </svg>
+
+          {/* 2026-07-07 P1-UX-pan: 画布右下角浮层工具条 — fit view + zoom + reset */}
+          <div style={{ position: "absolute", right: 12, bottom: 12, display: "flex", flexDirection: "column", gap: 6, zIndex: 10 }}>
+            <button onClick={fitView} title="适应屏幕 (Fit to view)"
+              style={{ width: 36, height: 36, background: "#171717", border: "1px solid #404040", borderRadius: 4, color: "#e5e5e5", fontSize: 16, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+              📐
+            </button>
+            <button onClick={() => setViewport((v) => ({ ...v, scale: Math.min(2, v.scale * 1.2) }))} title="放大"
+              style={{ width: 36, height: 36, background: "#171717", border: "1px solid #404040", borderRadius: 4, color: "#e5e5e5", fontSize: 16, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+              ➕
+            </button>
+            <button onClick={() => setViewport((v) => ({ ...v, scale: Math.max(0.2, v.scale / 1.2) }))} title="缩小"
+              style={{ width: 36, height: 36, background: "#171717", border: "1px solid #404040", borderRadius: 4, color: "#e5e5e5", fontSize: 16, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+              ➖
+            </button>
+            <button onClick={() => setViewport({ x: 0, y: 0, scale: 1 })} title="重置视图"
+              style={{ width: 36, height: 36, background: "#171717", border: "1px solid #404040", borderRadius: 4, color: "#e5e5e5", fontSize: 14, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+              ⌂
+            </button>
+          </div>
 
           {pendingWire && (() => {
             const fromN = nodes.find((n) => n.id === pendingWire.fromNodeId);
@@ -920,12 +1098,13 @@ export default function CanvasPage() {
         {/* P0-AI-4: 右下角浮动任务面板 (SSE 实时进度) */}
         <TaskPanel
           activeTaskId={activeTaskId}
-          onTaskDone={() => {
-            // P1-UX-fox Step 3: 任务完成后(succeeded/failed 都触发)
-            // 重拉 nodes/connections/assets,把后端 batch-spawned 的
-            // character/scene/prop/storyboard 节点并入画布。
-            // 之前这里只有注释,画布看不到任何子节点 → "空壳"反馈。
-            load();
+          onTaskDone={(task) => {
+            // 闪烁修复 3/4：只在 succeeded 时 load,避免失败时无意义重拉
+            // (failed 已有 TaskPanel 红字提示,不需要再 load)
+            if (task?.state === "succeeded") {
+              load();
+            }
+            setActiveTaskId(null);
           }}
           onClose={() => setActiveTaskId(null)}
         />
