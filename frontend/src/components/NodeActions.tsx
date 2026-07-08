@@ -1,4 +1,4 @@
-// NodeActions.tsx — P0-AI-1 + P0-AI-5 组合组件
+﻿// NodeActions.tsx — P0-AI-1 + P0-AI-5 组合组件
 //
 // 浮动 action bar,选中节点时显示在节点上方/下方,包含:
 //   1. 模型选择下拉 (P0-AI-5) — 从 GET /api/v1/providers 拉
@@ -13,7 +13,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useRef } from "react";
-import { Providers, Generate, Projects, type ProviderInfo, type TaskInfo, type CanvasNode, type Connection, type Asset } from "../lib/api";
+import { Providers, Generate, Projects, Nodes, type ProviderInfo, type TaskInfo, type CanvasNode, type Connection, type Asset } from "../lib/api";
 import { AI_PRESETS, getPresetsByMode, getPresetByKey, getPresetsGroupedByVendor, type AIPreset } from "../lib/presets";
 
 type Props = {
@@ -35,6 +35,9 @@ type Props = {
   onTaskStart?: (task: TaskInfo) => void;  // P0-AI-4: 启动任务后回调,父组件负责 TaskPanel
   onClone?: () => void;   // P1-UX-7: 克隆节点(父组件拿到 nodeId 后调后端)
   onClose: () => void;    // 关闭按钮
+  // 2026-07-08 P1-UX-LLM-NodePanel: modelKey 由父组件(节点详情面板)管理,
+  // NodeActions 浮动 bar 只读不设。必须传,且必为 "vendor:model" 格式。
+  modelKey: string;
 };
 
 const TYPE_MAP: Record<string, string> = {
@@ -61,9 +64,12 @@ const FIELDS = [
   { key: "dialogue", label: "对话/旁白", placeholder: "本镜台词(留空=无)", type: "text" as const,  full: true  },
 ];
 
-export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt, projectId, refNodes = [], allNodes = [], allConnections = [], allAssets = [], onTaskStart, onClone, onClose }: Props) {
-  const [providers, setProviders] = useState<ProviderInfo[]>([]);
-  const [modelKey, setModelKey] = useState<string>("");
+export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt, projectId, refNodes = [], allNodes = [], allConnections = [], allAssets = [], onTaskStart, onClone, onClose, modelKey }: Props) {
+  // 2026-07-08 P1-UX-LLM-NodePanel: modelKey 改为 props 由父组件管理,
+  // 浮动 bar 不可改 LLM(去节点详情面板改)。providers 拉取也搬去 page.tsx
+  // 避免两端重复请求。这里用 mock 占位,filteredProviders / selectedProvider /
+  // cost 提示都走 props。
+  const [providers] = useState<ProviderInfo[]>([]);
   const [prompt, setPrompt] = useState<string>(defaultPrompt);
   // P1-UX-fox Step 3: 小说内容(script 节点专用)。后端 stage_0
   // 走 params.source_text 启动 4 阶段流水线(stage_0 / 0_5 /
@@ -252,18 +258,8 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
     setPrompt((p) => `${p}${p && !p.endsWith(" ") ? " " : ""}@${idx} `);
   };
 
-  // 加载 provider 列表
-  useEffect(() => {
-    Providers.list()
-      .then((res) => {
-        setProviders(res.providers);
-        // 默认选第一个匹配 type 的 provider
-        const wantType = TYPE_MAP[nodeType] || "image";
-        const first = res.providers.find((p) => p.type === wantType);
-        if (first) setModelKey(first.key);
-      })
-      .catch((e) => setProvidersErr(String(e)));
-  }, [nodeType]);
+  // 2026-07-08 P1-UX-LLM-NodePanel: provider 加载 + model_key 恢复 + 写回
+  // 全部搬到 page.tsx,这里只读 props modelKey
 
   // P1-UX-2: compute the upstream asset list for the current
   // refMode. "Smart" returns every approved/needs_user_review
@@ -309,20 +305,9 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
   // 任务轮询 (P0-AI-4 替换为 SSE — 父组件管理 TaskPanel)
   useEffect(() => {}, []); // 保留以避免 hooks 顺序问题
 
-  const filteredProviders = providers.filter((p) => {
-    const want = TYPE_MAP[nodeType] || "image";
-    return p.type === want;
-  });
-
-  // P0-AI-5: 按 vendor 分组用于 optgroup (阿里/火山/豆包/Mock)
-  const groupedByVendor = filteredProviders.reduce<Record<string, typeof filteredProviders>>((acc, p) => {
-    const k = p.vendor || "other";
-    if (!acc[k]) acc[k] = [];
-    acc[k].push(p);
-    return acc;
-  }, {});
-
-  // P0-AI-5: 计算当前选中模型的预计成本
+  // 2026-07-08 P1-UX-LLM-NodePanel: 浮动 bar 不再列 provider,只 read-only 显示。
+  // 真正可选的 provider 下拉在 page.tsx 节点详情面板,这里 selectedProvider 走
+  // 空数组(无 provider 缓存)所以 cost 提示行自然不渲染,LLM 信息在右侧。
   const selectedProvider = providers.find((p) => p.key === modelKey);
   const estimatedCost = selectedProvider?.cost_rmb ?? 0;
   const estimatedCostLabel = selectedProvider
@@ -448,27 +433,31 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
         </button>
       </div>
 
+      {/* 2026-07-08 P1-UX-LLM-NodePanel: LLM 选择搬到节点详情面板,
+          浮动 bar 只 read-only 显示当前 modelKey + 提示"去详情改" */}
       <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
-        <select
-          value={modelKey}
-          onChange={(e) => setModelKey(e.target.value)}
-          style={{ flex: 1, padding: "6px 8px", borderRadius: 4, border: "1px solid #444", background: "#1a1a24", color: "#fff" }}
+        <div
+          title="请在右侧节点详情面板修改 LLM 选择"
+          style={{
+            flex: 1,
+            padding: "6px 8px",
+            borderRadius: 4,
+            border: "1px solid #1e3a5f",
+            background: "#0f0f17",
+            color: "#93c5fd",
+            fontSize: 11,
+            fontFamily: "ui-monospace, monospace",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 6,
+          }}
         >
-          {filteredProviders.length === 0 && <option value="">(无匹配模型)</option>}
-          {Object.entries(groupedByVendor).map(([vendor, list]) => (
-            <optgroup key={vendor} label={VENDOR_LABEL[vendor] || vendor}>
-              {list.map((p) => {
-                const costHint = p.cost_unit === "free" ? "(免费)" :
-                  `~¥${p.cost_rmb.toFixed(3)}${p.cost_unit === "per_image" ? "/张" : p.cost_unit === "per_5s_video" ? "/5s" : ""}`;
-                return (
-                  <option key={p.key} value={p.key}>
-                    {p.model} {costHint}
-                  </option>
-                );
-              })}
-            </optgroup>
-          ))}
-        </select>
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {modelKey || "(未设 LLM,去详情面板选)"}
+          </span>
+          <span style={{ color: "#60a5fa", fontSize: 10 }}>详情改</span>
+        </div>
         <button
           onClick={handleGenerate}
           disabled={submitting || !modelKey}

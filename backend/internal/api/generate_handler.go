@@ -140,15 +140,41 @@ func NewGenerateHandler(nodeStore *node.Store, assetStore *asset.Store, connStor
 			}
 		}
 
-		// Resolve model key. If the client passed an explicit
-		// model_key, use it; otherwise walk the resolver.
-		// For now we just look up directly in the registry;
-		// the resolver 4-layer chain (node/project/stage/registry)
-		// can be plugged in once we wire node.model_key
-		// reads (C6). B1.1 keeps the surface tiny.
+		// Resolve model key. Resolution order (highest → lowest):
+		//   1. req.ModelKey (前端 body 显式传, 临时覆盖)
+		//   2. n.Metadata["model_key"] (节点级持久化, "保存到节点"按钮写入)
+		//   3. projectKeys["llm"|"image"|"video"] (项目级 default_model_keys)
+		//   4. defaultModelForNodeType(n.Type) (按类型硬编码兜底)
+		// 注: 3 走 stage runner 的 StageInput.ProjectKeys 路径已通;
+		//    direct provider 路径 (image/video/concatenate/post) 这里额外取一次。
 		chosenKey := req.ModelKey
 		if chosenKey == "" {
-			// pick a default per node type
+			if mk, ok := n.Metadata["model_key"].(string); ok && mk != "" {
+				chosenKey = mk
+			}
+		}
+		if chosenKey == "" {
+			// 项目级 default_model_keys 兜底 (loadProjectKeys 走 SQL 读项目)
+			pk := loadProjectKeys(r.Context(), projectStore, n.ProjectID)
+			if pk != nil {
+				switch n.Type {
+				case node.TypeImage, node.TypeCharacter, node.TypeScene, node.TypeProp, node.TypeStoryboard:
+					if v, ok := pk["image"]; ok && v != "" {
+						chosenKey = v
+					}
+				case node.TypeVideo:
+					if v, ok := pk["video"]; ok && v != "" {
+						chosenKey = v
+					}
+				case node.TypeScript, node.TypeEpisodePlan, node.TypeStyleBaseline, node.TypeSubtitles, node.TypeConcatenate, node.TypePost:
+					if v, ok := pk["llm"]; ok && v != "" {
+						chosenKey = v
+					}
+				}
+			}
+		}
+		if chosenKey == "" {
+			// pick a default per node type (硬编码兜底)
 			chosenKey = defaultModelForNodeType(n.Type)
 		}
 		if chosenKey == "" {

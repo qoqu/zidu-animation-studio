@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, useRef, useCallback, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { Projects, Nodes, Connections, Assets, Generate, WorkflowTemplates, NODE_META, type Project, type CanvasNode, type NodeType, type Connection, type ConnectionType, type Asset, type AssetState, type Size, type WorkflowTemplate } from "@/lib/api";
+import { Projects, Nodes, Connections, Assets, Generate, WorkflowTemplates, NODE_META, Providers, type Project, type CanvasNode, type NodeType, type Connection, type ConnectionType, type Asset, type AssetState, type Size, type WorkflowTemplate, type ProviderInfo } from "@/lib/api";
 import NodeActions from "@/components/NodeActions";
 import TaskPanel from "@/components/TaskPanel";
 
@@ -127,6 +127,38 @@ export default function CanvasPage() {
   const [clipboard, setClipboard] = useState<Clipboard>(null);
   // P1-UX-8: 画布右键菜单 — 空白处/节点上
   const [contextMenu, setContextMenu] = useState<{x: number; y: number; kind: "canvas" | "node"; nodeId?: string} | null>(null);
+  // 2026-07-08 P1-UX-LLM-NodePanel: per-node LLM 选择,搬到节点详情面板
+  // - providers: GET /api/v1/providers 拉的列表
+  // - nodeModelKey: 当前 selectedNode 的 model_key(从 metadata 读)
+  // - nodeModelKeyLoadedRef: 防止节点切换时把已保存的值被 first-match 覆盖
+  // - VENDOR_LABEL 与 NodeActions.tsx 同步(中英 vendor 标签)
+  // - filteredNodeProviders: 按 selectedNode.type 过滤(像/视/文)
+  const [providers, setProviders] = useState<ProviderInfo[]>([]);
+  const [nodeModelKey, setNodeModelKey] = useState<string>("");
+  const nodeModelKeyLoadedRef = useRef(false);
+  const VENDOR_LABEL: Record<string, string> = {
+    dashscope: "阿里 DashScope",
+    openai: "OpenAI 兼容",
+    mock: "Mock 测试",
+  };
+  const NODE_PROVIDER_CAP: Record<NodeType, "image" | "video" | "llm"> = {
+    image: "image",
+    character: "image",
+    scene: "image",
+    prop: "image",
+    storyboard: "image",
+    video: "video",
+    concatenate: "video",
+    post: "video",         // 后期节点(对应 video provider)
+    empty: "llm",          // 空节点占位(走 LLM,不会真调,占位而已)
+    script: "llm",
+    episode_plan: "llm",
+    style_baseline: "llm",
+    subtitles: "llm",
+  };
+  // P1-UX-LLM-NodePanel 修: filteredNodeProviders 不在这里算 (用了未声明的
+  // selectedNode 会 TS2448),挪到 aside 渲染时 inline filter,见下 currentProviders。
+  void providers; // providers 仍在此处声明 (state 来自上方),aside 渲染时会用上
 
   const svgRef = useRef<SVGSVGElement>(null);
   const dragRef = useRef<Drag>(null);
@@ -159,9 +191,61 @@ export default function CanvasPage() {
 
   useEffect(() => { load(); }, [load]);
 
+  // 2026-07-08 P1-UX-LLM-NodePanel: 加载 provider 列表
+  // mount 时拉一次,失败仅 console.warn(用户没要求 provider 下拉也能用其它功能)
+  useEffect(() => {
+    Providers.list()
+      .then((r) => setProviders(r.providers || []))
+      .catch((e) => console.warn("[Canvas] providers 加载失败:", e));
+  }, []);
+
   // 闪烁修复 1/2：selectedAssets 用 useMemo,避免 assets 变时无条件 filter 重算
   // 【铁律】hook 不能放在早返回之后——必须紧跟 useState/useRef 区
   const selectedNode = nodes.find((n) => n.id === selectedNodeId) || null;
+
+  // P1-UX-LLM-NodePanel 修: 上面那两段 useEffect 挪到这里 (selectedNode 声明之后)
+  // 2026-07-08 P1-UX-LLM-NodePanel: 节点切换时从 metadata.model_key 读 nodeModelKey
+  // 切到 selectedNode 时,先看 metadata 是否有 model_key 且仍在 providers 列表中
+  // - 有:用 metadata 里的
+  // - 没有:从 filteredNodeProviders 选 first 匹配当默认(避免初次打开空白)
+  // - 切换节点时清空 nodeModelKeyLoadedRef,让"用户改了再写回"逻辑在下一个节点
+  //   重新跑(不会把上一个节点的值误写到新节点)
+  useEffect(() => {
+    if (!selectedNode) {
+      setNodeModelKey("");
+      nodeModelKeyLoadedRef.current = false;
+      return;
+    }
+    const saved = (selectedNode.metadata as Record<string, unknown> | undefined)?.model_key;
+    if (typeof saved === "string" && saved && providers.some((p) => p.key === saved)) {
+      setNodeModelKey(saved);
+    } else {
+      const first = providers.filter((p) => p.type === NODE_PROVIDER_CAP[selectedNode.type] || p.type === "llm")[0];
+      setNodeModelKey(first?.key || "");
+    }
+    nodeModelKeyLoadedRef.current = true;
+  }, [selectedNode?.id, providers]); // 故意 omit filteredNodeProviders 防死循环
+
+  // 2026-07-08 P1-UX-LLM-NodePanel: 用户改下拉 → 500ms debounce → 写回 metadata
+  // 写回:PATCH /api/v1/nodes/{id} 同步更新本地 nodes 数组
+  // 错误只 console.warn,不弹 alert(写回失败不应阻塞用户改其它节点)
+  useEffect(() => {
+    if (!selectedNode) return;
+    if (!nodeModelKeyLoadedRef.current) return;
+    if (!nodeModelKey) return;
+    const saved = (selectedNode.metadata as Record<string, unknown> | undefined)?.model_key;
+    if (saved === nodeModelKey) return; // 没变,跳过
+    const nodeId = selectedNode.id;
+    const value = nodeModelKey;
+    const t = setTimeout(() => {
+      Nodes.update(nodeId, { metadata: { model_key: value } as unknown as Record<string, unknown> })
+        .then((updated) => {
+          setNodes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
+        })
+        .catch((e) => console.warn("[Canvas] model_key 写回失败:", e));
+    }, 500);
+    return () => clearTimeout(t);
+  }, [nodeModelKey, selectedNode?.id]);
   const selectedAssets = useMemo(
     () => (selectedNode ? assets.filter((a) => a.node_id === selectedNode.id) : []),
     [assets, selectedNode]
@@ -944,6 +1028,55 @@ export default function CanvasPage() {
               <div>ID：<code style={{ fontSize: 10, color: "#525252" }}>{selectedNode.id.slice(0, 8)}…</code></div>
             </div>
 
+            {/* 2026-07-08 P1-UX-LLM-NodePanel: per-node LLM 选择,独立区块
+                - 跟「改类型」一个级别,不再藏在浮动 bar 里
+                - 改下拉 → 500ms debounce → PATCH /nodes/{id} 写回 metadata.model_key
+                - 展示 cost 提示 + vendor/model 明细
+                - 浮动 bar (NodeActions) 改 read-only,只读 nodeModelKey
+            */}
+            <div style={{ marginBottom: 12, padding: 8, background: "#0f0f17", border: "1px solid #1e3a5f", borderRadius: 3 }}>
+              <h4 style={{ fontSize: 11, color: "#60a5fa", marginBottom: 6, textTransform: "uppercase" }}>LLM 配置</h4>
+              <label style={{ fontSize: 10, color: "#a3a3a3", display: "block", marginBottom: 4 }}>
+                模型 (per-node, 类型: {NODE_PROVIDER_CAP[selectedNode.type]})
+              </label>
+              <select
+                value={nodeModelKey}
+                onChange={(e) => setNodeModelKey(e.target.value)}
+                style={{ width: "100%", padding: 6, background: "#171717", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 3, fontSize: 12 }}
+              >
+                {(() => {
+                  const cap = selectedNode ? NODE_PROVIDER_CAP[selectedNode.type] : "llm";
+                  return providers.filter((p) => p.type === cap);
+                })().length === 0 && <option value="">(无可用模型)</option>}
+                {(() => {
+                  const cap = selectedNode ? NODE_PROVIDER_CAP[selectedNode.type] : "llm";
+                  return providers.filter((p) => p.type === cap);
+                })().map((p) => {
+                  const hint = p.cost_unit === "free" ? "免"
+                    : `~￥${p.cost_rmb.toFixed(3)}${p.cost_unit === "per_image" ? "/张" : p.cost_unit === "per_5s_video" ? "/5s" : ""}`;
+                  return (
+                    <option key={p.key} value={p.key}>
+                      {p.vendor} · {p.model} ({hint})
+                    </option>
+                  );
+                })}
+              </select>
+              {/* cost 提示 + vendor/model 详情 */}
+              {nodeModelKey && (() => {
+                const p = providers.find((x) => x.key === nodeModelKey);
+                if (!p) return null;
+                return (
+                  <div style={{ marginTop: 6, fontSize: 10, color: "#a3a3a3", fontFamily: "ui-monospace, monospace" }}>
+                    <div>vendor: <span style={{ color: "#e5e5e5" }}>{VENDOR_LABEL[p.vendor] || p.vendor}</span></div>
+                    <div>model:  <span style={{ color: "#e5e5e5" }}>{p.model}</span></div>
+                    <div>cost:   <span style={{ color: p.cost_unit === "free" ? "#10b981" : "#fbbf24" }}>
+                      {p.cost_unit === "free" ? "免成本" : `￥${p.cost_rmb.toFixed(3)} / ${p.cost_unit}`}
+                    </span></div>
+                  </div>
+                );
+              })()}
+            </div>
+
             <div style={{ marginBottom: 12, padding: 8, background: "#0f0f0f", border: "1px solid #262626", borderRadius: 3 }}>
               <h4 style={{ fontSize: 11, color: "#737373", marginBottom: 6, textTransform: "uppercase" }}>结构化字段</h4>
               {selectedNode.type === "script" && (
@@ -1065,6 +1198,9 @@ export default function CanvasPage() {
             nodeTitle={selectedNode.title}
             defaultPrompt={String(selectedNode.metadata.prompt ?? "")}
             projectId={projectId}
+            // 2026-07-08 P1-UX-LLM-NodePanel: LLM 选择在节点详情面板,
+            // 浮动 bar 里 read-only 显示当前 nodeModelKey
+            modelKey={nodeModelKey}
               refNodes={nodes
                 .filter((n) => ["image", "video", "storyboard"].includes(n.type) && n.id !== selectedNode.id)
                 .sort((a, b) => a.id.localeCompare(b.id))
