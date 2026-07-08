@@ -259,90 +259,126 @@ func builtinTemplates() []*TemplateBlueprint {
 }
 
 func addV4Nodes(t *TemplateBlueprint) {
-	// Row 1: 起点链 (script → episode_plan → style_baseline)
+	// T 字布局: 主链路 (Row 1) + 资产居中 (Row 2-4) + 镜头层 (Row 5-6) + 后期 (Row 7)
+	// X 锚点: 主链路居中 360, 资产列中心对齐主链路, 镜头列向右展开
+	// Y 间距 140 (资产层之间留 60 给连接线)
+	const mainW = presetNodeW // 180
+	const mainX0 = 360         // 主链路 X 起点 (script)
+	const stepX = 240          // 列间距
+	// 资产层居中到主链路 360 ± 360 (3 角色 = 0/240/480, 对齐主链路 ±60)
+	// 镜头层以 storyboard X=0 起点, image 从 240 开始, video 从 240 开始
+	// 后期从 video 末端 720 + 120 = 840 继续
+	_ = mainW
+	_ = mainX0
+	_ = stepX
+
+	// Row 1: 起点链 (script → episode_plan → style_baseline), Y=0 (顶部)
 	t.Nodes = append(t.Nodes,
 		TemplateNodeSpec{
 			Key: "script", Type: node.TypeScript,
-			Title: "📖 小说→剧本", X: 0, Y: 80,
+			Title: "📖 小说→剧本", X: 0, Y: 0,
 			Width: presetNodeW, Height: presetNodeH,
 			Metadata: map[string]interface{}{"stage_id": "stage_0", "episode": 1},
 		},
 		TemplateNodeSpec{
 			Key: "episode_plan", Type: node.TypeEpisodePlan,
-			Title: "🎬 集级大纲", X: 240, Y: 80,
+			Title: "🎬 集级大纲", X: 240, Y: 0,
 			Width: presetNodeW, Height: presetNodeH,
 			Metadata: map[string]interface{}{"stage_id": "stage_0_5"},
 		},
 		TemplateNodeSpec{
 			Key: "style_baseline", Type: node.TypeStyleBaseline,
-			Title: "🎨 资产清单", X: 480, Y: 80,
+			Title: "🎨 资产清单", X: 480, Y: 0,
 			Width: presetNodeW, Height: presetNodeH,
 			Metadata: map[string]interface{}{"stage_id": "stage_2"},
 		},
 	)
-	// Row 2: 角色 (3 个)
+	// Row 2: 角色 (3 个), Y=180
 	for i := 1; i <= 3; i++ {
 		t.Nodes = append(t.Nodes, TemplateNodeSpec{
-			Key: roleKey(i), Type: node.TypeCharacter,
-			Title: roleTitle(i), X: float64((i - 1) * 240), Y: 240,
+			Key:         roleKey(i),
+			Type:        node.TypeCharacter,
+			Title:       roleTitle(i),
+			X:           float64((i - 1) * 240),
+			Y:           180,
 			Width: presetNodeW, Height: presetNodeH,
 			Metadata: map[string]interface{}{"stage_id": "stage_3a", "role_index": i, "is_template": true},
 		})
 	}
-	// Row 3: 场景 (2 个)
+	// Row 3: 场景 (2 个), Y=320
 	for i := 1; i <= 2; i++ {
 		t.Nodes = append(t.Nodes, TemplateNodeSpec{
-			Key: sceneKey(i), Type: node.TypeScene,
-			Title: sceneTitle(i), X: float64((i - 1) * 240), Y: 360,
+			Key:         sceneKey(i),
+			Type:        node.TypeScene,
+			Title:       sceneTitle(i),
+			X:           float64(120 + (i - 1) * 240),
+			Y:           320,
 			Width: presetNodeW, Height: presetNodeH,
 			Metadata: map[string]interface{}{"stage_id": "stage_3b", "scene_index": i, "is_template": true},
 		})
 	}
-	// Row 4: 道具 (2 个)
+	// Row 4: 道具 (2 个), Y=460
 	for i := 1; i <= 2; i++ {
 		t.Nodes = append(t.Nodes, TemplateNodeSpec{
-			Key: propKey(i), Type: node.TypeProp,
-			Title: propTitle(i), X: float64((i - 1) * 240), Y: 480,
+			Key:         propKey(i),
+			Type:        node.TypeProp,
+			Title:       propTitle(i),
+			X:           float64(120 + (i - 1) * 240),
+			Y:           460,
 			Width: presetNodeW, Height: presetNodeH,
 			Metadata: map[string]interface{}{"stage_id": "stage_3c", "prop_index": i, "is_template": true},
 		})
 	}
-	// Row 5: 故事板 + 3 镜头图
+	// Row 5: 故事板 (Y=600) — 单独一行,资产层都汇入它
 	t.Nodes = append(t.Nodes,
 		TemplateNodeSpec{
 			Key: "storyboard", Type: node.TypeStoryboard,
-			Title: "🎞️ 故事板", X: 0, Y: 620,
+			Title: "🎞️ 故事板", X: 0, Y: 600,
 			Width: presetNodeW, Height: presetNodeH,
 			Metadata: map[string]interface{}{"stage_id": "stage_4"},
 		},
 	)
+	// Row 5.5: 3 镜头图 (Y=600 同行,X 从 240 展开)
 	for i := 1; i <= 3; i++ {
 		t.Nodes = append(t.Nodes, TemplateNodeSpec{
-			Key: imageKey(i), Type: node.TypeImage,
-			Title: imageTitle(i), X: float64(240 + (i-1)*240), Y: 620,
+			Key:         imageKey(i),
+			Type:        node.TypeImage,
+			Title:       imageTitle(i),
+			X:           float64(240 + (i-1)*240),
+			Y:           600,
 			Width: presetNodeW, Height: presetNodeH,
 			Metadata: map[string]interface{}{"stage_id": "stage_5", "shot_index": i, "is_template": true},
 		})
 	}
-	// Row 6: 3 视频 + 字幕 + 终版
+	// Row 6: 3 视频 (Y=780) — 每列对齐 image
 	for i := 1; i <= 3; i++ {
 		t.Nodes = append(t.Nodes, TemplateNodeSpec{
-			Key: videoKey(i), Type: node.TypeVideo,
-			Title: videoTitle(i), X: float64((i - 1) * 240), Y: 760,
+			Key:         videoKey(i),
+			Type:        node.TypeVideo,
+			Title:       videoTitle(i),
+			X:           float64(240 + (i - 1) * 240),
+			Y:           780,
 			Width: presetNodeW, Height: presetNodeH,
 			Metadata: map[string]interface{}{"stage_id": "stage_6", "shot_index": i, "is_template": true},
 		})
 	}
+	// Row 7: 后期 (Y=780 同行) → 字幕 (Y=780) → 终版 (Y=780),X 顺延
 	t.Nodes = append(t.Nodes,
 		TemplateNodeSpec{
+			Key: "post", Type: node.TypePost,
+			Title: "🎬 后期", X: 1020, Y: 780,
+			Width: presetNodeW, Height: presetNodeH,
+			Metadata: map[string]interface{}{"stage_id": "stage_7"},
+		},
+		TemplateNodeSpec{
 			Key: "subtitles", Type: node.TypeSubtitles,
-			Title: "💬 字幕", X: 720, Y: 760,
+			Title: "💬 字幕", X: 1260, Y: 780,
 			Width: presetNodeW, Height: presetNodeH,
 			Metadata: map[string]interface{}{"stage_id": "stage_8"},
 		},
 		TemplateNodeSpec{
 			Key: "concatenate", Type: node.TypeConcatenate,
-			Title: "🎯 终版", X: 960, Y: 760,
+			Title: "🎯 终版", X: 1500, Y: 780,
 			Width: presetNodeW, Height: presetNodeH,
 			Metadata: map[string]interface{}{"stage_id": "stage_9"},
 		},
@@ -395,12 +431,15 @@ func addV4Connections(t *TemplateBlueprint) {
 			From: imageKey(i), To: videoKey(i), Type: connection.TypeDataFlow,
 		})
 	}
-	// 视频 → 字幕 → 终版
+	// 视频 → 后期 → 字幕 → 终版 (2026-07-08 增 stage_7 后期超分/转场 node)
 	for i := 1; i <= 3; i++ {
 		t.Connections = append(t.Connections, TemplateConnSpec{
-			From: videoKey(i), To: "subtitles", Type: connection.TypeDataFlow,
+			From: videoKey(i), To: "post", Type: connection.TypeDataFlow,
 		})
 	}
+	t.Connections = append(t.Connections, TemplateConnSpec{
+		From: "post", To: "subtitles", Type: connection.TypeDataFlow,
+	})
 	t.Connections = append(t.Connections, TemplateConnSpec{
 		From: "subtitles", To: "concatenate", Type: connection.TypeDataFlow,
 	})

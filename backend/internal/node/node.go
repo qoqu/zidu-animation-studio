@@ -30,12 +30,14 @@ const (
 	TypeVideo         NodeType = "video"
 	TypeSubtitles     NodeType = "subtitles"
 	TypeConcatenate   NodeType = "concatenate"
+	// TypePost = 后期 (stage_7: 超分/转场) - 2026-07-08 P1-UX-stage7
+	TypePost NodeType = "post"
 )
 
 var allTypes = map[NodeType]bool{
 	TypeScript: true, TypeEpisodePlan: true, TypeStyleBaseline: true,
 	TypeCharacter: true, TypeScene: true, TypeProp: true, TypeStoryboard: true,
-	TypeImage: true, TypeVideo: true, TypeSubtitles: true, TypeConcatenate: true,
+	TypeImage: true, TypeVideo: true, TypeSubtitles: true, TypeConcatenate: true, TypePost: true,
 }
 
 func IsValid(t NodeType) bool { return allTypes[t] }
