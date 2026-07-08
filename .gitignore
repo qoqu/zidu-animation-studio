@@ -52,3 +52,7 @@ backend/_verify_tmp/
 # TypeScript build info
 *.tsbuildinfo
 
+# Next.js dev runtime logs
+frontend/dev.err
+frontend/dev.out
+
