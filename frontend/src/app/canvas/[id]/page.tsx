@@ -775,10 +775,12 @@ export default function CanvasPage() {
                 const y2 = to.position.y;
                 const color = CONNECTION_COLORS[c.connection_type];
                 // 2026-07-08 P1-UX-line-flow: 主路 vs 支路
-                // 主路 = 两端都在"生成链节点"集合(script/episode_plan/style_baseline/storyboard/image/video/subtitles/concatenate)
+                // 用"资产黑名单"反向判断(2026-07-08 修:原 FLOW_NODES 白名单漏了 post,导致新铺项目 post→subtitles 变细虚线)
+                // 主路 = 两端都不在资产集 → 生成链任意两节点(包含 post)
                 // 支路 = 任意一端是资产(character/scene/prop)→ 资产引用,不画箭头
-                const FLOW_NODES = new Set(["script", "episode_plan", "style_baseline", "storyboard", "image", "video", "subtitles", "concatenate"]);
-                const isMain = FLOW_NODES.has(from.type) && FLOW_NODES.has(to.type);
+                const ASSET_NODES = new Set(["character", "scene", "prop"]);
+                const isBranch = ASSET_NODES.has(from.type) || ASSET_NODES.has(to.type);
+                const isMain = !isBranch;
                 // 2026-07-08 P1-UX-line-channel: 三段正交折线(垂直+水平+垂直) + 端点 X 偏移
                 const midY = y1 + (y2 - y1) * 0.5;
                 const strokeWidth = isMain ? 2.5 : 1.2;
