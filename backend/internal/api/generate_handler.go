@@ -303,6 +303,20 @@ func runGenerate(ctx context.Context, n *node.Node, nodeStore *node.Store, taskI
 			Prompt:            prompt,
 		}
 		p = provider.NewCustomHTTP(cfg)
+	} else if strings.HasPrefix(modelKey, "custom:llm:") {
+		// 2026-07-09 P1-UX-LLM-CustomConfig: 节点 metadata 存的 custom:llm:base64(json)
+		// 在 direct provider 路径也解一遭。stage runner 路径 (stages.parseCustomLLMKey) 已
+		// 支持,现在 image/video/post/concatenate 这些直调 provider 的节点也能走。
+		p = parseCustomLLMKeyLocal(modelKey)
+		if p == nil {
+			if t, ok := globalTasks.get(taskID); ok {
+				t.State = "failed"
+				t.Error = "custom:llm: key 格式错误,需要 base64({api_url, api_key, model})"
+				t.FinishedAt = time.Now().UTC().Format(time.RFC3339)
+				globalTasks.put(t)
+			}
+			return
+		}
 	} else {
 		p, err = provider.Default().Get(modelKey)
 		if err != nil {
@@ -895,5 +909,37 @@ func encodeJSONB64(v interface{}) string {
 // pointer. Kept separate so the call site reads cleanly.
 func encodeSpawnReportB64(r *stages.SpawnReport) string {
 	return encodeJSONB64(r)
+}
+
+// 2026-07-09 P1-UX-LLM-CustomConfig: 解析 custom:llm:{base64(json)} 格式的 model key。
+// 与 stages.parseCustomLLMKey 等价(那边是私有函数),在 api 包内重写一份。
+// JSON 字段: api_url, api_key, model。任一缺失返回 nil。
+func parseCustomLLMKeyLocal(key string) provider.Provider {
+	parts := strings.SplitN(key, ":", 3)
+	if len(parts) < 3 || parts[0] != "custom" || parts[1] != "llm" {
+		return nil
+	}
+	jsonBytes, err := base64.StdEncoding.DecodeString(parts[2])
+	if err != nil {
+		return nil
+	}
+	var cfg struct {
+		APIURL string `json:"api_url"`
+		APIKey string `json:"api_key"`
+		Model  string `json:"model"`
+	}
+	if err := json.Unmarshal(jsonBytes, &cfg); err != nil {
+		return nil
+	}
+	if cfg.APIURL == "" || cfg.Model == "" {
+		return nil
+	}
+	return provider.NewCustomHTTP(provider.CustomHTTPConfig{
+		APIURL:       cfg.APIURL,
+		APIKey:       cfg.APIKey,
+		Model:        cfg.Model,
+		RequestMode:  "llm_chat",
+		TypeOverride: provider.TypeLLM,
+	})
 }
 

@@ -160,6 +160,18 @@ export default function CanvasPage() {
   // selectedNode 会 TS2448),挪到 aside 渲染时 inline filter,见下 currentProviders。
   void providers; // providers 仍在此处声明 (state 来自上方),aside 渲染时会用上
 
+  // 2026-07-09 P1-UX-LLM-CustomConfig: 自定义 LLM 输入
+  // - isCustomLLM: nodeModelKey 是否 custom:llm: 前缀(已保存的自定义配置)
+  // - customLLMOpen: 是否展开自定义输入区
+  // - customApiUrl/Key/Model: 3 字段输入
+  // - customLLMErr: 错误提示
+  const isCustomLLM = nodeModelKey.startsWith("custom:llm:");
+  const [customLLMOpen, setCustomLLMOpen] = useState(false);
+  const [customApiUrl, setCustomApiUrl] = useState("");
+  const [customApiKey, setCustomApiKey] = useState("");
+  const [customModel, setCustomModel] = useState("");
+  const [customLLMErr, setCustomLLMErr] = useState("");
+
   const svgRef = useRef<SVGSVGElement>(null);
   const dragRef = useRef<Drag>(null);
   // P1-性能:节点 DOM 引用 Map,拖动期直接改 transform attribute,绕开 React state 重渲染
@@ -1033,48 +1045,153 @@ export default function CanvasPage() {
                 - 改下拉 → 500ms debounce → PATCH /nodes/{id} 写回 metadata.model_key
                 - 展示 cost 提示 + vendor/model 明细
                 - 浮动 bar (NodeActions) 改 read-only,只读 nodeModelKey
+                2026-07-09 P1-UX-LLM-CustomConfig: 加「自定义 LLM」入口
+                - 情形 A: 选预注册模型 → 下拉 + cost 详情(原样)
+                - 情形 B: nodeModelKey 是 custom:llm: 前缀 → 显示已保存摘要 + 清除按钮
+                - 触发: 下拉选「⚙️ 自定义 LLM...」→ 展开 URL/Key/Model 输入 + 保存到节点
             */}
             <div style={{ marginBottom: 12, padding: 8, background: "#0f0f17", border: "1px solid #1e3a5f", borderRadius: 3 }}>
               <h4 style={{ fontSize: 11, color: "#60a5fa", marginBottom: 6, textTransform: "uppercase" }}>LLM 配置</h4>
-              <label style={{ fontSize: 10, color: "#a3a3a3", display: "block", marginBottom: 4 }}>
-                模型 (per-node, 类型: {NODE_PROVIDER_CAP[selectedNode.type]})
-              </label>
-              <select
-                value={nodeModelKey}
-                onChange={(e) => setNodeModelKey(e.target.value)}
-                style={{ width: "100%", padding: 6, background: "#171717", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 3, fontSize: 12 }}
-              >
-                {(() => {
-                  const cap = selectedNode ? NODE_PROVIDER_CAP[selectedNode.type] : "llm";
-                  return providers.filter((p) => p.type === cap);
-                })().length === 0 && <option value="">(无可用模型)</option>}
-                {(() => {
-                  const cap = selectedNode ? NODE_PROVIDER_CAP[selectedNode.type] : "llm";
-                  return providers.filter((p) => p.type === cap);
-                })().map((p) => {
-                  const hint = p.cost_unit === "free" ? "免"
-                    : `~￥${p.cost_rmb.toFixed(3)}${p.cost_unit === "per_image" ? "/张" : p.cost_unit === "per_5s_video" ? "/5s" : ""}`;
-                  return (
-                    <option key={p.key} value={p.key}>
-                      {p.vendor} · {p.model} ({hint})
-                    </option>
-                  );
-                })}
-              </select>
-              {/* cost 提示 + vendor/model 详情 */}
-              {nodeModelKey && (() => {
-                const p = providers.find((x) => x.key === nodeModelKey);
-                if (!p) return null;
-                return (
-                  <div style={{ marginTop: 6, fontSize: 10, color: "#a3a3a3", fontFamily: "ui-monospace, monospace" }}>
-                    <div>vendor: <span style={{ color: "#e5e5e5" }}>{VENDOR_LABEL[p.vendor] || p.vendor}</span></div>
-                    <div>model:  <span style={{ color: "#e5e5e5" }}>{p.model}</span></div>
-                    <div>cost:   <span style={{ color: p.cost_unit === "free" ? "#10b981" : "#fbbf24" }}>
-                      {p.cost_unit === "free" ? "免成本" : `￥${p.cost_rmb.toFixed(3)} / ${p.cost_unit}`}
-                    </span></div>
+
+              {isCustomLLM ? (
+                // 情形 B: 已保存自定义 LLM,显示摘要 + 清除按钮
+                <div>
+                  <div style={{ fontSize: 10, color: "#a3a3a3", marginBottom: 4 }}>已保存自定义 LLM:</div>
+                  <div style={{ fontSize: 10, color: "#10b981", fontFamily: "ui-monospace, monospace", marginBottom: 6, wordBreak: "break-all" }}>
+                    {nodeModelKey.slice(0, 60)}…
                   </div>
-                );
-              })()}
+                  <button
+                    onClick={() => {
+                      const first = providers.filter((p) => p.type === NODE_PROVIDER_CAP[selectedNode.type])[0];
+                      setNodeModelKey(first?.key || "");
+                      setCustomLLMOpen(false);
+                    }}
+                    style={{ width: "100%", padding: 4, background: "#171717", color: "#fbbf24", border: "1px solid #404040", borderRadius: 3, fontSize: 11, cursor: "pointer" }}
+                  >
+                    清除并改回预注册模型
+                  </button>
+                </div>
+              ) : !customLLMOpen ? (
+                // 情形 A: 选预注册模型
+                <>
+                  <label style={{ fontSize: 10, color: "#a3a3a3", display: "block", marginBottom: 4 }}>
+                    模型 (per-node, 类型: {NODE_PROVIDER_CAP[selectedNode.type]})
+                  </label>
+                  <select
+                    value={nodeModelKey}
+                    onChange={(e) => {
+                      if (e.target.value === "__custom__") {
+                        setCustomLLMOpen(true);
+                        setCustomLLMErr("");
+                      } else {
+                        setNodeModelKey(e.target.value);
+                      }
+                    }}
+                    style={{ width: "100%", padding: 6, background: "#171717", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 3, fontSize: 12 }}
+                  >
+                    {(() => {
+                      const cap = selectedNode ? NODE_PROVIDER_CAP[selectedNode.type] : "llm";
+                      return providers.filter((p) => p.type === cap);
+                    })().length === 0 && <option value="">(无可用模型)</option>}
+                    {(() => {
+                      const cap = selectedNode ? NODE_PROVIDER_CAP[selectedNode.type] : "llm";
+                      return providers.filter((p) => p.type === cap);
+                    })().map((p) => {
+                      const hint = p.cost_unit === "free" ? "免"
+                        : `~￥${p.cost_rmb.toFixed(3)}${p.cost_unit === "per_image" ? "/张" : p.cost_unit === "per_5s_video" ? "/5s" : ""}`;
+                      return (
+                        <option key={p.key} value={p.key}>
+                          {p.vendor} · {p.model} ({hint})
+                        </option>
+                      );
+                    })}
+                    <option value="__custom__">⚙️ 自定义 LLM...</option>
+                  </select>
+                  {/* cost 提示 + vendor/model 详情 */}
+                  {nodeModelKey && (() => {
+                    const p = providers.find((x) => x.key === nodeModelKey);
+                    if (!p) return null;
+                    return (
+                      <div style={{ marginTop: 6, fontSize: 10, color: "#a3a3a3", fontFamily: "ui-monospace, monospace" }}>
+                        <div>vendor: <span style={{ color: "#e5e5e5" }}>{VENDOR_LABEL[p.vendor] || p.vendor}</span></div>
+                        <div>model:  <span style={{ color: "#e5e5e5" }}>{p.model}</span></div>
+                        <div>cost:   <span style={{ color: p.cost_unit === "free" ? "#10b981" : "#fbbf24" }}>
+                          {p.cost_unit === "free" ? "免成本" : `￥${p.cost_rmb.toFixed(3)} / ${p.cost_unit}`}
+                        </span></div>
+                      </div>
+                    );
+                  })()}
+                </>
+              ) : (
+                // 自定义 LLM 输入区
+                <div>
+                  <div style={{ fontSize: 10, color: "#a3a3a3", marginBottom: 6 }}>
+                    填入 OpenAI 兼容 API 的 URL/Key/Model,保存后此节点走你提供的端点。
+                  </div>
+                  <label style={{ fontSize: 10, color: "#a3a3a3", display: "block", marginBottom: 2 }}>API URL</label>
+                  <input
+                    type="text"
+                    value={customApiUrl}
+                    onChange={(e) => setCustomApiUrl(e.target.value)}
+                    placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
+                    style={{ width: "100%", padding: 4, marginBottom: 6, background: "#171717", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 3, fontSize: 11, fontFamily: "ui-monospace, monospace" }}
+                  />
+                  <label style={{ fontSize: 10, color: "#a3a3a3", display: "block", marginBottom: 2 }}>API Key</label>
+                  <input
+                    type="password"
+                    value={customApiKey}
+                    onChange={(e) => setCustomApiKey(e.target.value)}
+                    placeholder="sk-..."
+                    style={{ width: "100%", padding: 4, marginBottom: 6, background: "#171717", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 3, fontSize: 11, fontFamily: "ui-monospace, monospace" }}
+                  />
+                  <label style={{ fontSize: 10, color: "#a3a3a3", display: "block", marginBottom: 2 }}>Model</label>
+                  <input
+                    type="text"
+                    value={customModel}
+                    onChange={(e) => setCustomModel(e.target.value)}
+                    placeholder="qwen-plus / gpt-4o / claude-sonnet-4-..."
+                    style={{ width: "100%", padding: 4, marginBottom: 6, background: "#171717", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 3, fontSize: 11, fontFamily: "ui-monospace, monospace" }}
+                  />
+                  {customLLMErr && (
+                    <div style={{ fontSize: 10, color: "#f87171", marginBottom: 6 }}>{customLLMErr}</div>
+                  )}
+                  <div style={{ display: "flex", gap: 4 }}>
+                    <button
+                      onClick={() => {
+                        setCustomLLMErr("");
+                        if (!customApiUrl.trim()) { setCustomLLMErr("API URL 必填"); return; }
+                        if (!customModel.trim()) { setCustomLLMErr("Model 必填"); return; }
+                        // base64 encode: API Key 留空照样存(代理/无认证端点)
+                        const cfg = { api_url: customApiUrl.trim(), api_key: customApiKey.trim(), model: customModel.trim() };
+                        const cfg_json = JSON.stringify(cfg);
+                        const cfg_b64 = btoa(unescape(encodeURIComponent(cfg_json)));
+                        const customKey = `custom:llm:${cfg_b64}`;
+                        setNodeModelKey(customKey);
+                        setCustomLLMOpen(false);
+                        // 输入清空(已写入 metadata)
+                        setCustomApiUrl("");
+                        setCustomApiKey("");
+                        setCustomModel("");
+                      }}
+                      style={{ flex: 1, padding: 4, background: "#1e3a5f", color: "#e5e5e5", border: "1px solid #60a5fa", borderRadius: 3, fontSize: 11, cursor: "pointer" }}
+                    >
+                      保存到节点
+                    </button>
+                    <button
+                      onClick={() => {
+                        setCustomLLMOpen(false);
+                        setCustomLLMErr("");
+                        setCustomApiUrl("");
+                        setCustomApiKey("");
+                        setCustomModel("");
+                      }}
+                      style={{ padding: 4, background: "#171717", color: "#a3a3a3", border: "1px solid #404040", borderRadius: 3, fontSize: 11, cursor: "pointer" }}
+                    >
+                      取消
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div style={{ marginBottom: 12, padding: 8, background: "#0f0f0f", border: "1px solid #262626", borderRadius: 3 }}>
