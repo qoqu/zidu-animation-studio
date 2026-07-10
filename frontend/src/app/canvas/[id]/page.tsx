@@ -2,8 +2,10 @@
 import { useEffect, useState, useRef, useCallback, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Projects, Nodes, Connections, Assets, Generate, WorkflowTemplates, NODE_META, Providers, type Project, type CanvasNode, type NodeType, type Connection, type ConnectionType, type Asset, type AssetState, type Size, type WorkflowTemplate, type ProviderInfo } from "@/lib/api";
+import { AI_PRESETS } from "@/lib/presets";
 import NodeActions from "@/components/NodeActions";
 import TaskPanel from "@/components/TaskPanel";
+import ModelSettingsModal from "@/components/ModelSettingsModal";
 
   type Drag =
     | { kind: "node"; nodeId: string; nodeIds: string[]; startX: number; startY: number; nodeX0: number; nodeY0: number; startPositions: Record<string, { x: number; y: number }> }
@@ -55,6 +57,8 @@ export default function CanvasPage() {
   const [loading, setLoading] = useState(true);
   // P0-AI-1: AI 一键生成面板显示开关
   const [showActions, setShowActions] = useState(false);
+  // 全局模型设置面板 (跟小狐狸画布一致)
+  const [showModelSettings, setShowModelSettings] = useState(false);
   // V4 预设工作流弹窗
   const [showPresetModal, setShowPresetModal] = useState(false);
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
@@ -140,6 +144,10 @@ export default function CanvasPage() {
     dashscope: "阿里 DashScope",
     openai: "OpenAI 兼容",
     mock: "Mock 测试",
+    volces: "火山豆包直连",
+    agnes: "Agnes",
+    ai666: "AI X平台",
+    custom: "自定义",
   };
   const NODE_PROVIDER_CAP: Record<NodeType, "image" | "video" | "llm"> = {
     image: "image",
@@ -229,11 +237,19 @@ export default function CanvasPage() {
       return;
     }
     const saved = (selectedNode.metadata as Record<string, unknown> | undefined)?.model_key;
-    if (typeof saved === "string" && saved && providers.some((p) => p.key === saved)) {
+    if (typeof saved === "string" && saved && (providers.some((p) => p.key === saved) || saved.startsWith("preset:") || saved.startsWith("custom:"))) {
       setNodeModelKey(saved);
     } else {
-      const first = providers.filter((p) => p.type === NODE_PROVIDER_CAP[selectedNode.type] || p.type === "llm")[0];
-      setNodeModelKey(first?.key || "");
+      // first-match: 真实 provider 优先, 否则 preset, 否则空
+      const real = providers.filter((p) => p.type === NODE_PROVIDER_CAP[selectedNode.type] || p.type === "llm")[0];
+      if (real) {
+        setNodeModelKey(real.key);
+      } else {
+        const cap = NODE_PROVIDER_CAP[selectedNode.type];
+        const presetMode = cap === "llm" ? "llm" : cap;
+        const preset = AI_PRESETS.find((p) => p.mode === presetMode);
+        setNodeModelKey(preset ? `preset:${preset.key}` : "");
+      }
     }
     nodeModelKeyLoadedRef.current = true;
   }, [selectedNode?.id, providers]); // 故意 omit filteredNodeProviders 防死循环
@@ -250,7 +266,28 @@ export default function CanvasPage() {
     const nodeId = selectedNode.id;
     const value = nodeModelKey;
     const t = setTimeout(() => {
-      Nodes.update(nodeId, { metadata: { model_key: value } as unknown as Record<string, unknown> })
+      // 2026-07-10 P1-UX-ModelSettings: preset:xxx 形式时, 同步把 AI_PRESETS
+      // 里 8 字段 (api_preset/api_url/api_key/model_id/quality/ratio/
+      // extra_json/request_mode) 写到 metadata, 后端 generate_handler
+      // 入口会把这些字段 merge 到 params 让 params.api_preset 非空
+      // 走 custom_http 路径(后端 metadata 8 字段 merge 见
+      // backend/internal/api/generate_handler.go runGenerate 入口)
+      const meta: Record<string, unknown> = { model_key: value };
+      if (value.startsWith("preset:")) {
+        const presetKey = value.slice("preset:".length);
+        const preset = AI_PRESETS.find((p) => p.key === presetKey);
+        if (preset) {
+          meta.api_preset = preset.key;
+          meta.api_url = preset.apiUrl;
+          meta.api_key = ""; // 留空, 用户在前端 API 弹窗手填
+          meta.model_id = preset.model;
+          meta.quality = preset.quality || preset.size || "";
+          meta.ratio = preset.ratio || "";
+          meta.extra_json = preset.extraJson;
+          meta.request_mode = preset.requestMode;
+        }
+      }
+      Nodes.update(nodeId, { metadata: meta as unknown as Record<string, unknown> })
         .then((updated) => {
           setNodes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
         })
@@ -768,6 +805,9 @@ export default function CanvasPage() {
         <h1 style={{ fontSize: 15, fontWeight: 500, flex: 1 }}>{project.title}</h1>
         <span style={{ fontSize: 12, color: "#737373" }}>{nodes.length} 节点 · <span style={{ color: "#60a5fa" }}>{edgeStats.main} 主路</span> · <span style={{ color: "#a3a3a3" }}>{edgeStats.branch} 支线</span> · {assets.length} 资产</span>
         {clipboard && <span style={{ fontSize: 11, color: "#10b981" }}>📋 已复制 {clipboard.node.title}</span>}
+        <button onClick={() => setShowModelSettings(true)} style={{ padding: "6px 12px", background: "transparent", color: "#a3a3a3", border: "1px solid #404040", borderRadius: 4, fontSize: 12 }}>
+          ⚙️ 模型设置
+        </button>
       </header>
 
       {error && <div style={{ padding: "8px 16px", background: "#7f1d1d", color: "#fecaca", fontSize: 12 }}>⚠ {error}<button onClick={() => setError("")} style={{ float: "right", background: "transparent", border: "none", color: "#fecaca" }}>×</button></div>}
@@ -1091,20 +1131,29 @@ export default function CanvasPage() {
                   >
                     {(() => {
                       const cap = selectedNode ? NODE_PROVIDER_CAP[selectedNode.type] : "llm";
-                      return providers.filter((p) => p.type === cap);
-                    })().length === 0 && <option value="">(无可用模型)</option>}
-                    {(() => {
-                      const cap = selectedNode ? NODE_PROVIDER_CAP[selectedNode.type] : "llm";
-                      return providers.filter((p) => p.type === cap);
-                    })().map((p) => {
-                      const hint = p.cost_unit === "free" ? "免"
-                        : `~￥${p.cost_rmb.toFixed(3)}${p.cost_unit === "per_image" ? "/张" : p.cost_unit === "per_5s_video" ? "/5s" : ""}`;
+                      const realList = providers.filter((p) => p.type === cap);
+                      const presetMode = cap === "llm" ? "llm" : cap;
+                      const presetList = AI_PRESETS.filter((p) => p.mode === presetMode);
                       return (
-                        <option key={p.key} value={p.key}>
-                          {p.vendor} · {p.model} ({hint})
-                        </option>
+                        <>
+                          {realList.length === 0 && presetList.length === 0 && <option value="">(无可用模型)</option>}
+                          {realList.length > 0 && <optgroup label="━━ 真实可调用 ━━">{realList.map((p) => {
+                            const hint = p.cost_unit === "free" ? "免"
+                              : `~￥${p.cost_rmb.toFixed(3)}${p.cost_unit === "per_image" ? "/张" : p.cost_unit === "per_5s_video" ? "/5s" : ""}`;
+                            return (
+                              <option key={p.key} value={p.key}>
+                                {p.vendor} · {p.model} ({hint})
+                              </option>
+                            );
+                          })}</optgroup>}
+                          {presetList.length > 0 && <optgroup label="━━ 小狐狸预设 ({presetList.length}) ━━">{presetList.map((p) => (
+                            <option key={`preset:${p.key}`} value={`preset:${p.key}`}>
+                              {(VENDOR_LABEL[(p.key.startsWith("seedream") || p.key.startsWith("seedance")) ? "volces" : p.key.startsWith("agnes") ? "agnes" : p.key.startsWith("ai666") ? "ai666" : p.key.startsWith("custom") ? "custom" : p.key.startsWith("dashscope") ? "dashscope" : "preset"] || p.key.split("-")[0])} · {p.name}
+                            </option>
+                          ))}</optgroup>}
+                        </>
                       );
-                    })}
+                    })()}
                     <option value="__custom__">⚙️ 自定义 LLM...</option>
                   </select>
                   {/* cost 提示 + vendor/model 详情 */}
@@ -1365,6 +1414,14 @@ export default function CanvasPage() {
         />
 
         {/* AI 一键生成面板由 NodeActions 自身处理（点节点时打开），这里不再需要 */}
+
+        {/* 全局模型设置面板 (跟小狐狸画布一致 — 预设所有可用的 LLM/image/video) */}
+        <ModelSettingsModal
+          open={showModelSettings}
+          onClose={() => setShowModelSettings(false)}
+          projectId={projectId}
+          initialDefaultKeys={project?.default_model_keys}
+        />
 
         {/* V4 预设工作流弹窗 */}
         {showPresetModal && (

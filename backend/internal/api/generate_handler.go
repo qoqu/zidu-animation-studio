@@ -261,6 +261,30 @@ func runGenerate(ctx context.Context, n *node.Node, nodeStore *node.Store, taskI
 		globalTasks.put(t)
 	}
 
+	// 2026-07-10 P1-UX-ModelSettings: 节点详情面板下拉选 preset:xxx 形式
+	// (来自全局模型设置 49 个小狐狸预设),后端从 node.metadata 同步把
+	// api_preset/api_url/api_key/model_id/quality/ratio/extra_json/
+	// request_mode/seedance_input_mode 8 个字段补到 params (如果 params 里没有)
+	// 这样 direct provider 路径 (image/video/post/concatenate) 跟 stage runner
+	// 路径都认到,params.api_preset 非空走 custom_http 路径而不是 registry 默认
+	if n.Metadata != nil {
+		for _, k := range []string{"api_preset", "api_url", "api_key", "model_id", "quality", "ratio", "extra_json", "request_mode", "seedance_input_mode"} {
+			if _, exists := params[k]; exists {
+				continue
+			}
+			if v, ok := n.Metadata[k].(string); ok && v != "" {
+				params[k] = v
+			}
+		}
+		// preset:xxx 形式: 从 AI_PRESETS 列表查完整配置填到 params
+		if presetKey, ok := n.Metadata["model_key"].(string); ok && strings.HasPrefix(presetKey, "preset:") {
+			presetName := strings.TrimPrefix(presetKey, "preset:")
+			if _, alreadySet := params["api_preset"]; !alreadySet || params["api_preset"] == "" {
+				params["api_preset"] = presetName
+			}
+		}
+	}
+
 	// P1-UX-fox Step 3: dispatch by node type. The 16-stage
 	// runner is the source of truth for the "business logic"
 	// stages (script / episode_plan / asset extraction /

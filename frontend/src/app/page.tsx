@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Projects, type Project } from "@/lib/api";
+import ModelSettingsModal from "@/components/ModelSettingsModal";
 
 export default function Home() {
   const router = useRouter();
@@ -11,6 +12,7 @@ export default function Home() {
   const [creating, setCreating] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newSourceType, setNewSourceType] = useState<"script" | "image" | "manual">("script");
+  const [showModelSettings, setShowModelSettings] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -64,9 +66,14 @@ export default function Home() {
     <div style={{ height: "100vh", display: "flex", flexDirection: "column" }}>
       <header style={{ padding: "16px 24px", borderBottom: "1px solid #262626", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <h1 style={{ fontSize: 20, fontWeight: 600 }}>自渡动画工作室 v5.0</h1>
-        <button onClick={() => setCreating(true)} style={{ padding: "8px 16px", background: "#3b82f6", color: "white", border: "none", borderRadius: 6, fontSize: 14 }}>
-          + 新建项目
-        </button>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button onClick={() => setShowModelSettings(true)} style={{ padding: "8px 16px", background: "transparent", color: "#a3a3a3", border: "1px solid #404040", borderRadius: 6, fontSize: 14 }}>
+            ⚙️ 模型设置
+          </button>
+          <button onClick={() => setCreating(true)} style={{ padding: "8px 16px", background: "#3b82f6", color: "white", border: "none", borderRadius: 6, fontSize: 14 }}>
+            + 新建项目
+          </button>
+        </div>
       </header>
 
       {error && <div style={{ padding: "12px 24px", background: "#7f1d1d", color: "#fecaca" }}>错误: {error}</div>}
@@ -123,6 +130,11 @@ export default function Home() {
           </div>
         </div>
       )}
+
+      <ModelSettingsModal
+        open={showModelSettings}
+        onClose={() => setShowModelSettings(false)}
+      />
     </div>
   );
 }
