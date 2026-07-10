@@ -179,6 +179,11 @@ export default function CanvasPage() {
   const [customApiKey, setCustomApiKey] = useState("");
   const [customModel, setCustomModel] = useState("");
   const [customLLMErr, setCustomLLMErr] = useState("");
+  // 2026-07-10 P1-UX-ModelSettings-apikey: preset 选完展开 inline apiKey 输入区
+  // url/model 已从 AI_PRESETS 自动写入 metadata, 用户只需要填 api_key
+  const [customApiKeyInputOpen, setCustomApiKeyInputOpen] = useState(false);
+  const [nodeApiKey, setNodeApiKey] = useState("");
+  const nodeApiKeyLoadedRef = useRef(false);
 
   const svgRef = useRef<SVGSVGElement>(null);
   const dragRef = useRef<Drag>(null);
@@ -279,7 +284,7 @@ export default function CanvasPage() {
         if (preset) {
           meta.api_preset = preset.key;
           meta.api_url = preset.apiUrl;
-          meta.api_key = ""; // 留空, 用户在前端 API 弹窗手填
+          // api_key 不在这里写, 由 nodeApiKey useEffect 独立管, 避免覆盖用户已填的 key
           meta.model_id = preset.model;
           meta.quality = preset.quality || preset.size || "";
           meta.ratio = preset.ratio || "";
@@ -295,6 +300,37 @@ export default function CanvasPage() {
     }, 500);
     return () => clearTimeout(t);
   }, [nodeModelKey, selectedNode?.id]);
+
+  // 2026-07-10 P1-UX-ModelSettings-apikey: 节点切时从 metadata.api_key 重载 + customApiKeyInputOpen
+  useEffect(() => {
+    if (!selectedNode) {
+      nodeApiKeyLoadedRef.current = false;
+      return;
+    }
+    const saved = (selectedNode.metadata as Record<string, unknown> | undefined)?.api_key;
+    setNodeApiKey((saved as string) || "");
+    nodeApiKeyLoadedRef.current = true;
+    setCustomApiKeyInputOpen(nodeModelKey.startsWith("preset:"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedNode?.id]);
+
+  // 2026-07-10 P1-UX-ModelSettings-apikey: nodeApiKey 改时 500ms debounce 写 metadata.api_key
+  useEffect(() => {
+    if (!selectedNode) return;
+    if (!nodeApiKeyLoadedRef.current) return;
+    const saved = (selectedNode.metadata as Record<string, unknown> | undefined)?.api_key;
+    if ((saved as string | undefined) === nodeApiKey) return;
+    const nodeId = selectedNode.id;
+    const value = nodeApiKey;
+    const t = setTimeout(() => {
+      Nodes.update(nodeId, { metadata: { api_key: value } as unknown as Record<string, unknown> })
+        .then((updated) => {
+          setNodes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
+        })
+        .catch((e) => console.warn("[Canvas] api_key 写回失败:", e));
+    }, 500);
+    return () => clearTimeout(t);
+  }, [nodeApiKey, selectedNode?.id]);
   const selectedAssets = useMemo(
     () => (selectedNode ? assets.filter((a) => a.node_id === selectedNode.id) : []),
     [assets, selectedNode]
@@ -1120,11 +1156,18 @@ export default function CanvasPage() {
                   <select
                     value={nodeModelKey}
                     onChange={(e) => {
-                      if (e.target.value === "__custom__") {
+                      const v = e.target.value;
+                      if (v === "__custom__") {
                         setCustomLLMOpen(true);
                         setCustomLLMErr("");
                       } else {
-                        setNodeModelKey(e.target.value);
+                        setNodeModelKey(v);
+                        // 2026-07-10 P1-UX-ModelSettings-apikey: 选 preset: 时自动展开 API Key 输入区
+                        if (v.startsWith("preset:")) {
+                          setCustomApiKeyInputOpen(true);
+                        } else {
+                          setCustomApiKeyInputOpen(false);
+                        }
                       }
                     }}
                     style={{ width: "100%", padding: 6, background: "#171717", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 3, fontSize: 12 }}
@@ -1238,6 +1281,28 @@ export default function CanvasPage() {
                     >
                       取消
                     </button>
+                  </div>
+                </div>
+              )}
+
+              {/* 2026-07-10 P1-UX-ModelSettings-apikey: preset 选完展开 inline apiKey 输入区
+                  url/model 已从 AI_PRESETS 自动写入 metadata.api_url/model_id
+                  用户只需要填 api_key (preset 的 apiKey 都是空, 真实 key 用户自己拿)
+                  写回走 nodeApiKey useEffect 独立管, 不跟 modelKey 同步 */}
+              {customApiKeyInputOpen && !isCustomLLM && !customLLMOpen && (
+                <div style={{ marginTop: 8, padding: 6, background: "#0a0a0a", border: "1px dashed #404040", borderRadius: 3 }}>
+                  <label style={{ fontSize: 10, color: "#fbbf24", display: "block", marginBottom: 4 }}>
+                    ⚡ API Key (preset 必需, 500ms 自动保存)
+                  </label>
+                  <input
+                    type="password"
+                    value={nodeApiKey}
+                    onChange={(e) => setNodeApiKey(e.target.value)}
+                    placeholder="从 volces/agnes/ai666 后台获取, e.g. a1b2c3d4-..."
+                    style={{ width: "100%", padding: 4, marginBottom: 4, background: "#171717", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 3, fontSize: 11, fontFamily: "ui-monospace, monospace" }}
+                  />
+                  <div style={{ fontSize: 9, color: "#737373" }}>
+                    {nodeApiKey ? "✓ 已填 key, 可点 AI 一键生成" : "✗ 未填 key, 生成会 401"}
                   </div>
                 </div>
               )}
