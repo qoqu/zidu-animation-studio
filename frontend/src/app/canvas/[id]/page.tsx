@@ -710,13 +710,28 @@ export default function CanvasPage() {
 
   const addNode = async (type: NodeType) => {
     const meta = NODE_META[type];
-    const rect = svgRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const w = toWorld(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    // 2026-07-11 P1-UX-AddNode-Grid: 避免加节点时堆在屏幕中心
+    // 策略: 找当前画布右下角, 新节点紧跟其后 (maxX+280, maxY 或 maxX, maxY+160)
+    // 按 type 分类: 同 type 往右排, 不同 type 往下排一行
+    let posX = 0, posY = 0;
+    if (nodesRef.current.length > 0) {
+      const sameType = nodesRef.current.filter((n) => n.type === type);
+      if (sameType.length > 0) {
+        // 同 type: 排在该 type 最右节点之后
+        const rightmost = sameType.reduce((a, b) => (b.position.x > a.position.x ? b : a));
+        posX = rightmost.position.x + 280;
+        posY = rightmost.position.y;
+      } else {
+        // 不同 type: 排在整个画布最下节点之后
+        const bottommost = nodesRef.current.reduce((a, b) => (b.position.y > a.position.y ? b : a));
+        posX = bottommost.position.x;
+        posY = bottommost.position.y + 160;
+      }
+    }
     try {
       const n = await Nodes.create({
         project_id: projectId, type, title: `新${meta.label}`,
-        position: { x: w.x - 100, y: w.y - 40 }, size: { width: 200, height: 80 },
+        position: { x: posX, y: posY }, size: { width: 200, height: 80 },
       });
       setNodes((prev) => [...prev, n]);
       setSelectedNodeId(n.id);
@@ -1770,9 +1785,14 @@ export default function CanvasPage() {
                     setPresetLoading(true);
                     setError("");
                     try {
-                      // Step 1: apply-template 铺 19 节点 + 26 边
-                      const result = await WorkflowTemplates.apply(projectId, selectedTemplate);
-                      // Step 2: 找 script 节点
+                      // Step 1: 算 origin_y = 当前画布 maxY + 200, 避免 V4 节点跟已有节点重叠
+                      const maxY = nodesRef.current.length > 0
+                        ? Math.max(...nodesRef.current.map((n) => n.position.y + n.size.height))
+                        : 0;
+                      const originY = maxY + 200;
+                      // Step 2: apply-template 铺 19 节点 + 26 边
+                      const result = await WorkflowTemplates.apply(projectId, selectedTemplate, 0, originY);
+                      // Step 3: 找 script 节点
                       const scriptNode = result.nodes?.find((n) => n.type === "script");
                       if (!scriptNode) {
                         // 没找到 script 节点，只刷新画布
@@ -1780,7 +1800,7 @@ export default function CanvasPage() {
                         setShowPresetModal(false);
                         return;
                       }
-                      // Step 3: 调 Generate.start 带 source_text 跑流水线
+                      // Step 4: 调 Generate.start 带 source_text 跑流水线
                       const task = await Generate.start(scriptNode.id, {
                         prompt: "",
                         params: { source_text: presetSourceText.trim() },
