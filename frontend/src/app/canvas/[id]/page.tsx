@@ -184,6 +184,10 @@ export default function CanvasPage() {
   const [customApiKeyInputOpen, setCustomApiKeyInputOpen] = useState(false);
   const [nodeApiKey, setNodeApiKey] = useState("");
   const nodeApiKeyLoadedRef = useRef(false);
+  // 2026-07-10 P1-UX-ModelSettings-merge: React 自写 LLM dropdown
+  // 原生 select 不能折叠 ai666 35 个, 改用 React 控制下拉框 + 3 section 折叠
+  const [llmDropdownOpen, setLlmDropdownOpen] = useState(false);
+  const [ai666Expanded, setAi666Expanded] = useState(false);
 
   const svgRef = useRef<SVGSVGElement>(null);
   const dragRef = useRef<Drag>(null);
@@ -311,6 +315,8 @@ export default function CanvasPage() {
     setNodeApiKey((saved as string) || "");
     nodeApiKeyLoadedRef.current = true;
     setCustomApiKeyInputOpen(nodeModelKey.startsWith("preset:"));
+    setLlmDropdownOpen(false);
+    setAi666Expanded(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedNode?.id]);
 
@@ -1153,52 +1159,199 @@ export default function CanvasPage() {
                   <label style={{ fontSize: 10, color: "#a3a3a3", display: "block", marginBottom: 4 }}>
                     模型 (per-node, 类型: {NODE_PROVIDER_CAP[selectedNode.type]})
                   </label>
-                  <select
-                    value={nodeModelKey}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      if (v === "__custom__") {
-                        setCustomLLMOpen(true);
-                        setCustomLLMErr("");
-                      } else {
-                        setNodeModelKey(v);
-                        // 2026-07-10 P1-UX-ModelSettings-apikey: 选 preset: 时自动展开 API Key 输入区
-                        if (v.startsWith("preset:")) {
-                          setCustomApiKeyInputOpen(true);
-                        } else {
-                          setCustomApiKeyInputOpen(false);
+                  {/* 2026-07-10 P1-UX-ModelSettings-merge: React 自写 dropdown
+                      原生 <select> 不能折叠 ai666 35 个 + 不能 disabled custom 3 个
+                      改用按钮触发 + 下拉 div, 3 section + ai666 折叠 + custom 标灰 */}
+                  {(() => {
+                    const cap = selectedNode ? NODE_PROVIDER_CAP[selectedNode.type] : "llm";
+                    const realList = providers.filter((p) => p.type === cap);
+                    const presetMode = cap === "llm" ? "llm" : cap;
+                    const presetList = AI_PRESETS.filter((p) => p.mode === presetMode);
+                    // 当前选中的显示文本
+                    let currentLabel = "(未选)";
+                    if (nodeModelKey) {
+                      const realP = realList.find((p) => p.key === nodeModelKey);
+                      if (realP) {
+                        const hint = realP.cost_unit === "free" ? "免" : `~￥${realP.cost_rmb.toFixed(3)}`;
+                        currentLabel = `${realP.vendor} · ${realP.model} (${hint})`;
+                      } else if (nodeModelKey.startsWith("preset:")) {
+                        const presetKey = nodeModelKey.slice("preset:".length);
+                        const preset = presetList.find((p) => p.key === presetKey);
+                        if (preset) {
+                          const vendor = VENDOR_LABEL[
+                            preset.key.startsWith("seedream") || preset.key.startsWith("seedance") ? "volces"
+                            : preset.key.startsWith("agnes") ? "agnes"
+                            : preset.key.startsWith("ai666") ? "ai666"
+                            : preset.key.startsWith("custom") ? "custom"
+                            : preset.key.startsWith("dashscope") ? "dashscope" : "preset"
+                          ] || preset.key.split("-")[0];
+                          currentLabel = `⚡ ${vendor} · ${preset.name}`;
                         }
                       }
-                    }}
-                    style={{ width: "100%", padding: 6, background: "#171717", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 3, fontSize: 12 }}
-                  >
-                    {(() => {
-                      const cap = selectedNode ? NODE_PROVIDER_CAP[selectedNode.type] : "llm";
-                      const realList = providers.filter((p) => p.type === cap);
-                      const presetMode = cap === "llm" ? "llm" : cap;
-                      const presetList = AI_PRESETS.filter((p) => p.mode === presetMode);
-                      return (
-                        <>
-                          {realList.length === 0 && presetList.length === 0 && <option value="">(无可用模型)</option>}
-                          {realList.length > 0 && <optgroup label="━━ 真实可调用 ━━">{realList.map((p) => {
-                            const hint = p.cost_unit === "free" ? "免"
-                              : `~￥${p.cost_rmb.toFixed(3)}${p.cost_unit === "per_image" ? "/张" : p.cost_unit === "per_5s_video" ? "/5s" : ""}`;
-                            return (
-                              <option key={p.key} value={p.key}>
-                                {p.vendor} · {p.model} ({hint})
-                              </option>
-                            );
-                          })}</optgroup>}
-                          {presetList.length > 0 && <optgroup label="━━ 小狐狸预设 ({presetList.length}) ━━">{presetList.map((p) => (
-                            <option key={`preset:${p.key}`} value={`preset:${p.key}`}>
-                              {(VENDOR_LABEL[(p.key.startsWith("seedream") || p.key.startsWith("seedance")) ? "volces" : p.key.startsWith("agnes") ? "agnes" : p.key.startsWith("ai666") ? "ai666" : p.key.startsWith("custom") ? "custom" : p.key.startsWith("dashscope") ? "dashscope" : "preset"] || p.key.split("-")[0])} · {p.name}
-                            </option>
-                          ))}</optgroup>}
-                        </>
-                      );
-                    })()}
-                    <option value="__custom__">⚙️ 自定义 LLM...</option>
-                  </select>
+                    }
+                    // 按 vendor 分 presetList
+                    const volcesList = presetList.filter((p) => p.key.startsWith("seedream") || p.key.startsWith("seedance"));
+                    const agnesList = presetList.filter((p) => p.key.startsWith("agnes"));
+                    const ai666List = presetList.filter((p) => p.key.startsWith("ai666"));
+                    const customList = presetList.filter((p) => p.key.startsWith("custom"));
+                    const dashscopeList = presetList.filter((p) => p.key.startsWith("dashscope"));
+                    return (
+                      <div style={{ position: "relative" }}>
+                        <button
+                          onClick={() => setLlmDropdownOpen(!llmDropdownOpen)}
+                          style={{ width: "100%", padding: 6, background: "#171717", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 3, fontSize: 12, cursor: "pointer", textAlign: "left", display: "flex", justifyContent: "space-between", alignItems: "center" }}
+                        >
+                          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{currentLabel}</span>
+                          <span style={{ color: "#737373" }}>{llmDropdownOpen ? "▲" : "▼"}</span>
+                        </button>
+                        {llmDropdownOpen && (
+                          <div style={{ position: "absolute", top: "100%", left: 0, right: 0, marginTop: 2, background: "#0a0a0a", border: "1px solid #404040", borderRadius: 3, maxHeight: 400, overflowY: "auto", zIndex: 100, fontSize: 11 }}>
+                            {/* 真实可调用 provider */}
+                            {realList.length > 0 && (
+                              <div>
+                                <div style={{ padding: "4px 8px", background: "#171717", color: "#10b981", fontSize: 10, fontWeight: "bold" }}>━━ 真实可调用 ({realList.length}) ━━</div>
+                                {realList.map((p) => {
+                                  const hint = p.cost_unit === "free" ? "免" : `~￥${p.cost_rmb.toFixed(3)}${p.cost_unit === "per_image" ? "/张" : p.cost_unit === "per_5s_video" ? "/5s" : ""}`;
+                                  return (
+                                    <div
+                                      key={p.key}
+                                      onClick={() => {
+                                        setNodeModelKey(p.key);
+                                        setLlmDropdownOpen(false);
+                                        setCustomApiKeyInputOpen(false);
+                                      }}
+                                      style={{ padding: "6px 8px", cursor: "pointer", background: nodeModelKey === p.key ? "#1e3a5f" : "transparent", color: nodeModelKey === p.key ? "#60a5fa" : "#e5e5e5" }}
+                                      onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.background = "#262626"; }}
+                                      onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.background = nodeModelKey === p.key ? "#1e3a5f" : "transparent"; }}
+                                    >
+                                      {p.vendor} · {p.model} <span style={{ color: p.cost_unit === "free" ? "#10b981" : "#fbbf24", fontSize: 10 }}>({hint})</span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                            {/* 火山豆包直连 (volces) */}
+                            {volcesList.length > 0 && (
+                              <div>
+                                <div style={{ padding: "4px 8px", background: "#171717", color: "#fbbf24", fontSize: 10, fontWeight: "bold" }}>━━ 火山豆包直连 ({volcesList.length}) ━━</div>
+                                {volcesList.map((p) => (
+                                  <div
+                                    key={`preset:${p.key}`}
+                                    onClick={() => {
+                                      setNodeModelKey(`preset:${p.key}`);
+                                      setLlmDropdownOpen(false);
+                                      setCustomApiKeyInputOpen(true);
+                                    }}
+                                    style={{ padding: "6px 8px", cursor: "pointer", background: nodeModelKey === `preset:${p.key}` ? "#5f3a1e" : "transparent", color: nodeModelKey === `preset:${p.key}` ? "#fbbf24" : "#e5e5e5" }}
+                                    onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.background = "#262626"; }}
+                                    onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.background = nodeModelKey === `preset:${p.key}` ? "#5f3a1e" : "transparent"; }}
+                                  >
+                                    ⚡ volces · {p.name}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                            {/* Agnes */}
+                            {agnesList.length > 0 && (
+                              <div>
+                                <div style={{ padding: "4px 8px", background: "#171717", color: "#a78bfa", fontSize: 10, fontWeight: "bold" }}>━━ Agnes ({agnesList.length}) ━━</div>
+                                {agnesList.map((p) => (
+                                  <div
+                                    key={`preset:${p.key}`}
+                                    onClick={() => {
+                                      setNodeModelKey(`preset:${p.key}`);
+                                      setLlmDropdownOpen(false);
+                                      setCustomApiKeyInputOpen(true);
+                                    }}
+                                    style={{ padding: "6px 8px", cursor: "pointer", background: nodeModelKey === `preset:${p.key}` ? "#3a1e5f" : "transparent", color: nodeModelKey === `preset:${p.key}` ? "#a78bfa" : "#e5e5e5" }}
+                                    onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.background = "#262626"; }}
+                                    onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.background = nodeModelKey === `preset:${p.key}` ? "#3a1e5f" : "transparent"; }}
+                                  >
+                                    ⚡ agnes · {p.name}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                            {/* DashScope 预填 */}
+                            {dashscopeList.length > 0 && (
+                              <div>
+                                <div style={{ padding: "4px 8px", background: "#171717", color: "#60a5fa", fontSize: 10, fontWeight: "bold" }}>━━ DashScope 预填 ({dashscopeList.length}) ━━</div>
+                                {dashscopeList.map((p) => (
+                                  <div
+                                    key={`preset:${p.key}`}
+                                    onClick={() => {
+                                      setNodeModelKey(`preset:${p.key}`);
+                                      setLlmDropdownOpen(false);
+                                      setCustomApiKeyInputOpen(true);
+                                    }}
+                                    style={{ padding: "6px 8px", cursor: "pointer", background: nodeModelKey === `preset:${p.key}` ? "#1e3a5f" : "transparent", color: nodeModelKey === `preset:${p.key}` ? "#60a5fa" : "#e5e5e5" }}
+                                    onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.background = "#262626"; }}
+                                    onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.background = nodeModelKey === `preset:${p.key}` ? "#1e3a5f" : "transparent"; }}
+                                  >
+                                    ⚡ dashscope · {p.name}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                            {/* AI X 平台 (ai666) - 35 个默认折叠 */}
+                            {ai666List.length > 0 && (
+                              <div>
+                                <div
+                                  onClick={() => setAi666Expanded(!ai666Expanded)}
+                                  style={{ padding: "4px 8px", background: "#171717", color: "#f472b6", fontSize: 10, fontWeight: "bold", cursor: "pointer", userSelect: "none" }}
+                                >
+                                  ━━ AI X 平台 ({ai666List.length}) {ai666Expanded ? "▼" : "▶"} ━━
+                                </div>
+                                {ai666Expanded && ai666List.map((p) => (
+                                  <div
+                                    key={`preset:${p.key}`}
+                                    onClick={() => {
+                                      setNodeModelKey(`preset:${p.key}`);
+                                      setLlmDropdownOpen(false);
+                                      setCustomApiKeyInputOpen(true);
+                                    }}
+                                    style={{ padding: "6px 8px", paddingLeft: 20, cursor: "pointer", background: nodeModelKey === `preset:${p.key}` ? "#5f1e3a" : "transparent", color: nodeModelKey === `preset:${p.key}` ? "#f472b6" : "#e5e5e5", fontSize: 10 }}
+                                    onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.background = "#262626"; }}
+                                    onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.background = nodeModelKey === `preset:${p.key}` ? "#5f1e3a" : "transparent"; }}
+                                  >
+                                    ⚡ ai666 · {p.name}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                            {/* Custom - 3 个标灰 disabled */}
+                            {customList.length > 0 && (
+                              <div>
+                                <div style={{ padding: "4px 8px", background: "#171717", color: "#737373", fontSize: 10, fontWeight: "bold" }}>━━ Custom (未启用) ━━</div>
+                                {customList.map((p) => (
+                                  <div
+                                    key={`preset:${p.key}`}
+                                    title="custom-* 是模板占位, 请用 [自定义 LLM] 入口"
+                                    style={{ padding: "6px 8px", color: "#525252", fontSize: 10, cursor: "not-allowed" }}
+                                  >
+                                    ⚙ {p.name} <span style={{ color: "#525252", fontSize: 9 }}>(灰色, 走自定义入口)</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                            {/* 自定义 LLM 入口 */}
+                            <div
+                              onClick={() => {
+                                setCustomLLMOpen(true);
+                                setCustomLLMErr("");
+                                setLlmDropdownOpen(false);
+                              }}
+                              style={{ padding: "6px 8px", cursor: "pointer", background: "#171717", color: "#fbbf24", borderTop: "1px solid #262626", fontWeight: "bold" }}
+                              onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.background = "#262626"; }}
+                              onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.background = "#171717"; }}
+                            >
+                              ⚙️ 自定义 LLM...
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                   {/* cost 提示 + vendor/model 详情 */}
                   {nodeModelKey && (() => {
                     const p = providers.find((x) => x.key === nodeModelKey);
