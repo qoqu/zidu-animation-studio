@@ -56,3 +56,5 @@ backend/_verify_tmp/
 frontend/dev.err
 frontend/dev.out
 
+backend/cmd/server/server.err
+backend/cmd/server/server.out
