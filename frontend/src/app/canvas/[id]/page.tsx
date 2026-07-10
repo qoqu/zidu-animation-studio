@@ -1593,7 +1593,20 @@ export default function CanvasPage() {
               allNodes={nodes}
               allConnections={connections}
               allAssets={assets}
-              onTaskStart={(t) => setActiveTaskId(t.id)}
+              onTaskStart={(t) => {
+                setActiveTaskId(t.id);
+                // P0 状态边框: 节点生成开始时立即把 status=running
+                // (TaskPanel SSE 收到 running 事件后也会再推一次,以防 setActiveTaskId 后才开订阅)
+                if (t?.node_id) {
+                  setNodes((prev) =>
+                    prev.map((n) =>
+                      n.id === t.node_id
+                        ? { ...n, metadata: { ...(n.metadata || {}), status: "running" } }
+                        : n
+                    )
+                  );
+                }
+              }}
               onClone={async () => {
                 if (!selectedNode) return;
                 // P1-UX-7: 复制当前节点的 type/title/metadata/size,
@@ -1621,6 +1634,20 @@ export default function CanvasPage() {
         <TaskPanel
           activeTaskId={activeTaskId}
           onTaskDone={(task) => {
+            // P0 状态边框自动染色: 把 task 终态写回对应 node 的 metadata.status
+            // 节点边框直接用 n.metadata?.status 渲染 (L990-1010)
+            // TaskInfo 字段: id, node_id, state, progress, error
+            if (task?.node_id) {
+              const nodeId = task.node_id;
+              const st = task.state; // "succeeded" | "failed"
+              setNodes((prev) =>
+                prev.map((n) =>
+                  n.id === nodeId
+                    ? { ...n, metadata: { ...(n.metadata || {}), status: st } }
+                    : n
+                )
+              );
+            }
             // 闪烁修复 3/4：只在 succeeded 时 load,避免失败时无意义重拉
             // (failed 已有 TaskPanel 红字提示,不需要再 load)
             if (task?.state === "succeeded") {
