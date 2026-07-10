@@ -116,6 +116,8 @@ func (c *customHTTPProvider) Generate(ctx context.Context, req GenerationRequest
 	switch c.cfg.RequestMode {
 	case "llm_chat":
 		resp, err = c.doLLMChat(ctx, prompt, req.Extra)
+	case "llm_anthropic":
+		resp, err = c.doLLMAnthropic(ctx, prompt, req.Extra)
 	case "image_generation":
 		resp, err = c.doImageGeneration(ctx, prompt, refImgs)
 	case "agnes_image_generation":
@@ -647,6 +649,140 @@ func (c *customHTTPProvider) doLLMChat(ctx context.Context, prompt string, extra
 			"text":         text,
 			"model":        c.cfg.Model,
 			"total_tokens": resp.Usage.TotalTokens,
+		},
+	}, nil
+}
+
+// doLLMAnthropic handles Anthropic-compatible /v1/messages endpoint.
+// Differences from OpenAI chat completions:
+//   - Header: x-api-key (not Authorization: Bearer), plus anthropic-version: 2023-06-01
+//   - Body: system is a top-level field, not in messages
+//   - max_tokens is REQUIRED (Anthropic rejects requests without it)
+//   - Response: content[0].text (not choices[0].message.content)
+func (c *customHTTPProvider) doLLMAnthropic(ctx context.Context, prompt string, extra map[string]interface{}) (GenerationResponse, error) {
+	// Build request body — Anthropic messages format
+	messages := []interface{}{}
+	// System message: Anthropic uses a top-level "system" field, not in messages array
+	systemMsg := ""
+	if s, ok := extra["system"].(string); ok {
+		systemMsg = s
+	}
+	messages = append(messages, map[string]interface{}{
+		"role":    "user",
+		"content": prompt,
+	})
+
+	body := map[string]interface{}{
+		"model":    c.cfg.Model,
+		"messages": messages,
+	}
+	if systemMsg != "" {
+		body["system"] = systemMsg
+	}
+
+	// Merge knobs from req.Extra (max_tokens, temperature, etc.)
+	// Anthropic REQUIRES max_tokens, so default to 4096 if missing.
+	hasMaxTokens := false
+	for k, v := range extra {
+		if k == "system" {
+			continue
+		}
+		if k == "max_tokens" {
+			hasMaxTokens = true
+		}
+		body[k] = v
+	}
+	if !hasMaxTokens {
+		body["max_tokens"] = 4096
+	}
+
+	// Also merge config ExtraJSON for any additional overrides
+	if c.cfg.ExtraJSON != "" {
+		var cfgExtra map[string]interface{}
+		if json.Unmarshal([]byte(c.cfg.ExtraJSON), &cfgExtra) == nil {
+			delete(cfgExtra, "system")
+			for k, v := range cfgExtra {
+				if k == "max_tokens" {
+					hasMaxTokens = true
+				}
+				body[k] = v
+			}
+		}
+	}
+	if _, ok := body["max_tokens"]; !ok {
+		body["max_tokens"] = 4096
+	}
+
+	bodyBytes, _ := json.Marshal(body)
+
+	httpReq, err := http.NewRequestWithContext(ctx, "POST", c.cfg.APIURL, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return GenerationResponse{}, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	if c.cfg.APIKey != "" {
+		httpReq.Header.Set("x-api-key", c.cfg.APIKey)
+	}
+	httpReq.Header.Set("anthropic-version", "2023-06-01")
+
+	httpResp, err := c.cli.Do(httpReq)
+	if err != nil {
+		return GenerationResponse{}, fmt.Errorf("%w: %v", ErrUpstream, err)
+	}
+	defer httpResp.Body.Close()
+
+	raw, _ := io.ReadAll(httpResp.Body)
+	if httpResp.StatusCode >= 400 {
+		return GenerationResponse{}, fmt.Errorf("%w: status=%d body=%s", ErrUpstream, httpResp.StatusCode, truncate(string(raw), 500))
+	}
+
+	// Parse Anthropic response:
+	// {content: [{type: "text", text: "..."}], usage: {input_tokens, output_tokens}}
+	var resp struct {
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+		Usage struct {
+			InputTokens  int `json:"input_tokens"`
+			OutputTokens int `json:"output_tokens"`
+		} `json:"usage"`
+		Error *struct {
+			Message string `json:"message"`
+			Type    string `json:"type"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return GenerationResponse{}, fmt.Errorf("%w: unmarshal: %v body=%s", ErrUpstream, err, truncate(string(raw), 200))
+	}
+	if resp.Error != nil {
+		return GenerationResponse{}, fmt.Errorf("%w: %s", ErrUpstream, resp.Error.Message)
+	}
+	if len(resp.Content) == 0 {
+		return GenerationResponse{}, fmt.Errorf("%w: empty content array", ErrUpstream)
+	}
+
+	text := ""
+	for _, c := range resp.Content {
+		if c.Type == "text" && c.Text != "" {
+			text = c.Text
+			break
+		}
+	}
+	if text == "" {
+		return GenerationResponse{}, fmt.Errorf("%w: no text in content array", ErrUpstream)
+	}
+
+	totalTokens := resp.Usage.InputTokens + resp.Usage.OutputTokens
+	return GenerationResponse{
+		Outputs: []Output{},
+		RawMeta: map[string]interface{}{
+			"text":                text,
+			"model":               c.cfg.Model,
+			"input_tokens":        resp.Usage.InputTokens,
+			"output_tokens":       resp.Usage.OutputTokens,
+			"total_tokens":        totalTokens,
+			"request_mode":        "llm_anthropic",
 		},
 	}, nil
 }

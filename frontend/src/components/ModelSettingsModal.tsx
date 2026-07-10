@@ -49,6 +49,14 @@ const VENDOR_LABEL: Record<string, string> = {
   openai: "OpenAI",
   mock: "本地 Mock",
   preset: "小狐狸预设", // 容器
+  // 2026-07-11 新增国内大厂 + 聚合
+  zhipu: "智谱 GLM",
+  moonshot: "月之暗面 Kimi",
+  deepseek: "DeepSeek",
+  doubao: "字节豆包 LLM",
+  siliconflow: "硅基流动",
+  openrouter: "OpenRouter",
+  anthropic: "Anthropic Claude",
 };
 
 const TYPE_LABEL: Record<ProviderType, string> = {
@@ -62,9 +70,15 @@ const TYPE_ORDER: ProviderType[] = ["llm", "image", "video", "audio"];
 
 /** preset.key → 容器 vendor */
 function presetVendor(key: string): string {
-  if (key.startsWith("seedream") || key.startsWith("seedance")) return "volces";
+  if (key.startsWith("seedream") || key.startsWith("seedance") || key.startsWith("doubao-llm")) return "volces";
   if (key.startsWith("agnes")) return "agnes";
   if (key.startsWith("ai666")) return "ai666";
+  if (key.startsWith("zhipu")) return "zhipu";
+  if (key.startsWith("kimi") || key.startsWith("moonshot")) return "moonshot";
+  if (key.startsWith("deepseek")) return "deepseek";
+  if (key.startsWith("siliconflow")) return "siliconflow";
+  if (key.startsWith("openrouter")) return "openrouter";
+  if (key.startsWith("anthropic") || key.startsWith("custom-anthropic")) return "anthropic";
   if (key.startsWith("custom")) return "custom";
   if (key.startsWith("dashscope")) return "dashscope";
   return "preset";
