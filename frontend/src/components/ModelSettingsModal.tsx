@@ -1,6 +1,6 @@
 "use client";
 /**
- * ModelSettingsModal — 全局模型设置面板 (跟小狐狸画布一致)
+ * ModelSettingsModal - 全局模型设置面板 (跟小狐狸画布一致)
  *
  * 47 个 AI_PRESETS (custom_http) + 12 个真实 provider (dashscope + mock) 全部预置,
  * 用户在每个 type (LLM/image/video/audio) 下选一个默认,
@@ -89,6 +89,45 @@ function presetCost(_p: AIPreset): string {
   return "N/A";
 }
 
+/** 2026-07-11 P1-UX-AddPreset: 把 model 名字转成 key 友好的 slug
+ * 保留 a-z0-9- 中文保留, 空格/斜杠/点变 dash, 全小写 */
+function slugifyModel(s: string): string {
+  return s.trim().toLowerCase()
+    .replace(/\s+/g, "-")
+    .replace(/[/.]/g, "-")
+    .replace(/[^a-z0-9\u4e00-\u9fa5-]/g, "")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+/** 从 vendor 找该 vendor 的现有 preset 作模板
+ * 优先级: 系统预设同 vendor > custom-llm (完全空白模板) */
+function findTemplateForVendor(vendor: string, systemPresets: AIPreset[]): AIPreset {
+  // volces 容器: seedream/seedance/doubao-llm
+  if (vendor === "volces") {
+    const d = systemPresets.find(p => p.key === "dashscope-llm");
+    if (d) return d;
+  }
+  // 同 vendor 的第一个 preset 作模板
+  const same = systemPresets.find(p => presetVendor(p.key) === vendor);
+  if (same) return same;
+  // fallback 到 custom-llm
+  const fallback = systemPresets.find(p => p.key === "custom-llm");
+  if (!fallback) throw new Error("custom-llm template missing");
+  return fallback;
+}
+
+/** vendor 的 key 前缀 (跟 presetVendor 反向) */
+function vendorKeyPrefix(vendor: string): string {
+  switch (vendor) {
+    case "volces": return "doubao";
+    case "moonshot": return "kimi";
+    case "anthropic": return "anthropic";
+    case "custom": return "custom";
+    default: return vendor; // zhipu/deepseek/siliconflow/openrouter/dashscope
+  }
+}
+
 function providerToEntry(p: ProviderInfo): Entry {
   const cost = (() => {
     if (p.cost_unit === "free" || p.cost_rmb === 0) return "免费";
@@ -134,18 +173,36 @@ export default function ModelSettingsModal({ open, onClose, projectId, initialDe
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  // selected: { type: modelKey } — 每个 type 单选一个默认
+  // selected: { type: modelKey } - 每个 type 单选一个默认
   const [selected, setSelected] = useState<Partial<Record<ProviderType, string>>>({});
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState("");
   const [showSource, setShowSource] = useState<"all" | "real" | "preset">("all");
 
+  // 2026-07-11 P1-UX-AddPreset: 用户自添加预设 (localStorage 持久化)
+  // 每个 vendor 标题旁 + 号 → 加该 vendor 的一个新 model preset
+  const [userPresets, setUserPresets] = useState<AIPreset[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = localStorage.getItem("zidu_user_presets_v1");
+      if (!raw) return [];
+      const arr = JSON.parse(raw);
+      return Array.isArray(arr) ? (arr as AIPreset[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [addPresetOpen, setAddPresetOpen] = useState<string | null>(null);
+  const [addPresetModel, setAddPresetModel] = useState("");
+  const [addPresetNote, setAddPresetNote] = useState("");
+
   // 全部 entries
   const allEntries = useMemo(() => {
     const real = providers.map(providerToEntry);
-    const preset = AI_PRESETS.map(presetToEntry);
+    const allPresets = [...AI_PRESETS, ...userPresets];
+    const preset = allPresets.map(presetToEntry);
     return [...real, ...preset];
-  }, [providers]);
+  }, [providers, userPresets]);
 
   useEffect(() => {
     if (!open) return;
@@ -205,6 +262,65 @@ export default function ModelSettingsModal({ open, onClose, projectId, initialDe
     setSelected((prev) => ({ ...prev, [type]: key }));
   };
 
+  // 2026-07-11 P1-UX-AddPreset: 提交添加预设
+  const submitAddPreset = () => {
+    const model = addPresetModel.trim();
+    if (!model) {
+      setError("Model 名字不能为空");
+      return;
+    }
+    if (!addPresetOpen) return;
+    const vendor = addPresetOpen;
+    const tmpl = findTemplateForVendor(vendor, AI_PRESETS);
+    const slug = slugifyModel(model);
+    if (!slug) {
+      setError("Model 名字无法转成 key (转 slugify 后为空)");
+      return;
+    }
+    const prefix = vendorKeyPrefix(vendor);
+    const newKey = `${prefix}-${slug}`;
+    // 冲撞检查 (系统预设 + 已加 user preset)
+    const allKeys = new Set([...AI_PRESETS.map(p => p.key), ...userPresets.map(p => p.key)]);
+    if (allKeys.has(newKey)) {
+      setError(`Key 冲突: ${newKey} 已存在, 换个 model 名字`);
+      return;
+    }
+    const newPreset: AIPreset = {
+      ...tmpl,
+      key: newKey,
+      name: model,
+      model: model,
+      note: addPresetNote.trim() || `用户自加 (${VENDOR_LABEL[vendor] || vendor})`,
+    };
+    const next = [...userPresets, newPreset];
+    setUserPresets(next);
+    try {
+      localStorage.setItem("zidu_user_presets_v1", JSON.stringify(next));
+    } catch {
+      // localStorage 满或禁止, 不阻塞 UI
+    }
+    setError("");
+    setAddPresetOpen(null);
+    setAddPresetModel("");
+    setAddPresetNote("");
+  };
+
+  // 2026-07-11 P1-UX-AddPreset: 删除用户自加预设
+  const removeUserPreset = (key: string, type: ProviderType) => {
+    const next = userPresets.filter(p => p.key !== key);
+    setUserPresets(next);
+    try {
+      localStorage.setItem("zidu_user_presets_v1", JSON.stringify(next));
+    } catch {}
+    if (selected[type] === key) {
+      const cleared = { ...selected };
+      delete cleared[type];
+      setSelected(cleared);
+    }
+  };
+
+  const userPresetKeys = useMemo(() => new Set(userPresets.map(p => p.key)), [userPresets]);
+
   const save = async () => {
     if (!projectId) {
       onClose();
@@ -235,7 +351,7 @@ export default function ModelSettingsModal({ open, onClose, projectId, initialDe
           <div>
             <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>⚙️ 模型设置</h2>
             <p style={{ fontSize: 12, color: "#737373", marginTop: 4 }}>
-              {loading ? "加载中…" : `共 ${totalCount} 个模型 (${realCount} 真实可调 + ${presetCount} 小狐狸预设)`}
+              {loading ? "加载中..." : `共 ${totalCount} 个模型 (${realCount} 真实可调 + ${presetCount} 小狐狸预设)`}
               {projectId ? " · 当前项目默认" : " · (只读模式, 进入项目后可保存)"}
             </p>
           </div>
@@ -244,7 +360,7 @@ export default function ModelSettingsModal({ open, onClose, projectId, initialDe
 
         <div style={{ padding: "10px 20px", borderBottom: "1px solid #262626", display: "flex", gap: 8, alignItems: "center" }}>
           <input
-            placeholder="搜索模型名 / key / 厂商 / 备注…"
+            placeholder="搜索模型名 / key / 厂商 / 备注..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             style={{ flex: 1, padding: "8px 12px", background: "#0a0a0a", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 4, fontSize: 13 }}
@@ -277,9 +393,22 @@ export default function ModelSettingsModal({ open, onClose, projectId, initialDe
                 </h3>
                 {Object.entries(vendors).map(([vendor, list]) => (
                   <div key={vendor} style={{ marginBottom: 12 }}>
-                    <div style={{ fontSize: 11, color: "#a3a3a3", marginBottom: 6, fontWeight: 500 }}>
-                      {VENDOR_LABEL[vendor] || vendor}
-                      <span style={{ marginLeft: 6, fontSize: 10, color: "#525252", fontWeight: 400 }}>({list.length})</span>
+                    <div style={{ fontSize: 11, color: "#a3a3a3", marginBottom: 6, fontWeight: 500, display: "flex", alignItems: "center", gap: 6 }}>
+                      <span>{VENDOR_LABEL[vendor] || vendor}</span>
+                      <span style={{ fontSize: 10, color: "#525252", fontWeight: 400 }}>({list.length})</span>
+                      {/* 2026-07-11 P1-UX-AddPreset: + 号加预设 (仅预设 vendor, 不限 LLM/image/video) */}
+                      <button
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          setAddPresetOpen(vendor);
+                          setAddPresetModel("");
+                          setAddPresetNote("");
+                        }}
+                        title={`为 ${VENDOR_LABEL[vendor] || vendor} 增加预设`}
+                        style={{ marginLeft: "auto", padding: "1px 7px", background: "transparent", color: "#10b981", border: "1px solid #10b981", borderRadius: 3, fontSize: 11, cursor: "pointer", lineHeight: 1.4, fontWeight: "bold" }}
+                        onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "#10b981"; (e.currentTarget as HTMLButtonElement).style.color = "#0a0a0a"; }}
+                        onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "transparent"; (e.currentTarget as HTMLButtonElement).style.color = "#10b981"; }}
+                      >+</button>
                     </div>
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 6 }}>
                       {list.map((e) => {
@@ -306,10 +435,21 @@ export default function ModelSettingsModal({ open, onClose, projectId, initialDe
                               <span style={{ fontSize: 10, color: on ? "#93c5fd" : "#737373", flexShrink: 0, marginLeft: 6 }}>{e.cost}</span>
                             </div>
                             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                              <span style={{ fontSize: 9, color: "#525252", fontFamily: "monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.key}</span>
-                              {e.source === "preset" && (
-                                <span style={{ fontSize: 8, padding: "1px 4px", background: "#7c3aed", color: "#fff", borderRadius: 2, flexShrink: 0, marginLeft: 4 }}>预设</span>
-                              )}
+                              <span style={{ fontSize: 9, color: "#525252", fontFamily: "monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 160 }}>{e.key}</span>
+                              <div style={{ display: "flex", gap: 4, alignItems: "center", flexShrink: 0 }}>
+                                {e.source === "preset" && (
+                                  <span style={{ fontSize: 8, padding: "1px 4px", background: userPresetKeys.has(e.key) ? "#10b981" : "#7c3aed", color: "#fff", borderRadius: 2 }}>{userPresetKeys.has(e.key) ? "自加" : "预设"}</span>
+                                )}
+                                {userPresetKeys.has(e.key) && (
+                                  <button
+                                    onClick={(ev) => { ev.stopPropagation(); removeUserPreset(e.key, t); }}
+                                    title="删除这个用户自加预设"
+                                    style={{ padding: "0 5px", background: "transparent", color: "#ef4444", border: "1px solid #ef4444", borderRadius: 2, fontSize: 10, cursor: "pointer", lineHeight: 1.4, fontWeight: "bold" }}
+                                    onMouseEnter={(ev) => { (ev.currentTarget as HTMLButtonElement).style.background = "#ef4444"; (ev.currentTarget as HTMLButtonElement).style.color = "#fff"; }}
+                                    onMouseLeave={(ev) => { (ev.currentTarget as HTMLButtonElement).style.background = "transparent"; (ev.currentTarget as HTMLButtonElement).style.color = "#ef4444"; }}
+                                  >×</button>
+                                )}
+                              </div>
                             </div>
                           </div>
                         );
@@ -330,11 +470,53 @@ export default function ModelSettingsModal({ open, onClose, projectId, initialDe
             <button onClick={onClose} style={{ padding: "8px 16px", background: "transparent", color: "#a3a3a3", border: "1px solid #404040", borderRadius: 4, fontSize: 13 }}>关闭</button>
             {projectId && (
               <button onClick={save} disabled={saving} style={{ padding: "8px 16px", background: "#3b82f6", color: "white", border: "none", borderRadius: 4, fontSize: 13, opacity: saving ? 0.6 : 1 }}>
-                {saving ? "保存中…" : "保存到项目"}
+                {saving ? "保存中..." : "保存到项目"}
               </button>
             )}
           </div>
         </footer>
+
+        {/* 2026-07-11 P1-UX-AddPreset: + 号弹窗 — 加预设 model */}
+        {addPresetOpen && (
+          <div
+            onClick={() => { setAddPresetOpen(null); setAddPresetModel(""); setAddPresetNote(""); setError(""); }}
+            style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50 }}
+          >
+            <div onClick={(e) => e.stopPropagation()} style={{ background: "#171717", border: "1px solid #404040", borderRadius: 6, padding: 16, width: 360, maxWidth: "90%" }}>
+              <div style={{ fontSize: 13, color: "#e5e5e5", fontWeight: 500, marginBottom: 4 }}>
+                为 {VENDOR_LABEL[addPresetOpen] || addPresetOpen} 增加预设
+              </div>
+              <div style={{ fontSize: 10, color: "#737373", marginBottom: 12 }}>
+                继承该 vendor 的 URL/请求头, 只填 model 名字。保存到浏览器 localStorage, 不上传服务器。
+              </div>
+              <div style={{ fontSize: 10, color: "#a3a3a3", marginBottom: 4 }}>Model 名字 *</div>
+              <input
+                autoFocus
+                value={addPresetModel}
+                onChange={(e) => setAddPresetModel(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") submitAddPreset(); if (e.key === "Escape") setAddPresetOpen(null); }}
+                placeholder="例如: glm-4-air / kimi-k2-0711-preview / deepseek-coder"
+                style={{ width: "100%", padding: "6px 8px", background: "#0a0a0a", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 4, fontSize: 12, marginBottom: 10, fontFamily: "monospace" }}
+              />
+              <div style={{ fontSize: 10, color: "#a3a3a3", marginBottom: 4 }}>备注 (可选)</div>
+              <input
+                value={addPresetNote}
+                onChange={(e) => setAddPresetNote(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") submitAddPreset(); if (e.key === "Escape") setAddPresetOpen(null); }}
+                placeholder="例如: 智谱轻量版 / Kimi 2 代"
+                style={{ width: "100%", padding: "6px 8px", background: "#0a0a0a", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 4, fontSize: 12, marginBottom: 12, fontFamily: "monospace" }}
+              />
+              {error && addPresetOpen && (
+                <div style={{ fontSize: 11, color: "#ef4444", marginBottom: 10 }}>{error}</div>
+              )}
+              <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                <button onClick={() => { setAddPresetOpen(null); setAddPresetModel(""); setAddPresetNote(""); setError(""); }} style={{ padding: "6px 12px", background: "transparent", color: "#a3a3a3", border: "1px solid #404040", borderRadius: 4, fontSize: 12, cursor: "pointer" }}>取消</button>
+                <button onClick={submitAddPreset} style={{ padding: "6px 12px", background: "#10b981", color: "#0a0a0a", border: "none", borderRadius: 4, fontSize: 12, cursor: "pointer", fontWeight: 600 }}>添加预设</button>
+              </div>
+            </div>
+          </div>
+        )}
+
       </div>
     </div>
   );
