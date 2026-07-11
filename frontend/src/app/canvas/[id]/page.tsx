@@ -754,10 +754,13 @@ export default function CanvasPage() {
   const selectedNodeIdRef = useRef(selectedNodeId);
   const selectedNodeIdsRef = useRef(selectedNodeIds);
   const clipboardRef = useRef(clipboard);
+  // 2026-07-11 P1-UX-PresetDedup: 加 connectionsRef, V4 铺设提示里显示现有边数
+  const connectionsRef = useRef(connections);
   nodesRef.current = nodes;
   selectedNodeIdRef.current = selectedNodeId;
   selectedNodeIdsRef.current = selectedNodeIds;
   clipboardRef.current = clipboard;
+  connectionsRef.current = connections;
 
   const copyNode = () => {
     const n = nodesRef.current.find((x) => x.id === selectedNodeIdRef.current);
@@ -870,6 +873,11 @@ export default function CanvasPage() {
         {clipboard && <span style={{ fontSize: 11, color: "#10b981" }}>📋 已复制 {clipboard.node.title}</span>}
         <button onClick={() => setShowModelSettings(true)} style={{ padding: "6px 12px", background: "transparent", color: "#a3a3a3", border: "1px solid #404040", borderRadius: 4, fontSize: 12 }}>
           ⚙️ 模型设置
+        </button>
+        {/* 2026-07-11 P1-UX-AutoLayout-header: 顶部 🎯 整理布局按钮 — 藏右下角用户看不见, 提到顶部一眼可见 */}
+        <button onClick={applyAutoLayout} title="一键整理所有节点 (按 type 分行重排)"
+          style={{ padding: "6px 12px", background: "#fbbf24", color: "#0a0a0a", border: "none", borderRadius: 4, fontSize: 12, fontWeight: 500, cursor: "pointer" }}>
+          🎯 整理布局
         </button>
       </header>
 
@@ -1793,6 +1801,16 @@ export default function CanvasPage() {
                     if (!selectedTemplate) { alert("请选择模板"); return; }
                     if (!presetSourceText.trim()) { alert("请输入小说原文"); return; }
                     if (presetLoading) return;
+                    // 2026-07-11 P1-UX-PresetDedup: 画布已有节点时提醒避免重复
+                    if (nodesRef.current.length > 5) {
+                      const ok = window.confirm(
+                        `画布已有 ${nodesRef.current.length} 个节点 + ${connectionsRef.current.length} 条边。\n\n` +
+                        "重复铺设 V4 模板会让节点堆叠。\n\n" +
+                        "建议: 先点 🎯 整理布局按钮, 再重新点全流程工作流。\n\n" +
+                        "继续铺设?"
+                      );
+                      if (!ok) return;
+                    }
                     setPresetLoading(true);
                     setError("");
                     try {
