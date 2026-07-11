@@ -2,7 +2,6 @@ package provider
 
 import (
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"time"
 )
@@ -157,80 +156,4 @@ func (s *PresetStore) CreateCustomPreset(in Preset) (string, error) {
 		return "", fmt.Errorf("insert custom: %w", err)
 	}
 	return key, nil
-}
-
-// AISettings is the per-project 小狐狸-style composer state,
-// persisted as a JSON blob in projects.ai_settings_json. It is
-// intentionally separate from Project.DefaultModelKeys (which is
-// the capability-class resolver fallback chain) because the two
-// serve different purposes: DefaultModelKeys is opaque routing
-// metadata; AISettings is user-facing, surfaced in the canvas
-// composer UI for edit.
-type AISettings struct {
-	// PresetKey is the currently active preset (may be image /
-	// video / text depending on the composer's last mode).
-	PresetKey string `json:"preset_key,omitempty"`
-	// Mode is the composer's last mode (image/video/text).
-	Mode string `json:"mode,omitempty"`
-	// APIURL/Model/Size are denormalized from the active
-	// preset at the time of last user interaction, so the
-	// composer can render without an extra round-trip.
-	APIURL string `json:"api_url,omitempty"`
-	Model  string `json:"model,omitempty"`
-	Size   string `json:"size,omitempty"`
-	// Per-category last preset. When the user switches the
-	// composer from "image" to "video" and back, the dropdown
-	// restores the last preset they used in each category.
-	LastImagePresetKey string `json:"last_image_preset_key,omitempty"`
-	LastVideoPresetKey string `json:"last_video_preset_key,omitempty"`
-	LastTextPresetKey  string `json:"last_text_preset_key,omitempty"`
-	// APIKeys is a per-preset API key store, keyed by preset
-	// key. v5 does not store API keys in plaintext to disk
-	// (the user re-enters them in the composer on session
-	// start), so this map is session-scoped and not persisted
-	// to DB — see AISettingsScratch below.
-	APIKeys map[string]string `json:"-"`
-	// ModelSettings is a per-preset override blob. The canvas
-	// composer lets the user override default_size and
-	// default_extra_json per preset; the override persists
-	// here and is consulted by CustomHTTPProvider before
-	// building the request body.
-	ModelSettings map[string]ModelSetting `json:"model_settings,omitempty"`
-	// UserModelKeys is a list of user-added preset keys (so
-	// the composer can render them at the top of the dropdown
-	// regardless of the per-mode list query).
-	UserModelKeys []string `json:"user_model_keys,omitempty"`
-	// VideoReferenceMode is the "智能参考 / 首尾模式" toggle
-	// for video generation. "reference" sends up to 9 images
-	// as reference_image; "first_last" sends only first_frame
-	// and last_frame. Persisted per project.
-	VideoReferenceMode string `json:"video_reference_mode,omitempty"`
-}
-
-// ModelSetting is the per-preset parameter override. Only
-// size and extra_json are exposed for now (mirrors 小狐狸
-// modelSettings[presetKey]).
-type ModelSetting struct {
-	Size      string `json:"size,omitempty"`
-	ExtraJSON string `json:"extra_json,omitempty"`
-}
-
-// ParseAISettings decodes the JSON blob, returning zero value
-// on parse error (so a corrupt blob is treated as empty).
-func ParseAISettings(blob string) AISettings {
-	var s AISettings
-	if blob == "" {
-		return s
-	}
-	_ = json.Unmarshal([]byte(blob), &s)
-	return s
-}
-
-// SerializeAISettings returns the JSON form for storage.
-func SerializeAISettings(s AISettings) (string, error) {
-	b, err := json.Marshal(s)
-	if err != nil {
-		return "", err
-	}
-	return string(b), nil
 }

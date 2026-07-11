@@ -223,15 +223,9 @@ func migrate(db *sql.DB) error {
 		"TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
-	// v6 P1-UX-fox: per-project 小狐狸式 AI settings
-	// (presetKey + lastXxxPresetKey + modelSettings + userModels).
-	// Distinct from default_model_keys_json: the latter is the
-	// resolver fallback chain (capability class -> provider key),
-	// this one stores the user-facing canvas composer state.
-	if err := ensureColumn(db, "projects", "ai_settings_json",
-		"TEXT NOT NULL DEFAULT '{}'"); err != nil {
-		return err
-	}
+	// 2026-07-11 P1-AISettings-Removed: 删除 ai_settings_json 列
+	// 迁移. 现有 schema 列保留 (db 兼容), 只是新装环境不会再建.
+	// 前端从未 PUT, 3 个项目 ai_settings_json 全是 {}, 死代码.
 	return nil
 }
 

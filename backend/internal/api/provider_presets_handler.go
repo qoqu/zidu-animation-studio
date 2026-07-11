@@ -1,12 +1,9 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 
-	"github.com/go-chi/chi/v5"
-	"zidu-animation-studio-v5/backend/internal/project"
 	"zidu-animation-studio-v5/backend/internal/provider"
 )
 
@@ -79,68 +76,3 @@ func (h *ProviderPresetsHandler) create(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusCreated, p)
 }
 
-// AISettingsHandler is mounted at /api/v1/projects/{id}/ai-settings
-// (read+write). Speaks provider.AISettings JSON.
-type AISettingsHandler struct {
-	store   *provider.PresetStore
-	project *project.Store
-}
-
-func NewAISettingsHandler(s *provider.PresetStore, p *project.Store) *AISettingsHandler {
-	return &AISettingsHandler{store: s, project: p}
-}
-
-func (h *AISettingsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodGet:
-		h.get(w, r)
-	case http.MethodPut:
-		h.put(w, r)
-	default:
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-	}
-}
-
-func (h *AISettingsHandler) get(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-	if id == "" {
-		http.Error(w, "project id required in path", http.StatusBadRequest)
-		return
-	}
-	blob, err := h.project.GetAISettingsBlob(context.Background(), id)
-	if err != nil {
-		http.Error(w, "load: "+err.Error(), http.StatusNotFound)
-		return
-	}
-	settings := provider.ParseAISettings(blob)
-	writeJSON(w, http.StatusOK, settings)
-}
-
-func (h *AISettingsHandler) put(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-	if id == "" {
-		http.Error(w, "project id required in path", http.StatusBadRequest)
-		return
-	}
-	var s provider.AISettings
-	if err := json.NewDecoder(r.Body).Decode(&s); err != nil {
-		http.Error(w, "invalid body: "+err.Error(), http.StatusBadRequest)
-		return
-	}
-	if s.PresetKey != "" {
-		if _, err := h.store.GetByKey(s.PresetKey); err != nil {
-			http.Error(w, "unknown preset_key: "+s.PresetKey, http.StatusBadRequest)
-			return
-		}
-	}
-	blob, err := provider.SerializeAISettings(s)
-	if err != nil {
-		http.Error(w, "serialize: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-	if err := h.project.SetAISettingsBlob(context.Background(), id, blob); err != nil {
-		http.Error(w, "save: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-	writeJSON(w, http.StatusOK, s)
-}
