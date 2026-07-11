@@ -65,11 +65,10 @@ const FIELDS = [
 ];
 
 export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt, projectId, refNodes = [], allNodes = [], allConnections = [], allAssets = [], onTaskStart, onClone, onClose, modelKey }: Props) {
-  // 2026-07-08 P1-UX-LLM-NodePanel: modelKey 改为 props 由父组件管理,
-  // 浮动 bar 不可改 LLM(去节点详情面板改)。providers 拉取也搬去 page.tsx
-  // 避免两端重复请求。这里用 mock 占位,filteredProviders / selectedProvider /
-  // cost 提示都走 props。
-  const [providers] = useState<ProviderInfo[]>([]);
+  // 2026-07-11 P1-UX-DeadCode: 浮动 bar 不再渲染 LLM 信息行.
+  // 节点详情面板(page.tsx 节点级)统一显示 vendor/model/cost,
+  // 浮动 bar 只负责 prompt 输入 + 提交. providers 拉取在 page.tsx,
+  // 浮动 bar 不再维护.
   const [prompt, setPrompt] = useState<string>(defaultPrompt);
   // P1-UX-fox Step 3: 小说内容(script 节点专用)。后端 stage_0
   // 走 params.source_text 启动 4 阶段流水线(stage_0 / 0_5 /
@@ -125,7 +124,8 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
     e.target.value = "";
   }
   const [submitting, setSubmitting] = useState(false);
-  const [providersErr, setProvidersErr] = useState<string>("");
+  // 2026-07-11 P1-UX-DeadCode: 删 providersErr state (L128 删)
+  // 原作用: provider 列表拉取失败时显示, 现在浮动 bar 不再拉 providers, 错误处理在 page.tsx.
   const [showFields, setShowFields] = useState(false);
   // 5 字段本地 state — 初值从 defaultPrompt 解析不到,留空,等用户填
   // (更好的做法是 page.tsx 把 node.metadata 一并传过来,但避免接口扩张,先留空)
@@ -305,18 +305,10 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
   // 任务轮询 (P0-AI-4 替换为 SSE — 父组件管理 TaskPanel)
   useEffect(() => {}, []); // 保留以避免 hooks 顺序问题
 
-  // 2026-07-08 P1-UX-LLM-NodePanel: 浮动 bar 不再列 provider,只 read-only 显示。
-  // 真正可选的 provider 下拉在 page.tsx 节点详情面板,这里 selectedProvider 走
-  // 空数组(无 provider 缓存)所以 cost 提示行自然不渲染,LLM 信息在右侧。
-  const selectedProvider = providers.find((p) => p.key === modelKey);
-  const estimatedCost = selectedProvider?.cost_rmb ?? 0;
-  const estimatedCostLabel = selectedProvider
-    ? `≈¥${estimatedCost.toFixed(3)}${
-        selectedProvider.cost_unit === "per_image" ? "/张" :
-        selectedProvider.cost_unit === "per_5s_video" ? "/5s" :
-        selectedProvider.cost_unit === "free" ? " (mock)" : ""
-      }`
-    : "";
+  // 2026-07-11 P1-UX-DeadCode: 删 selectedProvider / estimatedCost /
+  // estimatedCostLabel 派生. 浮动 bar 不可改 LLM (modelKey 由父组件管理),
+  // 节点详情面板自己拉 providers 显示成本. 浮动 bar 底部"LLM 信息行"
+  // (L480-505 旧位置) 整块删, 因为永远不渲染.
 
   // P0-AI-5: vendor 友好名
   const VENDOR_LABEL: Record<string, string> = {
@@ -476,33 +468,10 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
         </button>
       </div>
 
-      {/* P0-AI-5: cost 估算提示行 — 选中模型后显示 */}
-      {selectedProvider && (
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginBottom: 8,
-            fontSize: 11,
-            color: "#a3a3a3",
-            background: "#0f0f17",
-            padding: "4px 8px",
-            borderRadius: 3,
-            border: "1px solid #262626",
-          }}
-        >
-          <span>
-            {selectedProvider.vendor} · {selectedProvider.model}
-            {selectedProvider.cost_unit === "free" && <span style={{ marginLeft: 6, color: "#10b981" }}>✓ 免成本</span>}
-          </span>
-          {selectedProvider.cost_unit !== "free" && (
-            <span style={{ color: "#fbbf24", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
-              {estimatedCostLabel}
-            </span>
-          )}
-        </div>
-      )}
+      {/* 2026-07-11 P1-UX-DeadCode: 删浮动 bar 底部"LLM 信息行".
+        原块 (P0-AI-5): cost 估算提示行 — 选中模型后显示.
+        selectedProvider 永远 undefined (providers 是空数组),整块不渲染.
+        节点详情面板 (page.tsx) 自己显示 vendor/model/cost, 浮动 bar 不用. */}
 
       {/* P1-UX-2: 参考模式下拉 + 上游资产预览。video 节点
           默认 first_last,其他默认 none(不传 ref_assets)。 */}
@@ -940,9 +909,9 @@ export default function NodeActions({ nodeId, nodeType, nodeTitle, defaultPrompt
         )}
       </div>
 
-      {providersErr && (
-        <div style={{ marginTop: 8, color: "#f87171", fontSize: 11 }}>provider 加载失败: {providersErr}</div>
-      )}
+      {/* 2026-07-11 P1-UX-DeadCode: 删 providersErr 渲染块.
+        原作用: provider 列表拉取失败时显示.
+        浮动 bar 不再拉 providers, 错误处理统一在 page.tsx. */}
     </div>
   );
 }
