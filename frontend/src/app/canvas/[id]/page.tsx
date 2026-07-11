@@ -643,45 +643,49 @@ export default function CanvasPage() {
   // 纯函数:输入 nodes/connections,输出 Map<id, {x, y}>。
   // 不调后端 — 调用方自己负责持久化。
   const computeLayout = useCallback((allNodes: typeof nodes, allConns: typeof connections): Map<string, { x: number; y: number }> => {
-    const layer = new Map<string, number>();
-    const indeg = new Map<string, number>();
-    for (const n of allNodes) indeg.set(n.id, 0);
-    for (const c of allConns) indeg.set(c.to_node_id, (indeg.get(c.to_node_id) || 0) + 1);
-    // 初始层:入度 0 的为 layer 0
-    const queue: string[] = [];
-    for (const n of allNodes) if ((indeg.get(n.id) || 0) === 0) { layer.set(n.id, 0); queue.push(n.id); }
-    // BFS (含环时跳过已分层的)
-    while (queue.length) {
-      const id = queue.shift()!;
-      const myLayer = layer.get(id) || 0;
-      for (const c of allConns) {
-        if (c.from_node_id !== id) continue;
-        const next = myLayer + 1;
-        const cur = layer.get(c.to_node_id);
-        if (cur === undefined || cur < next) {
-          layer.set(c.to_node_id, next);
-          queue.push(c.to_node_id);
-        }
-      }
-    }
-    // 分组 + 排序
-    const grouped: Record<number, string[]> = {};
+    // 2026-07-11 P1-UX-AutoLayout: 不用 BFS 拓扑 (会拆成纯竖列), 改按 type 分行
+    // 依据 V4 模板的 layoutXY 设计, 但覆盖所有节点 (不只 V4):
+    //   Row 0: script / episode_plan / style_baseline (Y=0)
+    //   Row 1: character / scene / prop  (Y=240, X 按 type 错开 3 列)
+    //   Row 2: storyboard (Y=700)
+    //   Row 3: image (Y=700, X 1 列起避免压 storyboard)
+    //   Row 4: video (Y=940, 对齐 image)
+    //   Row 5: post / subtitles / concatenate (Y=1180)
+    // 同 type 多节点同行多列, 超过 5 自动换行 (layoutMaxXL=5)
+    const COL_W = 280;  // 列宽 = 节点宽 200 + 80 间隔
+    const ROW_H = 160;  // 行高 = 节点高 80 + 80 间隔
+    const PAD = 40;     // 左上 padding
+    const layoutMaxXL = 5;
+    // type → (row Y, col offset) 映射
+    const typeMeta: Record<string, { y: number; colOffset: number }> = {
+      script:           { y: 0,   colOffset: 0 },
+      episode_plan:     { y: 0,   colOffset: 1 },
+      style_baseline:   { y: 0,   colOffset: 2 },
+      character:        { y: 240, colOffset: 0 },
+      scene:            { y: 240, colOffset: 3 },
+      prop:             { y: 240, colOffset: 6 },
+      storyboard:       { y: 700, colOffset: 0 },
+      image:            { y: 700, colOffset: 1 },
+      video:            { y: 940, colOffset: 1 },
+      post:             { y: 1180,colOffset: 0 },
+      subtitles:        { y: 1180,colOffset: 1 },
+      concatenate:      { y: 1180,colOffset: 2 },
+    };
+    // 按 (y, type) 分组保持 node order
+    const byType: Record<string, typeof allNodes> = {};
     for (const n of allNodes) {
-      const l = layer.get(n.id) ?? 0;
-      (grouped[l] = grouped[l] || []).push(n.id);
+      (byType[n.type] = byType[n.type] || []).push(n);
     }
     const result = new Map<string, { x: number; y: number }>();
-    const COL_W = 280;   // 列宽
-    const ROW_H = 120;   // 行高
-    const PAD = 60;      // 内边距
-    const maxLayer = Math.max(...Object.keys(grouped).map(Number), 0);
-    for (const l of Object.keys(grouped).map(Number).sort((a, b) => a - b)) {
-      const ids = grouped[l].sort((a, b) => a.localeCompare(b));
-      // 每列居中:把列内节点均勻分布在该列范围内
-      ids.forEach((id, i) => {
-        const x = PAD + l * COL_W;
-        const y = PAD + i * ROW_H;
-        result.set(id, { x, y });
+    for (const [type, list] of Object.entries(byType)) {
+      const meta = typeMeta[type] || { y: 1500, colOffset: 0 }; // 未知 type 放最下面
+      list.forEach((n, i) => {
+        const col = meta.colOffset + (i % layoutMaxXL);
+        const row = Math.floor(i / layoutMaxXL);
+        result.set(n.id, {
+          x: PAD + col * COL_W,
+          y: PAD + meta.y + row * ROW_H,
+        });
       });
     }
     return result;
@@ -706,7 +710,9 @@ export default function CanvasPage() {
       `整理布局 (${positions.size} 节点)`
     );
     setContextMenu(null);
-  }, [nodes, connections, computeLayout]);
+    // 2026-07-11 P1-UX-AutoLayout: 排完一帧后 fitView, 否则节点都跑到画布左上角用户看不到
+    setTimeout(() => fitView(), 80);
+  }, [nodes, connections, computeLayout, fitView]);
 
   const addNode = async (type: NodeType) => {
     const meta = NODE_META[type];
@@ -1065,6 +1071,11 @@ export default function CanvasPage() {
             <button onClick={() => setViewport({ x: 0, y: 0, scale: 1 })} title="重置视图"
               style={{ width: 36, height: 36, background: "#171717", border: "1px solid #404040", borderRadius: 4, color: "#e5e5e5", fontSize: 14, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
               ⌂
+            </button>
+            {/* 2026-07-11 P1-UX-AutoLayout: 整理布局按钮 — 按 type 分行重排 + fitView */}
+            <button onClick={applyAutoLayout} title="整理布局 (按 type 分行重排)"
+              style={{ width: 36, height: 36, background: "#171717", border: "1px solid #404040", borderRadius: 4, color: "#fbbf24", fontSize: 16, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+              🎯
             </button>
           </div>
 
