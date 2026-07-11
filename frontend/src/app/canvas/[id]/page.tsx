@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, useRef, useCallback, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { Projects, Nodes, Connections, Assets, Generate, WorkflowTemplates, NODE_META, Providers, type Project, type CanvasNode, type NodeType, type Connection, type ConnectionType, type Asset, type AssetState, type Size, type WorkflowTemplate, type ProviderInfo } from "@/lib/api";
+import { Projects, Nodes, Connections, Assets, Generate, WorkflowTemplates, UserWorkflowTemplates, NODE_META, Providers, type Project, type CanvasNode, type NodeType, type Connection, type ConnectionType, type Asset, type AssetState, type Size, type WorkflowTemplate, type ProviderInfo } from "@/lib/api";
 import { AI_PRESETS } from "@/lib/presets";
 import NodeActions from "@/components/NodeActions";
 import TaskPanel from "@/components/TaskPanel";
@@ -889,9 +889,20 @@ export default function CanvasPage() {
             onClick={async () => {
               setShowPresetModal(true);
               try {
-                const r = await WorkflowTemplates.list();
-                setTemplates(r.templates || []);
-                if (r.templates?.length > 0) setSelectedTemplate(r.templates[0].id);
+                // 2026-07-11 Commit 2: 并行拉 system + user 模板,
+                // 合并到一个 select (系统在 V4 系统组, 用户在我的模板组).
+                const [sysRes, userRes] = await Promise.all([
+                  WorkflowTemplates.list(),
+                  UserWorkflowTemplates.list().catch(() => ({ templates: [] })),
+                ]);
+                const sys = sysRes.templates || [];
+                const user = userRes.templates || [];
+                const all = [
+                  ...sys.map((t) => ({ ...t, _group: "V4 系统" as const })),
+                  ...user.map((t) => ({ ...t, _group: "我的模板" as const })),
+                ];
+                setTemplates(all as unknown as WorkflowTemplate[]);
+                if (all.length > 0) setSelectedTemplate(all[0].id);
               } catch (e) { setError(String(e)); }
             }}
             style={{
@@ -1711,12 +1722,149 @@ export default function CanvasPage() {
               <h2 style={{ fontSize: 16, color: "#e5e5e5", marginBottom: 16 }}>🚀 全流程工作流</h2>
 
               <label style={{ fontSize: 12, color: "#a3a3a3", display: "block", marginBottom: 4 }}>选择模板</label>
-              <select value={selectedTemplate} onChange={(e) => setSelectedTemplate(e.target.value)} disabled={presetLoading}
-                style={{ width: "100%", padding: 8, background: "#0a0a0a", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 4, fontSize: 13, marginBottom: 16 }}>
-                {templates.map((t) => (
-                  <option key={t.id} value={t.id}>{t.name}（{t.node_count} 节点 / {t.edge_count} 边）</option>
-                ))}
-              </select>
+              <div style={{ display: "flex", gap: 6, marginBottom: 16, alignItems: "center" }}>
+                <select value={selectedTemplate} onChange={(e) => setSelectedTemplate(e.target.value)} disabled={presetLoading}
+                  style={{ flex: 1, padding: 8, background: "#0a0a0a", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 4, fontSize: 13 }}>
+                  {(() => {
+                    // 2026-07-11 Commit 2: 按 _group 分组 (V4 系统 / 我的模板)
+                    const sys = (templates as unknown as Array<WorkflowTemplate & { _group: string }>).filter((t) => t._group === "V4 系统");
+                    const user = (templates as unknown as Array<WorkflowTemplate & { _group: string }>).filter((t) => t._group === "我的模板");
+                    return (
+                      <>
+                        {sys.length > 0 && (
+                          <optgroup label="━━ V4 系统 ━━">
+                            {sys.map((t) => (
+                              <option key={t.id} value={t.id}>{t.name}（{t.node_count} 节点 / {t.edge_count} 边）</option>
+                            ))}
+                          </optgroup>
+                        )}
+                        {user.length > 0 && (
+                          <optgroup label="━━ 我的模板 ━━">
+                            {user.map((t) => (
+                              <option key={t.id} value={t.id}>{t.name}（{t.node_count} 节点 / {t.edge_count} 边）</option>
+                            ))}
+                          </optgroup>
+                        )}
+                        {sys.length === 0 && user.length === 0 && (
+                          <option value="" disabled>（暂无模板）</option>
+                        )}
+                      </>
+                    );
+                  })()}
+                </select>
+                {/* 2026-07-11 Commit 2: 另存为模板 — 拿当前画布全量 snapshot 存到后端 */}
+                <button
+                  onClick={async () => {
+                    if (presetLoading) return;
+                    if (nodesRef.current.length === 0) {
+                      alert("画布为空, 没有可保存的节点");
+                      return;
+                    }
+                    const name = window.prompt("模板名称", "我的模板 " + new Date().toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }));
+                    if (!name) return;
+                    const desc = window.prompt("模板描述 (可选)", "") || "";
+                    setPresetLoading(true);
+                    try {
+                      // snapshot 当前画布 (nodes + connections)
+                      // 2026-07-11: 后端需 from_index/to_index (n_0/n_1/...)
+                      // 用于 apply 时 remap 到新项目节点 ID. 不能只传 UUID
+                      // (apply 创建新节点, 跟原 UUID 对不上).
+                      const nodeIndex = new Map<string, number>();
+                      nodesRef.current.forEach((n, i) => nodeIndex.set(n.id, i));
+                      const snapshot = {
+                        name,
+                        description: desc,
+                        nodes: nodesRef.current.map((n) => {
+                          // 2026-07-11: CanvasNode 类型不含 model_key 字段,
+                          // 走 metadata 拿 (后端会写 node.metadata.model_key).
+                          // 旧的 n.model_key 路径以 (n as any).model_key 兜底.
+                          const modelKey = (n.metadata as Record<string, unknown>)?.model_key
+                            || (n as unknown as { model_key?: string }).model_key
+                            || "";
+                          return {
+                            id: n.id,
+                            type: n.type,
+                            title: n.title,
+                            position: { x: n.position.x, y: n.position.y },
+                            size: { width: n.size.width, height: n.size.height },
+                            metadata: (n.metadata as Record<string, unknown>) || {},
+                            model_key: modelKey as string,
+                          };
+                        }),
+                        connections: connectionsRef.current.map((c) => ({
+                          from_node_id: c.from_node_id,
+                          to_node_id: c.to_node_id,
+                          from_index: nodeIndex.get(c.from_node_id) ?? 0,
+                          to_index: nodeIndex.get(c.to_node_id) ?? 0,
+                          connection_type: c.connection_type || "data_flow",
+                          from_port: c.from_port || "",
+                          to_port: c.to_port || "",
+                        })),
+                      };
+                      await UserWorkflowTemplates.create(snapshot);
+                      // 刷新模板列表
+                      const [sysRes, userRes] = await Promise.all([
+                        WorkflowTemplates.list(),
+                        UserWorkflowTemplates.list().catch(() => ({ templates: [] })),
+                      ]);
+                      const all = [
+                        ...(sysRes.templates || []).map((t) => ({ ...t, _group: "V4 系统" as const })),
+                        ...(userRes.templates || []).map((t) => ({ ...t, _group: "我的模板" as const })),
+                      ];
+                      setTemplates(all as unknown as WorkflowTemplate[]);
+                      alert("模板已保存");
+                    } catch (e) {
+                      alert("保存失败: " + (e instanceof Error ? e.message : String(e)));
+                    } finally {
+                      setPresetLoading(false);
+                    }
+                  }}
+                  disabled={presetLoading}
+                  title="把当前画布的节点+边另存为可重用模板"
+                  style={{ padding: "8px 12px", background: "transparent", color: "#a78bfa", border: "1px solid #4a3a8a", borderRadius: 4, fontSize: 11, cursor: presetLoading ? "not-allowed" : "pointer", whiteSpace: "nowrap" }}
+                >
+                  💾 另存为
+                </button>
+                {/* 2026-07-11 Commit 2: 删除 — 只对 user 模板显示 */}
+                {(() => {
+                  const sel = (templates as unknown as Array<WorkflowTemplate & { _group: string }>).find((t) => t.id === selectedTemplate);
+                  if (!sel || sel._group !== "我的模板") return null;
+                  return (
+                    <button
+                      onClick={async () => {
+                        if (presetLoading) return;
+                        if (!window.confirm("删除模板 “" + sel.name + "” 吗?")) return;
+                        setPresetLoading(true);
+                        try {
+                          await UserWorkflowTemplates.remove(sel.id);
+                          const [sysRes, userRes] = await Promise.all([
+                            WorkflowTemplates.list(),
+                            UserWorkflowTemplates.list().catch(() => ({ templates: [] })),
+                          ]);
+                          const all = [
+                            ...(sysRes.templates || []).map((t) => ({ ...t, _group: "V4 系统" as const })),
+                            ...(userRes.templates || []).map((t) => ({ ...t, _group: "我的模板" as const })),
+                          ];
+                          setTemplates(all as unknown as WorkflowTemplate[]);
+                          if (selectedTemplate === sel.id) {
+                            setSelectedTemplate(all[0]?.id || "");
+                          }
+                          alert("已删除");
+                        } catch (e) {
+                          alert("删除失败: " + (e instanceof Error ? e.message : String(e)));
+                        } finally {
+                          setPresetLoading(false);
+                        }
+                      }}
+                      disabled={presetLoading}
+                      title="删除该用户模板"
+                      style={{ padding: "8px 10px", background: "transparent", color: "#f87171", border: "1px solid #5a2a2a", borderRadius: 4, fontSize: 11, cursor: presetLoading ? "not-allowed" : "pointer", whiteSpace: "nowrap" }}
+                    >
+                      🗑️
+                    </button>
+                  );
+                })()}
+              </div>
 
               {templates.find((t) => t.id === selectedTemplate)?.description && (
                 <p style={{ fontSize: 11, color: "#737373", marginBottom: 16, lineHeight: 1.5 }}>
@@ -1820,7 +1968,11 @@ export default function CanvasPage() {
                         : 0;
                       const originY = maxY + 200;
                       // Step 2: apply-template 铺 19 节点 + 26 边
-                      const result = await WorkflowTemplates.apply(projectId, selectedTemplate, 0, originY);
+                      // 2026-07-11 Commit 2: 按 _group 分流 (system 走原 apply, user 走新 apply)
+                      const selTpl = (templates as unknown as Array<WorkflowTemplate & { _group: string }>).find((t) => t.id === selectedTemplate);
+                      const result = selTpl?._group === "我的模板"
+                        ? await UserWorkflowTemplates.apply(projectId, selectedTemplate, 0, originY)
+                        : await WorkflowTemplates.apply(projectId, selectedTemplate, 0, originY);
                       // Step 3: 找 script 节点
                       const scriptNode = result.nodes?.find((n) => n.type === "script");
                       if (!scriptNode) {

@@ -270,3 +270,46 @@ export const WorkflowTemplates = {
       origin_y: originY ?? 0,
     }),
 };
+
+// 2026-07-11 Commit 2: user-saved workflow templates.
+// 后端 in-memory store, 重启丢失 (v5.1 接 SQLite).
+// 跟 WorkflowTemplates 一样的 list 响应格式 (templates[]), 复用 WorkflowTemplate 类型.
+export type UserTemplateCreate = {
+  name: string;
+  description?: string;
+  // 节点 / 边的全量 snapshot (从当前画布抓)
+  nodes: Array<{
+    id: string;
+    type: string;
+    title: string;
+    position: { x: number; y: number };
+    size: { width: number; height: number };
+    metadata?: Record<string, unknown>;
+    model_key?: string;
+  }>;
+  connections: Array<{
+    from_node_id: string;
+    to_node_id: string;
+    connection_type?: string;
+    from_port?: string;
+    to_port?: string;
+  }>;
+};
+
+export const UserWorkflowTemplates = {
+  list: () => http<{ templates: WorkflowTemplate[] }>("GET", "/user-workflow-templates"),
+  get: (tid: string) => http<WorkflowTemplate & { nodes: unknown[]; connections: unknown[] }>("GET", `/user-workflow-templates/${tid}`),
+  create: (body: UserTemplateCreate) =>
+    http<{ id: string; name: string; created_at: string; node_count: number; edge_count: number }>(
+      "POST",
+      "/user-workflow-templates",
+      body,
+    ),
+  remove: (tid: string) => http<void>("DELETE", `/user-workflow-templates/${tid}`),
+  apply: (projectId: string, tid: string, originX?: number, originY?: number) =>
+    http<ApplyTemplateResponse>(
+      "POST",
+      `/projects/${projectId}/user-workflow-templates/${tid}/apply`,
+      { origin_x: originX ?? 0, origin_y: originY ?? 0 },
+    ),
+};

@@ -71,12 +71,21 @@ func NewRouter(d Deps) http.Handler {
 	//   2. MountHistory (sets history)
 	//   3. MountApply  (sets applyTpl)
 	//   4. projectHandler.Routes()  <-- final
+	// 2026-07-11 Commit 2: hoist user-template handler to
+	// outer scope so both the up-front MountUserApply block
+	// AND the catalog Route below can share the same in-memory
+	// map. Without this, the up-front instance and the Route
+	// instance would each have their own map and the user
+	// would see "template not found" after creating one.
+	var utHUpFront *UserWorkflowTemplatesHandler
 	if d.Node != nil && d.Connection != nil {
 		tplH := NewWorkflowTemplatesHandler(d.Node, d.Connection)
 		if d.History != nil {
 			tplH.WithHistory(d.History)
 		}
 		projectHandler.MountApply(tplH.apply)
+		utHUpFront = NewUserWorkflowTemplatesHandler(d.Node, d.Connection)
+		projectHandler.MountUserApply(utHUpFront.apply)
 	}
 
 	r.Route("/api/v1", func(r chi.Router) {
@@ -140,6 +149,16 @@ func NewRouter(d Deps) http.Handler {
 			// is cheap.
 			catH := NewWorkflowTemplatesHandler(d.Node, d.Connection)
 			r.Mount("/workflow-templates", catH.Routes())
+		}
+		// 2026-07-11 Commit 2: user-saved workflow templates
+		// (in-memory, SQLite 持久化 v5.1 再接). List / Get /
+		// Create / Delete 四端点 + apply RPC 挂在 project
+		// 之下 (参见 up-front MountUserApply 块).
+		// 复用 up-front 的 utHUpFront 实例, 避免两套内存
+		// 状态不一致. apply 端点不重复暴露 (在 /projects/
+		// {id}/user-workflow-templates/{tid}/apply).
+		if d.Node != nil && d.Connection != nil {
+			r.Mount("/user-workflow-templates", utHUpFront.Routes())
 		}
 	})
 

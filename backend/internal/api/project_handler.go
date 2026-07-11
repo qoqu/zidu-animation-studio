@@ -17,6 +17,11 @@ type ProjectHandler struct {
 	// alongside /{id}/history. Optional: nil disables the
 	// endpoint.
 	applyTpl http.HandlerFunc
+	// applyUserTpl is the user-saved workflow-template apply
+	// RPC, attached via MountUserApply and registered at
+	// /{id}/user-workflow-templates/{tid}/apply. 2026-07-11
+	// Commit 2.
+	applyUserTpl http.HandlerFunc
 }
 
 func NewProjectHandler(store *project.Store) *ProjectHandler {
@@ -38,6 +43,12 @@ func (h *ProjectHandler) MountHistory(hh http.Handler) { h.history = hh }
 // belong.
 func (h *ProjectHandler) MountApply(handler http.HandlerFunc) { h.applyTpl = handler }
 
+// MountUserApply attaches the user-workflow-templates apply RPC
+// at /{id}/user-workflow-templates/{tid}/apply. Same pattern as
+// MountApply (single-handler slot per project). 2026-07-11
+// Commit 2.
+func (h *ProjectHandler) MountUserApply(handler http.HandlerFunc) { h.applyUserTpl = handler }
+
 func (h *ProjectHandler) Routes() http.Handler {
 	r := chi.NewRouter()
 	r.Get("/", h.list)
@@ -50,6 +61,14 @@ func (h *ProjectHandler) Routes() http.Handler {
 	}
 	if h.applyTpl != nil {
 		r.Post("/{id}/apply-template", h.applyTpl)
+	}
+	if h.applyUserTpl != nil {
+		// 2026-07-11 Commit 2: user workflow template apply.
+		// chi wildcard {tid} inside the project sub-router:
+		// POST /api/v1/projects/{id}/user-workflow-templates/{tid}/apply
+		r.Route("/{id}/user-workflow-templates", func(r chi.Router) {
+			r.Post("/{tid}/apply", h.applyUserTpl)
+		})
 	}
 	return r
 }
