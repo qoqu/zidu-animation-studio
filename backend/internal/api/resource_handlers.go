@@ -163,12 +163,18 @@ func (h *NodeHandler) delete(w http.ResponseWriter, r *http.Request) {
 }
 
 type ConnectionHandler struct {
-	store *connection.Store
+	store   *connection.Store
+	history *history.Store
 }
 
 func NewConnectionHandler(s *connection.Store) *ConnectionHandler {
 	return &ConnectionHandler{store: s}
 }
+
+// WithHistory attaches a history.Store so the handler can record
+// every mutation (create/delete) for undo/redo. 2026-07-13 P1-HistoryExt:
+// 跟 NodeHandler.WithHistory 同款, 连边 CRUD 也能进 undo 栈.
+func (h *ConnectionHandler) WithHistory(hs *history.Store) *ConnectionHandler { h.history = hs; return h }
 
 func (h *ConnectionHandler) Routes() http.Handler {
 	r := chi.NewRouter()
@@ -176,6 +182,34 @@ func (h *ConnectionHandler) Routes() http.Handler {
 	r.Post("/", h.create)
 	r.Delete("/{id}", h.delete)
 	return r
+}
+
+// recordConnectionHistory best-effort records a history action;
+// failures are swallowed (跟 NodeHandler 同).
+func (h *ConnectionHandler) recordConnectionHistory(ctx context.Context, actionType history.ActionType, projectID, targetID string, before, after map[string]interface{}) {
+	if h.history == nil {
+		return
+	}
+	_, _ = h.history.Record(ctx, history.Action{
+		ProjectID:  projectID,
+		ActionType: actionType,
+		TargetID:   targetID,
+		Before:     before,
+		After:      after,
+	})
+}
+
+func connectionToMap(c *connection.Connection) map[string]interface{} {
+	if c == nil {
+		return nil
+	}
+	raw, err := json.Marshal(c)
+	if err != nil {
+		return nil
+	}
+	var m map[string]interface{}
+	_ = json.Unmarshal(raw, &m)
+	return m
 }
 
 func (h *ConnectionHandler) list(w http.ResponseWriter, r *http.Request) {
@@ -210,11 +244,16 @@ func (h *ConnectionHandler) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, err)
 		return
 	}
+	// 2026-07-13 P1-HistoryExt: 记录 create_connection (undo 时调用 conns.Delete 复原)
+	h.recordConnectionHistory(r.Context(), history.ActionCreateConnection, c.ProjectID, c.ID, nil, connectionToMap(c))
 	writeJSON(w, http.StatusCreated, c)
 }
 
 func (h *ConnectionHandler) delete(w http.ResponseWriter, r *http.Request) {
-	if err := h.store.Delete(r.Context(), chi.URLParam(r, "id")); err != nil {
+	id := chi.URLParam(r, "id")
+	// 2026-07-13 P1-HistoryExt: 先 Get 抓 Before snapshot, 再 Delete, 再 record
+	before, _ := h.store.Get(r.Context(), id)
+	if err := h.store.Delete(r.Context(), id); err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, connection.ErrNotFound) {
 			status = http.StatusNotFound
@@ -222,14 +261,48 @@ func (h *ConnectionHandler) delete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, err)
 		return
 	}
+	if before != nil {
+		h.recordConnectionHistory(r.Context(), history.ActionDeleteConnection, before.ProjectID, id, connectionToMap(before), nil)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
 type AssetHandler struct {
-	store *asset.Store
+	store   *asset.Store
+	history *history.Store
 }
 
 func NewAssetHandler(s *asset.Store) *AssetHandler { return &AssetHandler{store: s} }
+
+// WithHistory 2026-07-13 P1-HistoryExt: 跟 NodeHandler/ConnectionHandler 同款, asset 状态变更进栈.
+func (h *AssetHandler) WithHistory(hs *history.Store) *AssetHandler { h.history = hs; return h }
+
+// recordAssetHistory best-effort records a history action.
+func (h *AssetHandler) recordAssetHistory(ctx context.Context, actionType history.ActionType, projectID, targetID string, before, after map[string]interface{}) {
+	if h.history == nil {
+		return
+	}
+	_, _ = h.history.Record(ctx, history.Action{
+		ProjectID:  projectID,
+		ActionType: actionType,
+		TargetID:   targetID,
+		Before:     before,
+		After:      after,
+	})
+}
+
+func assetToMap(a *asset.Asset) map[string]interface{} {
+	if a == nil {
+		return nil
+	}
+	raw, err := json.Marshal(a)
+	if err != nil {
+		return nil
+	}
+	var m map[string]interface{}
+	_ = json.Unmarshal(raw, &m)
+	return m
+}
 
 func (h *AssetHandler) Routes() http.Handler {
 	r := chi.NewRouter()
@@ -282,6 +355,8 @@ func (h *AssetHandler) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, err)
 		return
 	}
+	// 2026-07-13 P1-HistoryExt: 记录 create_asset (undo 时调用 store.Delete 复原)
+	h.recordAssetHistory(r.Context(), history.ActionCreateAsset, a.ProjectID, a.ID, nil, assetToMap(a))
 	writeJSON(w, http.StatusCreated, a)
 }
 
@@ -299,12 +374,15 @@ func (h *AssetHandler) get(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AssetHandler) update(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	// 2026-07-13 P1-HistoryExt: 先抓 Before 快照 (跟 NodeHandler.update 同模式)
+	before, _ := h.store.Get(r.Context(), id)
 	var in asset.UpdateInput
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	a, err := h.store.Update(r.Context(), chi.URLParam(r, "id"), in)
+	a, err := h.store.Update(r.Context(), id, in)
 	if err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, asset.ErrNotFound) {
@@ -316,17 +394,27 @@ func (h *AssetHandler) update(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, err)
 		return
 	}
+	// 2026-07-13 P1-HistoryExt: 记录 update_asset (undo 时 restoreAsset 复原)
+	if before != nil {
+		h.recordAssetHistory(r.Context(), history.ActionUpdateAsset, before.ProjectID, id, assetToMap(before), assetToMap(a))
+	}
 	writeJSON(w, http.StatusOK, a)
 }
 
 func (h *AssetHandler) delete(w http.ResponseWriter, r *http.Request) {
-	if err := h.store.Delete(r.Context(), chi.URLParam(r, "id")); err != nil {
+	id := chi.URLParam(r, "id")
+	// 2026-07-13 P1-HistoryExt: 先 Get 抓 Before snapshot, 再 Delete, 再 record
+	before, _ := h.store.Get(r.Context(), id)
+	if err := h.store.Delete(r.Context(), id); err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, asset.ErrNotFound) {
 			status = http.StatusNotFound
 		}
 		writeError(w, status, err)
 		return
+	}
+	if before != nil {
+		h.recordAssetHistory(r.Context(), history.ActionDeleteAsset, before.ProjectID, id, assetToMap(before), nil)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

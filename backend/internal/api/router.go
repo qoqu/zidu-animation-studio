@@ -109,8 +109,11 @@ func NewRouter(d Deps) http.Handler {
 		// sub-router; we do this via Method routing on the same
 		// mount so the existing node CRUD keeps its own surface).
 		// Simpler approach: register both as siblings.
-		r.Mount("/connections", NewConnectionHandler(d.Connection).Routes())
-		r.Mount("/assets", NewAssetHandler(d.Asset).Routes())
+		// 2026-07-13 P1-HistoryExt: conns/assets 也接进 history 链
+		connHandler := NewConnectionHandler(d.Connection).WithHistory(d.History)
+		assetHandler := NewAssetHandler(d.Asset).WithHistory(d.History)
+		r.Mount("/connections", connHandler.Routes())
+		r.Mount("/assets", assetHandler.Routes())
 		// style baselines (art-matrix)
 		styleHandler := NewStyleHandler(d.Style)
 		styleHandler.RegisterRoutes(r)

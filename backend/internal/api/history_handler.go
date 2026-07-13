@@ -165,6 +165,14 @@ func (h *HistoryHandler) applyInverse(ctx context.Context, a history.Action) err
 		// as update_node but via the asset store.
 		return h.restoreAsset(ctx, a.TargetID, a.Before)
 
+	case history.ActionCreateAsset:
+		// 2026-07-13 P1-HistoryExt: undo 创建的 asset
+		return h.assets.Delete(ctx, a.TargetID)
+
+	case history.ActionDeleteAsset:
+		// 2026-07-13 P1-HistoryExt: 复原被删的 asset (走 store.Create 用 Before 快照重新插入)
+		return h.recreateAsset(ctx, a.Before)
+
 	case history.ActionUpdateState:
 		return h.restoreAssetState(ctx, a.TargetID, a.Before)
 
@@ -316,6 +324,49 @@ func (h *HistoryHandler) restoreAssetState(ctx context.Context, id string, snap 
 	return err
 }
 
+// recreateAsset 2026-07-13 P1-HistoryExt: 复原被删的 asset.
+// 走 INSERT ON CONFLICT 保留原 id/timestamps. 23 列齐备 (跟 schema 一致).
+func (h *HistoryHandler) recreateAsset(ctx context.Context, snap map[string]interface{}) error {
+	if snap == nil {
+		return errors.New("empty snapshot")
+	}
+	id, _ := snap["id"].(string)
+	if id == "" {
+		return errors.New("snapshot missing id")
+	}
+	md := metaFrom(snap["metadata"])
+	mdJSON, _ := json.Marshal(md)
+	typeStr := stringOr(snap, "type", "image")
+	version := intOr(snap, "version", 1)
+	bytesI := int64Or(snap, "bytes", 0)
+	widthI := intOr(snap, "width", 0)
+	heightI := intOr(snap, "height", 0)
+	cost := floatOr(snap, "cost_rmb", 0)
+	_, err := h.assets.DB().ExecContext(ctx, `
+		INSERT INTO assets (id, project_id, node_id, type, asset_id, version, state, storage_key,
+		                    bytes, mime_type, width, height, prompt, model, cost_rmb,
+		                    metadata_json, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO NOTHING`,
+		id,
+		stringOr(snap, "project_id", ""),
+		nullableStr(snap, "node_id"),
+		typeStr,
+		stringOr(snap, "asset_id", ""),
+		version,
+		stringOr(snap, "state", string(asset.StateDraft)),
+		stringOr(snap, "storage_key", ""),
+		bytesI,
+		nullableStr(snap, "mime_type"),
+		widthI, heightI,
+		stringOr(snap, "prompt", ""),
+		stringOr(snap, "model", ""),
+		cost,
+		string(mdJSON),
+		timestampFrom(snap["created_at"]), timestampFrom(snap["updated_at"]))
+	return err
+}
+
 // ---------- generic helpers ----------
 
 func stringOr(m map[string]interface{}, k, def string) string {
@@ -363,4 +414,30 @@ func timestampFrom(v interface{}) interface{} {
 		return s
 	}
 	return nil
+}
+
+// 2026-07-13 P1-HistoryExt: helpers for recreateAsset (asset 表 23 列多类型)
+func nullableStr(snap map[string]interface{}, k string) interface{} {
+	if v, ok := snap[k].(string); ok && v != "" {
+		return v
+	}
+	return nil
+}
+func intOr(snap map[string]interface{}, k string, def int) int {
+	if v, ok := snap[k].(float64); ok {
+		return int(v)
+	}
+	return def
+}
+func int64Or(snap map[string]interface{}, k string, def int64) int64 {
+	if v, ok := snap[k].(float64); ok {
+		return int64(v)
+	}
+	return def
+}
+func floatOr(snap map[string]interface{}, k string, def float64) float64 {
+	if v, ok := snap[k].(float64); ok {
+		return v
+	}
+	return def
 }

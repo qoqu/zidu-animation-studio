@@ -33,6 +33,9 @@ const (
 	ActionDeleteConnection ActionType = "delete_connection"
 	ActionUpdateAsset      ActionType = "update_asset"
 	ActionUpdateState      ActionType = "update_state"
+	// 2026-07-13 P1-HistoryExt: asset create/delete 也进 undo 栈
+	ActionCreateAsset      ActionType = "create_asset"
+	ActionDeleteAsset      ActionType = "delete_asset"
 	// P1-UX-fox Step 2: apply a workflow template (creates a batch
 	// of nodes + connections in one shot). Undo reverts the entire
 	// graph via the After snapshot.

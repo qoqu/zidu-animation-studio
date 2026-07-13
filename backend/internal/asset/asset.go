@@ -118,6 +118,9 @@ type Store struct{ db *sql.DB }
 
 func NewStore(db *sql.DB) *Store { return &Store{db: db} }
 
+// DB 2026-07-13 P1-HistoryExt: 供 HistoryHandler recreateAsset 直插快照用.
+func (s *Store) DB() *sql.DB { return s.db }
+
 func (s *Store) Create(ctx context.Context, in CreateInput) (*Asset, error) {
 	if !IsValid(in.Type) {
 		return nil, fmt.Errorf("%w: %q", ErrInvalidType, in.Type)

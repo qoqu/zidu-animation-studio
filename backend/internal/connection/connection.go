@@ -85,6 +85,23 @@ func (s *Store) Create(ctx context.Context, in CreateInput) (*Connection, error)
 	return c, nil
 }
 
+// Get 2026-07-13 P1-HistoryExt: 供 HistoryHandler undo 前抓 Before snapshot 用.
+// 找不到返 ErrNotFound.
+func (s *Store) Get(ctx context.Context, id string) (*Connection, error) {
+	row := s.db.QueryRowContext(ctx, `
+		SELECT id, project_id, from_node_id, from_port, to_node_id, to_port, connection_type, created_at
+		FROM connections WHERE id = ?`, id)
+	c := &Connection{}
+	err := row.Scan(&c.ID, &c.ProjectID, &c.FromNodeID, &c.FromPort, &c.ToNodeID, &c.ToPort, &c.ConnectionType, &c.CreatedAt)
+	if err == sql.ErrNoRows {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get connection: %w", err)
+	}
+	return c, nil
+}
+
 func (s *Store) ListByProject(ctx context.Context, projectID string) ([]*Connection, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, project_id, from_node_id, from_port, to_node_id, to_port, connection_type, created_at
