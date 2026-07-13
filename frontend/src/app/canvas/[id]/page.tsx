@@ -1642,14 +1642,23 @@ export default function CanvasPage() {
                 setActiveTaskId(t.id);
                 // P0 状态边框: 节点生成开始时立即把 status=running
                 // (TaskPanel SSE 收到 running 事件后也会再推一次,以防 setActiveTaskId 后才开订阅)
+                // P1-UX-StatusPersist: 同步 PATCH /nodes/{id} 写 metadata.status 到后端,F5 刷新不丢
                 if (t?.node_id) {
-                  setNodes((prev) =>
-                    prev.map((n) =>
+                  setNodes((prev) => {
+                    const updated = prev.map((n) =>
                       n.id === t.node_id
                         ? { ...n, metadata: { ...(n.metadata || {}), status: "running" } }
                         : n
-                    )
-                  );
+                    );
+                    const target = updated.find((n) => n.id === t.node_id);
+                    if (target) {
+                      // best-effort PATCH,失败不阻塞 UI (status 已在本地写好)
+                      Nodes.update(t.node_id, { metadata: target.metadata } as Partial<CanvasNode>).catch((err) => {
+                        console.warn("[status-persist] PATCH /nodes failed (running):", err);
+                      });
+                    }
+                    return updated;
+                  });
                 }
               }}
               onClone={async () => {
@@ -1682,16 +1691,24 @@ export default function CanvasPage() {
             // P0 状态边框自动染色: 把 task 终态写回对应 node 的 metadata.status
             // 节点边框直接用 n.metadata?.status 渲染 (L990-1010)
             // TaskInfo 字段: id, node_id, state, progress, error
+            // P1-UX-StatusPersist: 同步 PATCH /nodes/{id} 写终态到后端,F5 刷新保留边框色
             if (task?.node_id) {
               const nodeId = task.node_id;
               const st = task.state; // "succeeded" | "failed"
-              setNodes((prev) =>
-                prev.map((n) =>
+              setNodes((prev) => {
+                const updated = prev.map((n) =>
                   n.id === nodeId
                     ? { ...n, metadata: { ...(n.metadata || {}), status: st } }
                     : n
-                )
-              );
+                );
+                const target = updated.find((n) => n.id === nodeId);
+                if (target) {
+                  Nodes.update(nodeId, { metadata: target.metadata } as Partial<CanvasNode>).catch((err) => {
+                    console.warn("[status-persist] PATCH /nodes failed (done):", err);
+                  });
+                }
+                return updated;
+              });
             }
             // 闪烁修复 3/4：只在 succeeded 时 load,避免失败时无意义重拉
             // (failed 已有 TaskPanel 红字提示,不需要再 load)

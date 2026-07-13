@@ -58,3 +58,8 @@ frontend/dev.out
 
 backend/cmd/server/server.err
 backend/cmd/server/server.out
+
+backend/cmd/server/server-*.err
+backend/cmd/server/server-*.out
+frontend/dev-*.err
+frontend/dev-*.out
