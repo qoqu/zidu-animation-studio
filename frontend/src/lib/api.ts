@@ -263,11 +263,13 @@ export type ApplyTemplateResponse = {
 
 export const WorkflowTemplates = {
   list: () => http<{ templates: WorkflowTemplate[] }>("GET", "/workflow-templates"),
-  apply: (projectId: string, templateId: string, originX?: number, originY?: number) =>
+  // 2026-07-13 多集支持: episodeCount >= 2 时后端铺 N 套横排 (脚本节点带 [EP_N] 前缀)
+  apply: (projectId: string, templateId: string, originX?: number, originY?: number, episodeCount?: number) =>
     http<ApplyTemplateResponse>("POST", `/projects/${projectId}/apply-template`, {
       template_id: templateId,
       origin_x: originX ?? 0,
       origin_y: originY ?? 0,
+      episode_count: episodeCount ?? 1,
     }),
 };
 
@@ -306,10 +308,12 @@ export const UserWorkflowTemplates = {
       body,
     ),
   remove: (tid: string) => http<void>("DELETE", `/user-workflow-templates/${tid}`),
-  apply: (projectId: string, tid: string, originX?: number, originY?: number) =>
+  apply: (projectId: string, tid: string, originX?: number, originY?: number, episodeCount?: number) =>
     http<ApplyTemplateResponse>(
       "POST",
       `/projects/${projectId}/user-workflow-templates/${tid}/apply`,
-      { origin_x: originX ?? 0, origin_y: originY ?? 0 },
+      // 2026-07-13 多集支持: 后端 user_workflow_templates.go 暂未支持 N 集 (TODO),
+      // 前端参数先留着透传, 等后端补上
+      { origin_x: originX ?? 0, origin_y: originY ?? 0, episode_count: episodeCount ?? 1 },
     ),
 };

@@ -64,6 +64,9 @@ export default function CanvasPage() {
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
   const [selectedTemplate, setSelectedTemplate] = useState<string>("");
   const [presetSourceText, setPresetSourceText] = useState("");
+  // 2026-07-13 P1-MultiEpisode: 全流程工作流一次铺 N 集横排 (V4 模板)
+  // 1 = 原行为, 2-10 常见, 80 = SOP 上限 (后端 hard cap)
+  const [episodeCount, setEpisodeCount] = useState(1);
   // 2026-07-06 P0-AI-ImportNovel: 全流程工作流弹窗的 .md/.txt 本地导入
   // - presetFileInputRef: 隐藏的 <input type="file"> 引用
   // - presetImportedFileName: 成功导入后显示文件名(用户改 textarea 时清空)
@@ -1943,6 +1946,29 @@ export default function CanvasPage() {
               }} disabled={presetLoading}
                 placeholder="粘整本小说或一章均可，或点上方「📂 导入 .md / .txt」选本地文件。Stage 0 会切割成 segments，Stage 0.5 生成集级大纲，Stage 2 抽资产，Stage 4 出 6 镜分镜"
                 style={{ width: "100%", height: 160, padding: 8, background: "#0a0a0a", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 4, fontSize: 12, resize: "vertical", fontFamily: "inherit", marginBottom: 16 }} />
+              {/* 2026-07-13 P1-MultiEpisode: 集数输入, 1=原行为, 2-10=多集横排, 上限 80 */}
+              <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12, fontSize: 12, color: "#a3a3a3" }}>
+                <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <span>集数 N:</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={80}
+                    value={episodeCount}
+                    onChange={(e) => {
+                      const v = parseInt(e.target.value, 10);
+                      if (Number.isNaN(v)) return;
+                      setEpisodeCount(Math.max(1, Math.min(80, v)));
+                    }}
+                    disabled={presetLoading}
+                    style={{ width: 64, padding: "4px 8px", background: "#0a0a0a", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 4, fontSize: 12 }}
+                  />
+                  <span style={{ color: "#737373" }}>集</span>
+                </label>
+                <span style={{ fontSize: 11, color: "#737373" }}>
+                  {episodeCount > 1 ? `× 将一次铺 ${episodeCount} 套流水线横排 (每集 ~${episodeCount * 19} 节点), 脚本节点标 [EP1]…[EP${episodeCount}]` : "× 1 集 = 1 套 V4 流水线 (19 节点)"}
+                </span>
+              </div>
               {(presetImportError || presetImportWarning) ? (
                 <div
                   style={{
@@ -1988,9 +2014,11 @@ export default function CanvasPage() {
                       // 2026-07-11 Commit 2: 按 _group 分流 (system 走原 apply, user 走新 apply)
                       const selTpl = (templates as unknown as Array<WorkflowTemplate & { _group: string }>).find((t) => t.id === selectedTemplate);
                       const result = selTpl?._group === "我的模板"
-                        ? await UserWorkflowTemplates.apply(projectId, selectedTemplate, 0, originY)
-                        : await WorkflowTemplates.apply(projectId, selectedTemplate, 0, originY);
+                        ? await UserWorkflowTemplates.apply(projectId, selectedTemplate, 0, originY, episodeCount)
+                        : await WorkflowTemplates.apply(projectId, selectedTemplate, 0, originY, episodeCount);
                       // Step 3: 找 script 节点
+                      // 2026-07-13 P1-MultiEpisode: N 集时只跑第 1 集 (EP1) 作为示范,
+                      // 后续集点击各自 script 节点跑 (避免一次开 80 个 task 拦截浏览器)
                       const scriptNode = result.nodes?.find((n) => n.type === "script");
                       if (!scriptNode) {
                         // 没找到 script 节点，只刷新画布
