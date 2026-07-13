@@ -24,6 +24,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"zidu-animation-studio-v5/backend/internal/connection"
@@ -114,13 +115,21 @@ func (h *WorkflowTemplatesHandler) apply(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var in struct {
-		TemplateID string  `json:"template_id"`
-		OriginX    float64 `json:"origin_x"` // optional top-left offset
-		OriginY    float64 `json:"origin_y"`
+		TemplateID   string  `json:"template_id"`
+		OriginX      float64 `json:"origin_x"` // optional top-left offset
+		OriginY      float64 `json:"origin_y"`
+		EpisodeCount int     `json:"episode_count"` // 2026-07-13 多集支持: N 集流水线横排, 默认 1
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
+	}
+	if in.EpisodeCount < 1 {
+		in.EpisodeCount = 1
+	}
+	if in.EpisodeCount > 80 {
+		// 80 集 SOP 路线, 但单次 apply 不超过 80 集 (一次铺太宽画布)
+		in.EpisodeCount = 80
 	}
 	var tmpl *TemplateBlueprint
 	for _, t := range h.templates {
@@ -134,60 +143,95 @@ func (h *WorkflowTemplatesHandler) apply(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// Phase 1: create all nodes, building a {template-key → real-id} map.
-	idMap := make(map[string]string, len(tmpl.Nodes))
-	createdNodes := make([]*node.Node, 0, len(tmpl.Nodes))
+	// 2026-07-13 多集支持: 算模板总宽作为集间距。
+	// 取最右节点的 X + 宽度, 加 200 间距。
+	tmplMaxX := 0.0
 	for _, ns := range tmpl.Nodes {
-		pos := node.Position{X: ns.X + in.OriginX, Y: ns.Y + in.OriginY}
-		ci := node.CreateInput{
-			ProjectID: pid,
-			Type:      ns.Type,
-			Title:     ns.Title,
-			Position:  pos,
-			Size:      node.Size{Width: ns.Width, Height: ns.Height},
-			Metadata:  ns.Metadata,
-			ModelKey:  ns.ModelKey,
+		if end := ns.X + ns.Width; end > tmplMaxX {
+			tmplMaxX = end
 		}
-		n, err := h.nodes.Create(r.Context(), ci)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err)
-			return
-		}
-		idMap[ns.Key] = n.ID
-		createdNodes = append(createdNodes, n)
 	}
+	tmplSpan := tmplMaxX + 200.0 // 200 间距
 
-	// Phase 2: create connections using the id map.
-	createdConns := make([]*connection.Connection, 0, len(tmpl.Connections))
-	for _, cs := range tmpl.Connections {
-		fromID, ok1 := idMap[cs.From]
-		toID, ok2 := idMap[cs.To]
-		if !ok1 || !ok2 {
-			writeError(w, http.StatusInternalServerError,
-				errors.New("template edge references unknown node key: "+cs.From+"->"+cs.To))
-			return
+	// 多集横排: 集 N 在 X 偏移 (N-1) * tmplSpan
+	allCreatedNodes := make([]*node.Node, 0, len(tmpl.Nodes)*in.EpisodeCount)
+	allCreatedConns := make([]*connection.Connection, 0, len(tmpl.Connections)*in.EpisodeCount)
+	for ep := 1; ep <= in.EpisodeCount; ep++ {
+		// 当前集的 X 偏移 (ep=1 时偏移 0)
+		epOffsetX := in.OriginX + float64(ep-1)*tmplSpan
+
+		// Phase 1: create all nodes, building a {template-key → real-id} map.
+		idMap := make(map[string]string, len(tmpl.Nodes))
+		createdNodes := make([]*node.Node, 0, len(tmpl.Nodes))
+		for _, ns := range tmpl.Nodes {
+			// 复制 metadata, 避免修改全局 template blueprint
+			md := make(map[string]interface{}, len(ns.Metadata))
+			for k, v := range ns.Metadata {
+				md[k] = v
+			}
+			// script 节点 (有 stage_id=stage_0) 写 episode 标签
+			if ns.Type == node.TypeScript {
+				md["episode"] = ep
+			}
+			// 节点 title 拼 [EP_N] 前缀 (方便画布上看到哪集)
+			title := ns.Title
+			if in.EpisodeCount > 1 {
+				title = "[EP" + strconv.Itoa(ep) + "] " + title
+			}
+			pos := node.Position{X: ns.X + epOffsetX, Y: ns.Y + in.OriginY}
+			ci := node.CreateInput{
+				ProjectID: pid,
+				Type:      ns.Type,
+				Title:     title,
+				Position:  pos,
+				Size:      node.Size{Width: ns.Width, Height: ns.Height},
+				Metadata:  md,
+				ModelKey:  ns.ModelKey,
+			}
+			n, err := h.nodes.Create(r.Context(), ci)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, err)
+				return
+			}
+			idMap[ns.Key] = n.ID
+			createdNodes = append(createdNodes, n)
 		}
-		c, err := h.conns.Create(r.Context(), connection.CreateInput{
-			ProjectID:      pid,
-			FromNodeID:     fromID,
-			FromPort:       cs.FromPort,
-			ToNodeID:       toID,
-			ToPort:         cs.ToPort,
-			ConnectionType: cs.Type,
-		})
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err)
-			return
+
+		// Phase 2: create connections using the id map.
+		createdConns := make([]*connection.Connection, 0, len(tmpl.Connections))
+		for _, cs := range tmpl.Connections {
+			fromID, ok1 := idMap[cs.From]
+			toID, ok2 := idMap[cs.To]
+			if !ok1 || !ok2 {
+				writeError(w, http.StatusInternalServerError,
+					errors.New("template edge references unknown node key: "+cs.From+"->"+cs.To))
+				return
+			}
+			c, err := h.conns.Create(r.Context(), connection.CreateInput{
+				ProjectID:      pid,
+				FromNodeID:     fromID,
+				FromPort:       cs.FromPort,
+				ToNodeID:       toID,
+				ToPort:         cs.ToPort,
+				ConnectionType: cs.Type,
+			})
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, err)
+				return
+			}
+			createdConns = append(createdConns, c)
 		}
-		createdConns = append(createdConns, c)
+
+		allCreatedNodes = append(allCreatedNodes, createdNodes...)
+		allCreatedConns = append(allCreatedConns, createdConns...)
 	}
 
 	// Record ONE history entry covering the entire graph so undo
 	// can revert the whole template in one step.
 	if h.history != nil {
 		after := map[string]interface{}{
-			"nodes":       createdNodes,
-			"connections": createdConns,
+			"nodes":       allCreatedNodes,
+			"connections": allCreatedConns,
 		}
 		_, _ = h.history.Record(r.Context(), history.Action{
 			ProjectID:  pid,
@@ -198,12 +242,13 @@ func (h *WorkflowTemplatesHandler) apply(w http.ResponseWriter, r *http.Request)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"template_id": tmpl.ID,
-		"project_id":  pid,
-		"nodes":       createdNodes,
-		"connections": createdConns,
-		"node_count":  len(createdNodes),
-		"edge_count":  len(createdConns),
+		"template_id":   tmpl.ID,
+		"project_id":    pid,
+		"nodes":         allCreatedNodes,
+		"connections":   allCreatedConns,
+		"node_count":    len(allCreatedNodes),
+		"edge_count":    len(allCreatedConns),
+		"episode_count": in.EpisodeCount, // 2026-07-13 多集支持: 返回实际铺设集数
 	})
 }
 
