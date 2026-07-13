@@ -1,0 +1,34 @@
+P1-HistoryExt: conns/assets CRUD 也进 undo 栈
+
+问题: C5 undo/redo 只覆盖 node, conns/assets 端点的 create/delete/update
+     不进 history, undo 这些操作就 dispatch 不到 (applyInverse 'unknown action type')。
+
+修复:
+  history.go: 加 ActionCreateAsset / ActionDeleteAsset (create_asset/delete_asset)
+  asset.go: Store 加 DB() 方法 (供 recreateAsset 直插快照)
+  connection.go: Store 加 Get(ctx, id) (供 ConnectionHandler.delete 抓 Before snapshot)
+  resource_handlers.go: ConnectionHandler + AssetHandler 加 WithHistory + recordHistory 模式,
+    create/delete/update 全部记录
+  history_handler.go: applyInverse 加 create_asset (→ store.Delete) / delete_asset (→ recreateAsset)
+    + recreateAsset 函数 (跟 recreateNode 同款, INSERT ON CONFLICT 保留原 id/timestamps, 23 列齐备)
+    + 4 个 helper: nullableStr/intOr/int64Or/floatOr
+  router.go: NewConnectionHandler(d.Connection).WithHistory(d.History) + 同款 asset handler
+
+链路确认:
+  POST /api/v1/connections  → ActionCreateConnection 记录
+  DELETE /api/v1/connections/{id} → 先 Get 抓 Before, 再 Delete, 再 ActionDeleteConnection
+  POST /api/v1/assets  → ActionCreateAsset
+  PATCH /api/v1/assets/{id} → 先 Get 抓 Before, 再 Update, 再 ActionUpdateAsset
+  DELETE /api/v1/assets/{id} → 先 Get 抓 Before, 再 Delete, 再 ActionDeleteAsset
+
+undo dispatch (history_handler.applyInverse):
+  create_connection  → conns.Delete(target)
+  delete_connection  → recreateConnection(Before)  INSERT ON CONFLICT
+  create_asset       → assets.Delete(target)
+  delete_asset       → recreateAsset(Before)  INSERT ON CONFLICT (23 列)
+  update_asset       → restoreAsset(target, Before)  (已存在)
+  update_state       → restoreAssetState(target, Before)  (已存在)
+
+构建: go build ./... exit 0
+
+待验证: backend/_verify_d_history_ext.py (e2e 6+ 步验证, 需要自渡重启 zidu-server 后跑)
