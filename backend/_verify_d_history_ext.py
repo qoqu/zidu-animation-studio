@@ -78,6 +78,7 @@ def main():
     # ---- 准备: 新建项目 + 1 个源节点 (连线需要两端 node) ----
     step(0, "setup: project + 1 source node")
     _, proj = http("POST", "/api/v1/projects", {
+        "title": f"d-history-ext-{int(time.time())}",
         "name": f"d-history-ext-{int(time.time())}",
         "origin_type": "manual",
     })
