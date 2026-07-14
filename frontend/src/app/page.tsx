@@ -131,10 +131,9 @@ export default function Home() {
         </div>
       )}
 
-      <ModelSettingsModal
-        open={showModelSettings}
-        onClose={() => setShowModelSettings(false)}
-      />
+      {showModelSettings && (
+        <ModelSettingsModal onClose={() => setShowModelSettings(false)} projectId="" />
+      )}
     </div>
   );
 }

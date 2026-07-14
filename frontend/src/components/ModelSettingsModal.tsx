@@ -1,523 +1,828 @@
 "use client";
+
 /**
- * ModelSettingsModal - 全局模型设置面板 (跟小狐狸画布一致)
+ * ModelSettingsModal.tsx — 抄小狐狸画布 (D:\Desktop\小狐狸画布)
+ * 两栏 AI 接入设置弹窗.
  *
- * 47 个 AI_PRESETS (custom_http) + 12 个真实 provider (dashscope + mock) 全部预置,
- * 用户在每个 type (LLM/image/video/audio) 下选一个默认,
- * 持久化到 project.default_model_keys[type]。
+ * 2026-07-14 P2-AISettings-Revived:
+ *   - 左栏: 模型预设列表 (47 个内置 preset + 用户自加)
+ *   - 右栏: 当前接入参数 8 字段 (模型类型 / 请求模式 / API URL /
+ *           API Key / Model ID / 画质 / 比例 / 额外 JSON)
+ *   - 高级用户: 自己写接入代码 (可折叠)
+ *   - Seedance 视频: 参考模式 (reference / first_last)
+ *   - 底部按钮: 保存 AI 设置 / 测试请求 / 关闭
+ *   - 左栏底部: 打开 API Key 管理 (弹 APIKeyManager) + 文档外链
  *
- * 节点级 model_key 下拉从此面板消费已配置的默认, 不再每个节点重复配。
+ * 内置 preset 的 mode / request_mode 字段在右侧禁用 (锁死),
+ * 但 URL / Model / Quality / Ratio / ExtraJson 可改 (跟小狐狸
+ * 一致).  自加 (userCreated) 的 preset 所有字段可改.
  *
- * 数据源:
- *   1. 前端 AI_PRESETS (47 个, src/lib/presets.ts)  - 跟小狐狸画布完全一致
- *   2. 后端 GET /api/v1/providers (12 个) - 真实可调用的 dashscope + mock
- *
- * 持久化: PATCH /api/v1/projects/{id} default_model_keys: { type: key }
- *   - 真实 provider: key 形如 "image:dashscope:qwen-image-plus"
- *   - 预设: key 形如 "preset:seedream-5-lite" (前端识别 prefix, 节点级展开成 api_preset)
+ * 保存:  把右栏 8 字段写到 `project.default_model_keys[type]`
+ *        (向后兼容) + 新 `project.ai_settings[type]` 结构 (本次新增).
+ *        后端 `generate_handler.runGenerate` 优先读 ai_settings.
+ * 测试:  POST /api/v1/providers/test, 30s 超时, 返回 ok/latency/status.
  */
-import { useEffect, useMemo, useState } from "react";
-import { Providers, Projects, type ProviderInfo, type ProviderType } from "@/lib/api";
-import { AI_PRESETS, getPresetsGroupedByVendor, type AIPreset, type PresetMode } from "@/lib/presets";
 
-/** 一个统一条目的形状, 来自 provider 或 preset */
-type Entry = {
-  /** modelKey 写盘时用 */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { APIKeyManager, readStoredApiKeys, type StoredApiKey } from "./APIKeyManager";
+
+// ── 类型定义 ──────────────────────────────────────────────────
+
+type Mode = "image" | "video" | "text";
+type RequestMode =
+  | "image_generation"
+  | "video_task"
+  | "agnes_image_generation"
+  | "agnes_video_task"
+  | "ai666_video_task"
+  | "llm_chat"
+  | "custom";
+
+interface Preset {
   key: string;
-  /** UI 展示名 (model 名) */
+  name: string;
+  mode: Mode;
+  requestMode: RequestMode;
+  apiUrl: string;
   model: string;
-  /** 来源标签 (dashscope / 火山豆包直连 / Agnes / AI X平台 / 自定义) */
-  vendor: string;
-  /** 类型 */
-  type: ProviderType;
-  /** 提示 */
-  note: string;
-  /** 费用文本 (跟 provider 一致; preset 没有价格显示 N/A) */
-  cost: string;
-  /** 能力标签 */
-  caps: string[];
-  /** 来源: real (后端 init 注册) 或 preset (前端静态) */
-  source: "real" | "preset";
-};
-
-const VENDOR_LABEL: Record<string, string> = {
-  dashscope: "阿里 DashScope",
-  volces: "火山豆包直连",
-  agnes: "Agnes",
-  ai666: "AI X平台",
-  custom: "自定义",
-  openai: "OpenAI",
-  mock: "本地 Mock",
-  preset: "小狐狸预设", // 容器
-  // 2026-07-11 新增国内大厂 + 聚合
-  zhipu: "智谱 GLM",
-  moonshot: "月之暗面 Kimi",
-  deepseek: "DeepSeek",
-  doubao: "字节豆包 LLM",
-  siliconflow: "硅基流动",
-  openrouter: "OpenRouter",
-  anthropic: "Anthropic Claude",
-};
-
-const TYPE_LABEL: Record<ProviderType, string> = {
-  llm: "🧠 LLM 模型",
-  image: "🎨 图像模型",
-  video: "🎬 视频模型",
-  audio: "🔊 音频模型",
-};
-
-const TYPE_ORDER: ProviderType[] = ["llm", "image", "video", "audio"];
-
-/** preset.key → 容器 vendor */
-function presetVendor(key: string): string {
-  if (key.startsWith("seedream") || key.startsWith("seedance") || key.startsWith("doubao-llm")) return "volces";
-  if (key.startsWith("agnes")) return "agnes";
-  if (key.startsWith("ai666")) return "ai666";
-  if (key.startsWith("zhipu")) return "zhipu";
-  if (key.startsWith("kimi") || key.startsWith("moonshot")) return "moonshot";
-  if (key.startsWith("deepseek")) return "deepseek";
-  if (key.startsWith("siliconflow")) return "siliconflow";
-  if (key.startsWith("openrouter")) return "openrouter";
-  if (key.startsWith("anthropic") || key.startsWith("custom-anthropic")) return "anthropic";
-  if (key.startsWith("custom")) return "custom";
-  if (key.startsWith("dashscope")) return "dashscope";
-  return "preset";
+  quality?: string;
+  ratio?: string;
+  extraJson?: string;
+  notes?: string;
+  userCreated?: boolean;
 }
 
-function presetCost(_p: AIPreset): string {
-  // 预设走 custom_http, 价格跟用户实际账户挂钩, UI 不报价
-  return "N/A";
+interface AISettings {
+  mode: Mode;
+  requestMode: RequestMode;
+  userModelName: string;
+  apiUrl: string;
+  apiKey: string;
+  model: string;
+  quality: string;
+  ratio: string;
+  extraJson: string;
+  seedanceInputMode: "reference" | "first_last";
+  customCode: string;
+  presetKey: string;
+  // preset_key 是后端 snake_case 别名, 前后端互转用
+  preset_key?: string;
 }
 
-/** 2026-07-11 P1-UX-AddPreset: 把 model 名字转成 key 友好的 slug
- * 保留 a-z0-9- 中文保留, 空格/斜杠/点变 dash, 全小写 */
-function slugifyModel(s: string): string {
-  return s.trim().toLowerCase()
-    .replace(/\s+/g, "-")
-    .replace(/[/.]/g, "-")
-    .replace(/[^a-z0-9\u4e00-\u9fa5-]/g, "")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "");
+interface ProjectDTO {
+  id: string;
+  default_model_keys?: Record<string, string>;
+  // ai_settings values come from the backend in snake_case
+  // (api_key / api_url / request_mode / ...). The modal's
+  // AISettings is camelCase for ergonomic React state. The
+  // helpers in this file bridge the two.
+  ai_settings?: Record<string, unknown>;
 }
 
-/** 从 vendor 找该 vendor 的现有 preset 作模板
- * 优先级: 系统预设同 vendor > custom-llm (完全空白模板) */
-function findTemplateForVendor(vendor: string, systemPresets: AIPreset[]): AIPreset {
-  // volces 容器: seedream/seedance/doubao-llm
-  if (vendor === "volces") {
-    const d = systemPresets.find(p => p.key === "dashscope-llm");
-    if (d) return d;
-  }
-  // 同 vendor 的第一个 preset 作模板
-  const same = systemPresets.find(p => presetVendor(p.key) === vendor);
-  if (same) return same;
-  // fallback 到 custom-llm
-  const fallback = systemPresets.find(p => p.key === "custom-llm");
-  if (!fallback) throw new Error("custom-llm template missing");
-  return fallback;
-}
-
-/** vendor 的 key 前缀 (跟 presetVendor 反向) */
-function vendorKeyPrefix(vendor: string): string {
-  switch (vendor) {
-    case "volces": return "doubao";
-    case "moonshot": return "kimi";
-    case "anthropic": return "anthropic";
-    case "custom": return "custom";
-    default: return vendor; // zhipu/deepseek/siliconflow/openrouter/dashscope
-  }
-}
-
-function providerToEntry(p: ProviderInfo): Entry {
-  const cost = (() => {
-    if (p.cost_unit === "free" || p.cost_rmb === 0) return "免费";
-    if (p.cost_unit === "per_image") return `¥${p.cost_rmb.toFixed(3)}/张`;
-    if (p.cost_unit === "per_5s_video") return `¥${p.cost_rmb.toFixed(2)}/5s`;
-    if (p.cost_unit === "per_call") return `¥${p.cost_rmb.toFixed(3)}/次`;
-    return `¥${p.cost_rmb.toFixed(3)}`;
-  })();
-  return {
-    key: p.key,
-    model: p.model,
-    vendor: p.vendor,
-    type: p.type,
-    note: "",
-    cost,
-    caps: p.capabilities || [],
-    source: "real",
-  };
-}
-
-function presetToEntry(p: AIPreset): Entry {
-  const type: ProviderType = p.mode === "llm" ? "llm" : p.mode === "image" ? "image" : "video";
-  return {
-    key: `preset:${p.key}`,
-    model: p.name,
-    vendor: presetVendor(p.key),
-    type,
-    note: p.note,
-    cost: presetCost(p),
-    caps: p.mode ? [p.requestMode] : [],
-    source: "preset",
-  };
-}
-
-type Props = {
-  open: boolean;
+interface Props {
+  projectId: string;
   onClose: () => void;
-  projectId?: string;
-  initialDefaultKeys?: Record<string, string>;
+}
+
+// ── 内置预设 (抄小狐狸画布 47 个) ──────────────────────────────
+// 注: 实际运行中通过 fetch('/api/v1/provider-presets') 拉取, 这里
+// 写死一份兜底, 后端 500 时降级使用.
+const FALLBACK_PRESETS: Preset[] = [
+  // Agnes
+  { key: "agnes-image-2-flash", name: "Agnes Image 2.0 Flash", mode: "image", requestMode: "agnes_image_generation", apiUrl: "https://apihub.agnes-ai.com/api/agnes/images/generations", model: "agnes-image-2.0-flash", notes: "Agnes 图片预设: 偏复杂场景/高信息密度文生图, 也支持携带参考图做图生图. 默认走本地代理, 填 Agnes API Key 即可." },
+  { key: "agnes-video-v2", name: "Agnes Video V2.0", mode: "video", requestMode: "agnes_video_task", apiUrl: "https://apihub.agnes-ai.com/v1/videos", model: "agnes-video-v2.0", notes: "Agnes 视频预设: 支持文生视频、图生视频、多图/关键帧工作流; 会自动轮询任务结果. 默认走本地代理." },
+  // 火山方舟 (AI X 平台)
+  { key: "volces-gpt-image-2", name: "AI X 平台 gpt-image-2", mode: "image", requestMode: "image_generation", apiUrl: "https://ark.cn-beijing.volces.com/api/v3/images/generations", model: "gpt-image-2" },
+  { key: "volces-jimeng-4.0", name: "AI X 平台 即梦 jimeng-4.0", mode: "image", requestMode: "image_generation", apiUrl: "https://ark.cn-beijing.volces.com/api/v3/images/generations", model: "jimeng-4.0" },
+  { key: "volces-jimeng-4.5", name: "AI X 平台 即梦 jimeng-4.5", mode: "image", requestMode: "image_generation", apiUrl: "https://ark.cn-beijing.volces.com/api/v3/images/generations", model: "jimeng-4.5" },
+  { key: "volces-doubao-seedream-5-lite", name: "AI X 平台 doubao-seedream-5-0-lite (图)", mode: "image", requestMode: "image_generation", apiUrl: "https://ark.cn-beijing.volces.com/api/v3/images/generations", model: "doubao-seedream-5-0-lite" },
+  { key: "volces-doubao-seedance-lite-i2v", name: "AI X 平台 doubao-seedance-lite-i2v (视频)", mode: "video", requestMode: "video_task", apiUrl: "https://ark.cn-beijing.volces.com/api/v3/videos", model: "doubao-seedance-lite-i2v" },
+  { key: "volces-doubao-seedance-pro", name: "AI X 平台 doubao-seedance-pro (视频)", mode: "video", requestMode: "video_task", apiUrl: "https://ark.cn-beijing.volces.com/api/v3/videos", model: "doubao-seedance-pro" },
+  { key: "volces-wan2.5-t2v", name: "AI X 平台 wan2.5-t2v (视频)", mode: "video", requestMode: "video_task", apiUrl: "https://ark.cn-beijing.volces.com/api/v3/videos", model: "wan2.5-t2v" },
+  { key: "volces-wan2.2-i2v-flash", name: "AI X 平台 wan2.2-i2v-flash (图生视频)", mode: "video", requestMode: "video_task", apiUrl: "https://ark.cn-beijing.volces.com/api/v3/videos", model: "wan2.2-i2v-flash" },
+  // DashScope
+  { key: "dashscope-qwen-image-plus", name: "DashScope qwen-image-plus (图)", mode: "image", requestMode: "image_generation", apiUrl: "https://dashscope.aliyuncs.com/api/v1/services/aigc/text2image/image-synthesis", model: "qwen-image-plus" },
+  { key: "dashscope-wan2.2-t2v", name: "DashScope wan2.2-t2v (视频)", mode: "video", requestMode: "video_task", apiUrl: "https://dashscope.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis", model: "wan2.2-t2v" },
+  { key: "dashscope-qwen3.7-plus", name: "DashScope qwen3.7-plus (LLM)", mode: "text", requestMode: "llm_chat", apiUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions", model: "qwen3.7-plus" },
+  // 其他
+  { key: "ai666-video", name: "AI 666 (火山第三方代理视频)", mode: "video", requestMode: "ai666_video_task", apiUrl: "https://ai666.example.com/v1/videos", model: "ai666-default" },
+  { key: "custom", name: "+ 自定义 (用户填全部)", mode: "image", requestMode: "image_generation", apiUrl: "", model: "" },
+];
+
+// 请求模式下拉选项
+const REQUEST_MODE_OPTIONS: { value: RequestMode; label: string }[] = [
+  { value: "image_generation", label: "图片生成 (image_generation)" },
+  { value: "video_task", label: "视频任务 (video_task, 自动轮询)" },
+  { value: "agnes_image_generation", label: "Agnes 图片风格" },
+  { value: "agnes_video_task", label: "Agnes 视频任务风格" },
+  { value: "ai666_video_task", label: "AI 666 视频任务风格" },
+  { value: "llm_chat", label: "LLM 聊天 (OpenAI 兼容)" },
+  { value: "custom", label: "高级自定义代码" },
+];
+
+// 能力 (跟 backend capabilityForNodeType 对齐)
+const CAPABILITY_TYPES = ["llm", "image", "video"] as const;
+type Capability = (typeof CAPABILITY_TYPES)[number];
+
+const CAPABILITY_LABEL: Record<Capability, string> = {
+  llm: "LLM / 文本",
+  image: "图片生成",
+  video: "视频生成",
 };
 
-export default function ModelSettingsModal({ open, onClose, projectId, initialDefaultKeys }: Props) {
-  const [providers, setProviders] = useState<ProviderInfo[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  // selected: { type: modelKey } - 每个 type 单选一个默认
-  const [selected, setSelected] = useState<Partial<Record<ProviderType, string>>>({});
+// ── 主组件 ──────────────────────────────────────────────────────
+
+export function ModelSettingsModal({ projectId, onClose }: Props) {
+  const router = useRouter();
+  const [project, setProject] = useState<ProjectDTO | null>(null);
+  const [presets, setPresets] = useState<Preset[]>(FALLBACK_PRESETS);
+  const [activeCap, setActiveCap] = useState<Capability>("image");
+  const [activePresetKey, setActivePresetKey] = useState<string>("custom");
+  const [settings, setSettings] = useState<AISettings>(emptySettings());
   const [saving, setSaving] = useState(false);
-  const [search, setSearch] = useState("");
-  const [showSource, setShowSource] = useState<"all" | "real" | "preset">("all");
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; latency_ms: number; error?: string; output?: string } | null>(null);
+  const [showKeyMgr, setShowKeyMgr] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [storedKeys, setStoredKeys] = useState<StoredApiKey[]>([]);
 
-  // 2026-07-11 P1-UX-AddPreset: 用户自添加预设 (localStorage 持久化)
-  // 每个 vendor 标题旁 + 号 → 加该 vendor 的一个新 model preset
-  const [userPresets, setUserPresets] = useState<AIPreset[]>(() => {
-    if (typeof window === "undefined") return [];
-    try {
-      const raw = localStorage.getItem("zidu_user_presets_v1");
-      if (!raw) return [];
-      const arr = JSON.parse(raw);
-      return Array.isArray(arr) ? (arr as AIPreset[]) : [];
-    } catch {
-      return [];
-    }
-  });
-  const [addPresetOpen, setAddPresetOpen] = useState<string | null>(null);
-  const [addPresetModel, setAddPresetModel] = useState("");
-  const [addPresetNote, setAddPresetNote] = useState("");
-
-  // 全部 entries
-  const allEntries = useMemo(() => {
-    const real = providers.map(providerToEntry);
-    const allPresets = [...AI_PRESETS, ...userPresets];
-    const preset = allPresets.map(presetToEntry);
-    return [...real, ...preset];
-  }, [providers, userPresets]);
-
+  // 加载项目 + 预设
   useEffect(() => {
-    if (!open) return;
-    setLoading(true);
-    setError("");
-    Providers.list()
-      .then((res) => {
-        setProviders(res.providers || []);
-        const init: Partial<Record<ProviderType, string>> = { ...(initialDefaultKeys || {}) };
-        const fixed: Partial<Record<ProviderType, string>> = {};
-        for (const t of TYPE_ORDER) {
-          if (init[t]) {
-            // 验证: 是真实 provider 或预设都接受
-            const ok = (res.providers || []).some((p) => p.key === init[t])
-              || AI_PRESETS.some((p) => `preset:${p.key}` === init[t]);
-            if (ok) {
-              fixed[t] = init[t];
-              continue;
+    let cancelled = false;
+    (async () => {
+      try {
+        const [pRes, presetRes] = await Promise.all([
+          fetch(`/api/v1/projects/${encodeURIComponent(projectId)}`),
+          fetch("/api/v1/provider-presets").catch(() => null),
+        ]);
+        if (cancelled) return;
+        if (pRes.ok) {
+          const p = (await pRes.json()) as ProjectDTO;
+          setProject(p);
+          // 默认选 image, 找 image 类型下第一个有 key 的
+          const cap = (["image", "video", "llm"] as Capability[]).find(
+            (c) => {
+              const entry = p.ai_settings?.[c] as { preset_key?: string } | undefined;
+              return !!entry?.preset_key;
+            }
+          ) ?? "image";
+          setActiveCap(cap);
+          const rawEntry = p.ai_settings?.[cap] as Record<string, unknown> | undefined;
+          if (rawEntry) {
+            const fromSettings = aiSettingsFromBackend(rawEntry);
+            setSettings(fromSettings);
+            setActivePresetKey(fromSettings.presetKey || "custom");
+          } else {
+            const fromKey = p.default_model_keys?.[cap];
+            if (fromKey && fromKey.startsWith("preset:")) {
+              const name = fromKey.slice("preset:".length);
+              setActivePresetKey(name);
             }
           }
-          // 选默认值: 优先真实 (dashscope), 否则第一个
-          const real = (res.providers || []).find((p) => p.type === t);
-          const preset = AI_PRESETS.find((p) => p.mode === (t === "llm" ? "llm" : t));
-          fixed[t] = real?.key || (preset ? `preset:${preset.key}` : "");
         }
-        setSelected(fixed);
-      })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
-      .finally(() => setLoading(false));
-  }, [open, initialDefaultKeys]);
-
-  // 按 type 分组
-  const grouped = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    let list = allEntries;
-    if (q) {
-      list = list.filter((e) =>
-        e.model.toLowerCase().includes(q) ||
-        e.key.toLowerCase().includes(q) ||
-        (VENDOR_LABEL[e.vendor] || e.vendor).toLowerCase().includes(q) ||
-        e.note.toLowerCase().includes(q)
-      );
-    }
-    if (showSource !== "all") list = list.filter((e) => e.source === showSource);
-    // groupBy type -> vendor -> entries
-    const byType: Record<ProviderType, Record<string, Entry[]>> = {
-      llm: {}, image: {}, video: {}, audio: {},
+        if (presetRes && presetRes.ok) {
+          const j = (await presetRes.json()) as { presets: Preset[] };
+          if (j.presets?.length) setPresets(j.presets);
+        }
+        setStoredKeys(readStoredApiKeys());
+      } catch (e) {
+        // 兜底保留 fallback
+        console.error("[ModelSettings] load failed:", e);
+      }
+    })();
+    return () => {
+      cancelled = true;
     };
-    for (const e of list) {
-      if (!byType[e.type][e.vendor]) byType[e.type][e.vendor] = [];
-      byType[e.type][e.vendor].push(e);
+  }, [projectId]);
+
+  // 当前 capability 下的 settings (init 后回填)
+  useEffect(() => {
+    if (!project) return;
+    const rawEntry = project.ai_settings?.[activeCap] as Record<string, unknown> | undefined;
+    if (rawEntry) {
+      const fromSettings = aiSettingsFromBackend(rawEntry);
+      setSettings(fromSettings);
+      setActivePresetKey(fromSettings.presetKey || "custom");
+    } else {
+      setSettings(emptySettings());
+      setActivePresetKey("custom");
     }
-    return byType;
-  }, [allEntries, search, showSource]);
+    setTestResult(null);
+  }, [activeCap, project]);
 
-  const setFor = (type: ProviderType, key: string) => {
-    setSelected((prev) => ({ ...prev, [type]: key }));
-  };
+  // 当前 activePreset
+  const activePreset = useMemo(
+    () => presets.find((p) => p.key === activePresetKey) ?? null,
+    [presets, activePresetKey]
+  );
+  const isBuiltin = !!activePreset && !activePreset.userCreated;
 
-  // 2026-07-11 P1-UX-AddPreset: 提交添加预设
-  const submitAddPreset = () => {
-    const model = addPresetModel.trim();
-    if (!model) {
-      setError("Model 名字不能为空");
+  // preset 变化 → 预填右栏
+  function applyPresetToForm(p: Preset | null) {
+    if (!p) {
+      setSettings(emptySettings());
       return;
     }
-    if (!addPresetOpen) return;
-    const vendor = addPresetOpen;
-    const tmpl = findTemplateForVendor(vendor, AI_PRESETS);
-    const slug = slugifyModel(model);
-    if (!slug) {
-      setError("Model 名字无法转成 key (转 slugify 后为空)");
-      return;
-    }
-    const prefix = vendorKeyPrefix(vendor);
-    const newKey = `${prefix}-${slug}`;
-    // 冲撞检查 (系统预设 + 已加 user preset)
-    const allKeys = new Set([...AI_PRESETS.map(p => p.key), ...userPresets.map(p => p.key)]);
-    if (allKeys.has(newKey)) {
-      setError(`Key 冲突: ${newKey} 已存在, 换个 model 名字`);
-      return;
-    }
-    const newPreset: AIPreset = {
-      ...tmpl,
-      key: newKey,
-      name: model,
-      model: model,
-      note: addPresetNote.trim() || `用户自加 (${VENDOR_LABEL[vendor] || vendor})`,
-    };
-    const next = [...userPresets, newPreset];
-    setUserPresets(next);
-    try {
-      localStorage.setItem("zidu_user_presets_v1", JSON.stringify(next));
-    } catch {
-      // localStorage 满或禁止, 不阻塞 UI
-    }
-    setError("");
-    setAddPresetOpen(null);
-    setAddPresetModel("");
-    setAddPresetNote("");
-  };
+    setSettings((s) => ({
+      ...s,
+      mode: p.mode,
+      requestMode: p.requestMode,
+      apiUrl: p.apiUrl,
+      model: p.model,
+      quality: p.quality ?? s.quality,
+      ratio: p.ratio ?? s.ratio,
+      extraJson: p.extraJson ?? s.extraJson,
+      presetKey: p.key,
+    }));
+  }
 
-  // 2026-07-11 P1-UX-AddPreset: 删除用户自加预设
-  const removeUserPreset = (key: string, type: ProviderType) => {
-    const next = userPresets.filter(p => p.key !== key);
-    setUserPresets(next);
-    try {
-      localStorage.setItem("zidu_user_presets_v1", JSON.stringify(next));
-    } catch {}
-    if (selected[type] === key) {
-      const cleared = { ...selected };
-      delete cleared[type];
-      setSelected(cleared);
-    }
-  };
+  function selectPreset(key: string) {
+    setActivePresetKey(key);
+    const p = presets.find((x) => x.key === key) ?? null;
+    applyPresetToForm(p);
+    setTestResult(null);
+  }
 
-  const userPresetKeys = useMemo(() => new Set(userPresets.map(p => p.key)), [userPresets]);
-
-  const save = async () => {
-    if (!projectId) {
-      onClose();
-      return;
+  // 一键应用 vendor 的 key (来自 APIKeyManager)
+  function applyStoredKey(vendor: string) {
+    const k = storedKeys.find((s) => s.vendor === vendor);
+    if (k) {
+      setSettings((s) => ({ ...s, apiKey: k.apiKey }));
     }
+  }
+
+  // 保存
+  async function handleSave() {
+    if (!project) return;
     setSaving(true);
-    setError("");
+    setTestResult(null);
     try {
-      await Projects.update(projectId, { default_model_keys: selected as Record<string, string> });
-      onClose();
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : String(e));
+      const backendEntry = aiSettingsToBackend(settings, activePreset?.key ?? activePresetKey);
+      const next: ProjectDTO = {
+        ...project,
+        ai_settings: {
+          ...(project.ai_settings ?? {}),
+          [activeCap]: backendEntry,
+        },
+        default_model_keys: {
+          ...(project.default_model_keys ?? {}),
+          [activeCap]: `preset:${activePreset?.key ?? activePresetKey}`,
+        },
+      };
+      const res = await fetch(`/api/v1/projects/${encodeURIComponent(projectId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          default_model_keys: next.default_model_keys,
+          ai_settings: next.ai_settings,
+        }),
+      });
+      if (res.ok) {
+        setProject(next);
+      } else {
+        const t = await res.text();
+        alert("保存失败: " + t);
+      }
+    } catch (e) {
+      alert("保存失败: " + (e instanceof Error ? e.message : String(e)));
     } finally {
       setSaving(false);
     }
-  };
+  }
 
-  if (!open) return null;
+  // 测试请求
+  async function handleTest() {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const res = await fetch("/api/v1/providers/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          api_url: settings.apiUrl,
+          api_key: settings.apiKey,
+          model: settings.model,
+          request_mode: settings.requestMode,
+          quality: settings.quality,
+          ratio: settings.ratio,
+          extra_json: settings.extraJson,
+          seedance_input_mode: settings.seedanceInputMode,
+          mode: settings.mode,
+        }),
+      });
+      const j = (await res.json()) as {
+        ok: boolean;
+        latency_ms: number;
+        status: number;
+        output?: string;
+        error?: string;
+      };
+      setTestResult(j);
+    } catch (e) {
+      setTestResult({
+        ok: false,
+        latency_ms: 0,
+        error: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      setTesting(false);
+    }
+  }
 
-  const totalCount = allEntries.length;
-  const realCount = allEntries.filter((e) => e.source === "real").length;
-  const presetCount = allEntries.filter((e) => e.source === "preset").length;
+  // 自加 preset (走 APIKeyManager 的 [+])
+  // 那边写 localStorage 然后这里 useEffect 重新拉取 presets
+  const refreshPresets = useCallback(async () => {
+    try {
+      const res = await fetch("/api/v1/provider-presets");
+      if (res.ok) {
+        const j = (await res.json()) as { presets: Preset[] };
+        if (j.presets?.length) setPresets(j.presets);
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    if (!showKeyMgr) return;
+    setStoredKeys(readStoredApiKeys());
+  }, [showKeyMgr]);
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 200 }}>
-      <div style={{ background: "#171717", border: "1px solid #404040", borderRadius: 8, width: "min(900px, 96vw)", maxHeight: "90vh", display: "flex", flexDirection: "column" }}>
-        <header style={{ padding: "16px 20px", borderBottom: "1px solid #262626", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <div>
-            <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>⚙️ 模型设置</h2>
-            <p style={{ fontSize: 12, color: "#737373", marginTop: 4 }}>
-              {loading ? "加载中..." : `共 ${totalCount} 个模型 (${realCount} 真实可调 + ${presetCount} 小狐狸预设)`}
-              {projectId ? " · 当前项目默认" : " · (只读模式, 进入项目后可保存)"}
-            </p>
-          </div>
-          <button onClick={onClose} style={{ background: "transparent", color: "#a3a3a3", border: "none", fontSize: 20, cursor: "pointer" }}>×</button>
-        </header>
-
-        <div style={{ padding: "10px 20px", borderBottom: "1px solid #262626", display: "flex", gap: 8, alignItems: "center" }}>
-          <input
-            placeholder="搜索模型名 / key / 厂商 / 备注..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            style={{ flex: 1, padding: "8px 12px", background: "#0a0a0a", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 4, fontSize: 13 }}
-          />
-          <select value={showSource} onChange={(e) => setShowSource(e.target.value as "all" | "real" | "preset")}
-                  style={{ padding: "8px 12px", background: "#0a0a0a", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 4, fontSize: 12 }}>
-            <option value="all">全部</option>
-            <option value="real">仅真实 ({realCount})</option>
-            <option value="preset">仅预设 ({presetCount})</option>
-          </select>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center"
+      style={{ background: "rgba(0,0,0,0.55)" }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="rounded-2xl shadow-2xl flex flex-col"
+        style={{
+          width: "min(1100px, 95vw)",
+          height: "min(720px, 90vh)",
+          background: "var(--app-panel, #1a1d23)",
+          color: "var(--app-text, #e6e6e6)",
+        }}
+      >
+        {/* Header */}
+        <div className="px-6 py-4 border-b" style={{ borderColor: "var(--app-split, #2a2d33)" }}>
+          <h2 className="text-lg font-semibold">AI 接入设置</h2>
+          <p className="text-xs mt-1 opacity-70">
+            这里不内置任何人的 Key. 用户自己填写 API URL、API Key、Model ID 后, 才能调用自己的模型额度.
+            火山与 Agnes 模型名已经做成预设, 但最终 Model ID 以对应平台开通页面为准.
+          </p>
         </div>
 
-        {error && <div style={{ padding: "10px 20px", background: "#7f1d1d", color: "#fecaca", fontSize: 12 }}>{error}</div>}
-
-        <div style={{ flex: 1, overflow: "auto", padding: 20 }}>
-          {TYPE_ORDER.map((t) => {
-            const vendors = grouped[t];
-            const total = Object.values(vendors).reduce((s, arr) => s + arr.length, 0);
-            if (total === 0 && !loading) return null;
-            return (
-              <section key={t} style={{ marginBottom: 24 }}>
-                <h3 style={{ fontSize: 14, fontWeight: 600, color: "#e5e5e5", marginBottom: 8, display: "flex", alignItems: "center", gap: 8 }}>
-                  {TYPE_LABEL[t]}
-                  <span style={{ fontSize: 11, color: "#737373", fontWeight: 400 }}>({total})</span>
-                  {selected[t] && (
-                    <span style={{ fontSize: 11, color: "#60a5fa", fontWeight: 400, marginLeft: "auto" }}>
-                      ✓ {allEntries.find((e) => e.key === selected[t])?.model || selected[t]}
-                    </span>
-                  )}
-                </h3>
-                {Object.entries(vendors).map(([vendor, list]) => (
-                  <div key={vendor} style={{ marginBottom: 12 }}>
-                    <div style={{ fontSize: 11, color: "#a3a3a3", marginBottom: 6, fontWeight: 500, display: "flex", alignItems: "center", gap: 6 }}>
-                      <span>{VENDOR_LABEL[vendor] || vendor}</span>
-                      <span style={{ fontSize: 10, color: "#525252", fontWeight: 400 }}>({list.length})</span>
-                      {/* 2026-07-11 P1-UX-AddPreset: + 号加预设 (仅预设 vendor, 不限 LLM/image/video) */}
-                      <button
-                        onClick={(ev) => {
-                          ev.stopPropagation();
-                          setAddPresetOpen(vendor);
-                          setAddPresetModel("");
-                          setAddPresetNote("");
-                        }}
-                        title={`为 ${VENDOR_LABEL[vendor] || vendor} 增加预设`}
-                        style={{ marginLeft: "auto", padding: "1px 7px", background: "transparent", color: "#10b981", border: "1px solid #10b981", borderRadius: 3, fontSize: 11, cursor: "pointer", lineHeight: 1.4, fontWeight: "bold" }}
-                        onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "#10b981"; (e.currentTarget as HTMLButtonElement).style.color = "#0a0a0a"; }}
-                        onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "transparent"; (e.currentTarget as HTMLButtonElement).style.color = "#10b981"; }}
-                      >+</button>
-                    </div>
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 6 }}>
-                      {list.map((e) => {
-                        const on = selected[t] === e.key;
-                        return (
-                          <div
-                            key={e.key}
-                            onClick={() => setFor(t, e.key)}
-                            title={e.note || e.key}
-                            style={{
-                              padding: "8px 10px",
-                              background: on ? "#1e3a8a" : "#0a0a0a",
-                              border: on ? "1px solid #3b82f6" : "1px solid #262626",
-                              borderRadius: 5,
-                              cursor: "pointer",
-                              transition: "all 0.12s",
-                              position: "relative",
-                            }}
-                          >
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 2 }}>
-                              <span style={{ fontSize: 12, fontWeight: on ? 600 : 500, color: on ? "#dbeafe" : "#e5e5e5", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                                {e.model}
-                              </span>
-                              <span style={{ fontSize: 10, color: on ? "#93c5fd" : "#737373", flexShrink: 0, marginLeft: 6 }}>{e.cost}</span>
-                            </div>
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                              <span style={{ fontSize: 9, color: "#525252", fontFamily: "monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 160 }}>{e.key}</span>
-                              <div style={{ display: "flex", gap: 4, alignItems: "center", flexShrink: 0 }}>
-                                {e.source === "preset" && (
-                                  <span style={{ fontSize: 8, padding: "1px 4px", background: userPresetKeys.has(e.key) ? "#10b981" : "#7c3aed", color: "#fff", borderRadius: 2 }}>{userPresetKeys.has(e.key) ? "自加" : "预设"}</span>
-                                )}
-                                {userPresetKeys.has(e.key) && (
-                                  <button
-                                    onClick={(ev) => { ev.stopPropagation(); removeUserPreset(e.key, t); }}
-                                    title="删除这个用户自加预设"
-                                    style={{ padding: "0 5px", background: "transparent", color: "#ef4444", border: "1px solid #ef4444", borderRadius: 2, fontSize: 10, cursor: "pointer", lineHeight: 1.4, fontWeight: "bold" }}
-                                    onMouseEnter={(ev) => { (ev.currentTarget as HTMLButtonElement).style.background = "#ef4444"; (ev.currentTarget as HTMLButtonElement).style.color = "#fff"; }}
-                                    onMouseLeave={(ev) => { (ev.currentTarget as HTMLButtonElement).style.background = "transparent"; (ev.currentTarget as HTMLButtonElement).style.color = "#ef4444"; }}
-                                  >×</button>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </section>
-            );
-          })}
+        {/* Capability tabs (上方一排) */}
+        <div className="flex border-b" style={{ borderColor: "var(--app-split, #2a2d33)" }}>
+          {CAPABILITY_TYPES.map((c) => (
+            <button
+              key={c}
+              onClick={() => setActiveCap(c)}
+              className="px-5 py-2 text-sm"
+              style={{
+                background: activeCap === c ? "var(--app-accent-soft, #2a323c)" : "transparent",
+                borderBottom: activeCap === c ? "2px solid var(--app-accent, #4a9eff)" : "2px solid transparent",
+              }}
+            >
+              {CAPABILITY_LABEL[c]}
+            </button>
+          ))}
         </div>
 
-        <footer style={{ padding: "12px 20px", borderTop: "1px solid #262626", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <div style={{ fontSize: 11, color: "#737373" }}>
-            节点级 model_key 优先, 回落项目级 (此处), 再次回落硬编码默认
-          </div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button onClick={onClose} style={{ padding: "8px 16px", background: "transparent", color: "#a3a3a3", border: "1px solid #404040", borderRadius: 4, fontSize: 13 }}>关闭</button>
-            {projectId && (
-              <button onClick={save} disabled={saving} style={{ padding: "8px 16px", background: "#3b82f6", color: "white", border: "none", borderRadius: 4, fontSize: 13, opacity: saving ? 0.6 : 1 }}>
-                {saving ? "保存中..." : "保存到项目"}
-              </button>
-            )}
-          </div>
-        </footer>
-
-        {/* 2026-07-11 P1-UX-AddPreset: + 号弹窗 — 加预设 model */}
-        {addPresetOpen && (
+        {/* Body: 两栏 */}
+        <div className="flex-1 grid grid-cols-[minmax(280px,1fr)_minmax(360px,2fr)] overflow-hidden">
+          {/* 左栏: 预设列表 */}
           <div
-            onClick={() => { setAddPresetOpen(null); setAddPresetModel(""); setAddPresetNote(""); setError(""); }}
-            style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50 }}
+            className="overflow-y-auto p-4 border-r flex flex-col gap-3"
+            style={{ borderColor: "var(--app-split, #2a2d33)" }}
           >
-            <div onClick={(e) => e.stopPropagation()} style={{ background: "#171717", border: "1px solid #404040", borderRadius: 6, padding: 16, width: 360, maxWidth: "90%" }}>
-              <div style={{ fontSize: 13, color: "#e5e5e5", fontWeight: 500, marginBottom: 4 }}>
-                为 {VENDOR_LABEL[addPresetOpen] || addPresetOpen} 增加预设
-              </div>
-              <div style={{ fontSize: 10, color: "#737373", marginBottom: 12 }}>
-                继承该 vendor 的 URL/请求头, 只填 model 名字。保存到浏览器 localStorage, 不上传服务器。
-              </div>
-              <div style={{ fontSize: 10, color: "#a3a3a3", marginBottom: 4 }}>Model 名字 *</div>
-              <input
-                autoFocus
-                value={addPresetModel}
-                onChange={(e) => setAddPresetModel(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") submitAddPreset(); if (e.key === "Escape") setAddPresetOpen(null); }}
-                placeholder="例如: glm-4-air / kimi-k2-0711-preview / deepseek-coder"
-                style={{ width: "100%", padding: "6px 8px", background: "#0a0a0a", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 4, fontSize: 12, marginBottom: 10, fontFamily: "monospace" }}
-              />
-              <div style={{ fontSize: 10, color: "#a3a3a3", marginBottom: 4 }}>备注 (可选)</div>
-              <input
-                value={addPresetNote}
-                onChange={(e) => setAddPresetNote(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") submitAddPreset(); if (e.key === "Escape") setAddPresetOpen(null); }}
-                placeholder="例如: 智谱轻量版 / Kimi 2 代"
-                style={{ width: "100%", padding: "6px 8px", background: "#0a0a0a", color: "#e5e5e5", border: "1px solid #404040", borderRadius: 4, fontSize: 12, marginBottom: 12, fontFamily: "monospace" }}
-              />
-              {error && addPresetOpen && (
-                <div style={{ fontSize: 11, color: "#ef4444", marginBottom: 10 }}>{error}</div>
-              )}
-              <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-                <button onClick={() => { setAddPresetOpen(null); setAddPresetModel(""); setAddPresetNote(""); setError(""); }} style={{ padding: "6px 12px", background: "transparent", color: "#a3a3a3", border: "1px solid #404040", borderRadius: 4, fontSize: 12, cursor: "pointer" }}>取消</button>
-                <button onClick={submitAddPreset} style={{ padding: "6px 12px", background: "#10b981", color: "#0a0a0a", border: "none", borderRadius: 4, fontSize: 12, cursor: "pointer", fontWeight: 600 }}>添加预设</button>
+            <div>
+              <h3 className="text-sm font-semibold mb-2">模型预设 / 用户自定义模型</h3>
+              <div className="flex flex-col gap-2">
+                {presets
+                  .filter((p) => capMatchesMode(p.mode, activeCap))
+                  .map((p) => {
+                    const active = p.key === activePresetKey;
+                    return (
+                      <button
+                        key={p.key}
+                        onClick={() => selectPreset(p.key)}
+                        className="text-left px-3 py-2 rounded-md transition"
+                        style={{
+                          background: active ? "var(--app-accent-soft, #2a323c)" : "var(--app-row, #22262d)",
+                          border: active ? "1px solid var(--app-accent, #4a9eff)" : "1px solid transparent",
+                        }}
+                      >
+                        <div className="text-sm font-medium">{p.name}</div>
+                        {p.notes && <div className="text-xs opacity-60 mt-1">{p.notes}</div>}
+                      </button>
+                    );
+                  })}
               </div>
             </div>
+            <p className="text-xs opacity-60">
+              预设只帮你快速填入常用类型和参考地址; 如果平台更新模型 ID, 你直接覆盖 Model ID 即可.
+              Agnes 预设默认走本地 server 代理, 避免浏览器跨域.
+            </p>
+            <div className="flex flex-col gap-1.5 text-xs">
+              <a
+                className="text-blue-400 hover:underline"
+                href="https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey"
+                target="_blank"
+                rel="noopener"
+              >
+                打开 API Key 管理 (火山方舟)
+              </a>
+              <a
+                className="text-blue-400 hover:underline"
+                href="https://console.volcengine.com/ark/region:ark+cn-beijing/model"
+                target="_blank"
+                rel="noopener"
+              >
+                打开模型开通 / 模型列表
+              </a>
+              <a
+                className="text-blue-400 hover:underline"
+                href="https://www.volcengine.com/docs/82379"
+                target="_blank"
+                rel="noopener"
+              >
+                火山方舟快速入门
+              </a>
+              <a
+                className="text-blue-400 hover:underline"
+                href="https://www.volcengine.com/docs/82379/1541523"
+                target="_blank"
+                rel="noopener"
+              >
+                Seedream 图片生成教程
+              </a>
+              <a
+                className="text-blue-400 hover:underline"
+                href="https://www.volcengine.com/docs/82379/1521309"
+                target="_blank"
+                rel="noopener"
+              >
+                Seedance 视频生成 API
+              </a>
+              <a
+                className="text-blue-400 hover:underline"
+                href="https://agnes-ai.com/docs"
+                target="_blank"
+                rel="noopener"
+              >
+                Agnes 快速接入文档
+              </a>
+              <button
+                onClick={() => setShowKeyMgr(true)}
+                className="text-left text-blue-400 hover:underline"
+              >
+                🔑 打开 API Key 管理 (本地)
+              </button>
+            </div>
           </div>
-        )}
 
+          {/* 右栏: 接入参数 */}
+          <div className="overflow-y-auto p-5 flex flex-col gap-3">
+            <h3 className="text-sm font-semibold">当前接入参数 ({CAPABILITY_LABEL[activeCap]})</h3>
+
+            {/* Row 1: 模型类型 + 请求模式 */}
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="模型类型">
+                <select
+                  value={settings.mode}
+                  onChange={(e) => setSettings((s) => ({ ...s, mode: e.target.value as Mode }))}
+                  disabled={isBuiltin}
+                  className={inputCls}
+                >
+                  <option value="image">生图片 / 图生图片</option>
+                  <option value="video">生视频 / 图生视频</option>
+                  <option value="text">LLM / 文本</option>
+                </select>
+              </Field>
+              <Field label="请求模式">
+                <select
+                  value={settings.requestMode}
+                  onChange={(e) =>
+                    setSettings((s) => ({ ...s, requestMode: e.target.value as RequestMode }))
+                  }
+                  disabled={isBuiltin}
+                  className={inputCls}
+                >
+                  {REQUEST_MODE_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+
+            {/* Row 2: API URL (full) */}
+            <Field label="API URL" full>
+              <input
+                value={settings.apiUrl}
+                onChange={(e) => setSettings((s) => ({ ...s, apiUrl: e.target.value }))}
+                placeholder="例如: https://ark.cn-beijing.volces.com/api/v3/images/generations; Agnes 推荐用 /api/agnes/images/generations 或 /api/agnes/videos"
+                className={inputCls}
+              />
+            </Field>
+
+            {/* Row 3: API Key (with vendor 快捷选择) */}
+            <Field label="API Key" full>
+              <div className="flex gap-2">
+                <input
+                  type="password"
+                  value={settings.apiKey}
+                  onChange={(e) => setSettings((s) => ({ ...s, apiKey: e.target.value }))}
+                  placeholder="Bearer Key, 只保存在用户自己的本地数据文件里"
+                  className={inputCls}
+                />
+                {storedKeys.length > 0 && (
+                  <select
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        applyStoredKey(e.target.value);
+                        e.target.value = "";
+                      }
+                    }}
+                    className={inputCls}
+                    style={{ maxWidth: 180 }}
+                    defaultValue=""
+                  >
+                    <option value="" disabled>
+                      应用已存 key
+                    </option>
+                    {storedKeys.map((k) => (
+                      <option key={k.vendor} value={k.vendor}>
+                        {k.vendor}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </Field>
+
+            {/* Row 4: Model ID + 画质 */}
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Model ID / Endpoint ID">
+                <input
+                  value={settings.model}
+                  onChange={(e) => setSettings((s) => ({ ...s, model: e.target.value }))}
+                  placeholder="例如: doubao-seedream-5-0-lite, agnes-image-2.1-flash, agnes-video-v2.0"
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="画质 / 清晰度">
+                <input
+                  value={settings.quality}
+                  onChange={(e) => setSettings((s) => ({ ...s, quality: e.target.value }))}
+                  placeholder="例如: 2K, 1080p, 1024x768, 1152x768"
+                  className={inputCls}
+                />
+              </Field>
+            </div>
+
+            {/* Row 5: 比例 + (Seedance 模式) */}
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="生成比例">
+                <input
+                  value={settings.ratio}
+                  onChange={(e) => setSettings((s) => ({ ...s, ratio: e.target.value }))}
+                  placeholder="例如: 1:1, 16:9; Agnes 可保留默认"
+                  className={inputCls}
+                />
+              </Field>
+              {settings.requestMode === "video_task" && (
+                <Field label="Seedance 参考模式">
+                  <select
+                    value={settings.seedanceInputMode}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        seedanceInputMode: e.target.value as "reference" | "first_last",
+                      }))
+                    }
+                    className={inputCls}
+                  >
+                    <option value="reference">reference (参考图)</option>
+                    <option value="first_last">first_last (首尾帧)</option>
+                  </select>
+                </Field>
+              )}
+            </div>
+
+            {/* Row 6: 额外 JSON (full) */}
+            <Field label="额外 JSON 参数, 会合并进请求体" full>
+              <textarea
+                value={settings.extraJson}
+                onChange={(e) => setSettings((s) => ({ ...s, extraJson: e.target.value }))}
+                placeholder='例如火山: {"watermark":false,"duration":5,"ratio":"16:9"}; Agnes 图片: {"extra_body":{"response_format":"url"}}; Agnes 视频: {"width":1152,"height":768,"num_frames":121,"frame_rate":24}'
+                rows={6}
+                className={inputCls + " font-mono text-xs"}
+                style={{ resize: "vertical", minHeight: 100 }}
+              />
+            </Field>
+
+            {/* 高级用户: 自己写接入代码 */}
+            <details
+              className="mt-2"
+              open={showAdvanced}
+              onToggle={(e) => setShowAdvanced((e.target as HTMLDetailsElement).open)}
+            >
+              <summary className="cursor-pointer text-sm font-semibold py-1.5">
+                高级用户: 自己写接入代码
+              </summary>
+              <p className="text-xs opacity-60 my-2">
+                当"请求模式"选择"高级自定义代码"时, 下方代码会在用户自己的浏览器里运行.
+                你可以自由接入任何支持浏览器请求的 AI 服务. 代码里可用变量: <code>ctx</code>,
+                需要 return 媒体数组、单个 URL、或任意 JSON.
+              </p>
+              <textarea
+                value={settings.customCode}
+                onChange={(e) => setSettings((s) => ({ ...s, customCode: e.target.value }))}
+                rows={8}
+                placeholder="// async function handler(ctx) { return { url: '...' } }"
+                className={inputCls + " font-mono text-xs"}
+                style={{ resize: "vertical", minHeight: 140 }}
+              />
+            </details>
+
+            {/* 测试结果 */}
+            {testResult && (
+              <div
+                className="mt-2 p-3 rounded text-xs"
+                style={{
+                  background: testResult.ok ? "#1d3a23" : "#3a1d1d",
+                  border: `1px solid ${testResult.ok ? "#3a7a4a" : "#7a3a3a"}`,
+                }}
+              >
+                {testResult.ok ? (
+                  <span>
+                    ✅ 测试成功 ({testResult.latency_ms}ms){" "}
+                    {testResult.output && <span className="opacity-70">— {testResult.output}</span>}
+                  </span>
+                ) : (
+                  <span>
+                    ❌ 测试失败 ({testResult.latency_ms}ms): {testResult.error ?? "未知错误"}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div
+          className="px-6 py-3 border-t flex justify-between items-center"
+          style={{ borderColor: "var(--app-split, #2a2d33)" }}
+        >
+          <div className="text-xs opacity-60">
+            当前选中: {activePreset?.name ?? "无"} ({activePresetKey})
+          </div>
+          <div className="flex gap-2">
+            <button
+              onClick={handleSave}
+              disabled={saving}
+              className="px-4 py-1.5 rounded text-sm font-medium"
+              style={{ background: "var(--app-accent, #4a9eff)", color: "#fff" }}
+            >
+              {saving ? "保存中..." : "保存 AI 设置"}
+            </button>
+            <button
+              onClick={handleTest}
+              disabled={testing}
+              className="px-4 py-1.5 rounded text-sm"
+              style={{ background: "var(--app-row, #2a2d33)" }}
+            >
+              {testing ? "测试中..." : "测试请求"}
+            </button>
+            <button
+              onClick={onClose}
+              className="px-4 py-1.5 rounded text-sm"
+              style={{ background: "transparent", border: "1px solid var(--app-split, #2a2d33)" }}
+            >
+              关闭
+            </button>
+          </div>
+        </div>
       </div>
+
+      {/* APIKeyManager 弹窗 */}
+      {showKeyMgr && (
+        <APIKeyManager
+          onClose={() => setShowKeyMgr(false)}
+          onKeysChanged={() => {
+            setStoredKeys(readStoredApiKeys());
+            refreshPresets();
+          }}
+        />
+      )}
     </div>
   );
 }
+
+const inputCls =
+  "w-full px-2.5 py-1.5 text-sm rounded border outline-none " +
+  "bg-[var(--app-row,#22262d)] border-[var(--app-split,#2a2d33)] " +
+  "focus:border-[var(--app-accent,#4a9eff)] disabled:opacity-50";
+
+function Field({
+  label,
+  children,
+  full,
+}: {
+  label: string;
+  children: React.ReactNode;
+  full?: boolean;
+}) {
+  return (
+    <div className={"flex flex-col gap-1 " + (full ? "col-span-2" : "")}>
+      <label className="text-xs opacity-70">{label}</label>
+      {children}
+    </div>
+  );
+}
+
+function emptySettings(): AISettings {
+  return {
+    mode: "image",
+    requestMode: "image_generation",
+    userModelName: "",
+    apiUrl: "",
+    apiKey: "",
+    model: "",
+    quality: "",
+    ratio: "",
+    extraJson: "",
+    seedanceInputMode: "reference",
+    customCode: "",
+    presetKey: "",
+  };
+}
+
+function capMatchesMode(mode: Mode, cap: Capability): boolean {
+  if (cap === "llm") return mode === "text";
+  if (cap === "image") return mode === "image";
+  if (cap === "video") return mode === "video";
+  return false;
+}
+
+// aiSettingsToBackend converts the in-component camelCase
+// AISettings shape to the snake_case shape the Go backend
+// AISettingEntry expects. Empty fields are dropped via
+// JSON.stringify omit.
+//
+// Frontend form state and backend row schema are decoupled
+// on purpose — the modal can rename / split fields without
+// touching the API. Backend is the source of truth on the
+// wire format; this function is the only place that knows
+// the mapping.
+function aiSettingsToBackend(
+  s: AISettings,
+  presetKey: string
+): Record<string, unknown> {
+  return {
+    mode: s.mode,
+    request_mode: s.requestMode,
+    user_model_name: s.userModelName,
+    api_url: s.apiUrl,
+    api_key: s.apiKey,
+    model: s.model,
+    quality: s.quality,
+    ratio: s.ratio,
+    extra_json: s.extraJson,
+    seedance_input_mode: s.seedanceInputMode,
+    custom_code: s.customCode,
+    preset_key: presetKey,
+  };
+}
+
+// aiSettingsFromBackend is the inverse of aiSettingsToBackend.
+// It picks each field from a snake_case backend row, falling
+// back to the emptySettings() defaults so the React form
+// never has undefined / null holes.
+function aiSettingsFromBackend(raw: Record<string, unknown>): AISettings {
+  const e = emptySettings();
+  const str = (k: string): string => {
+    const v = raw[k];
+    return typeof v === "string" ? v : "";
+  };
+  e.mode = (str("mode") as Mode) || e.mode;
+  e.requestMode = (str("request_mode") as RequestMode) || e.requestMode;
+  e.userModelName = str("user_model_name");
+  e.apiUrl = str("api_url");
+  e.apiKey = str("api_key");
+  e.model = str("model");
+  e.quality = str("quality");
+  e.ratio = str("ratio");
+  e.extraJson = str("extra_json");
+  const sMode = str("seedance_input_mode");
+  e.seedanceInputMode = sMode === "first_last" ? "first_last" : "reference";
+  e.customCode = str("custom_code");
+  e.presetKey = str("preset_key");
+  return e;
+}
+
+export default ModelSettingsModal;

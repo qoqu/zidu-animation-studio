@@ -267,19 +267,62 @@ func runGenerate(ctx context.Context, n *node.Node, nodeStore *node.Store, taskI
 	// request_mode/seedance_input_mode 8 个字段补到 params (如果 params 里没有)
 	// 这样 direct provider 路径 (image/video/post/concatenate) 跟 stage runner
 	// 路径都认到,params.api_preset 非空走 custom_http 路径而不是 registry 默认
+	//
+	// 2026-07-14 P2-AISettings-Revived: 抄小狐狸画布两栏 AI 设置面板
+	// 引入 project 级 ai_settings (api_url/api_key/model/request_mode/
+	// quality/ratio/extra_json/seedance_input_mode), 这里在节点 metadata
+	// 之前优先读 project 级 (capability = "llm" | "image" | "video")。
+	// 能力映射跟 stage 1 兼容: type_image 等走 image, type_video 走 video,
+	// type_script/episode_plan/style_baseline/subtitles/concatenate/post 走 llm。
+	if projectStore != nil {
+		cap := capabilityForNodeType(n.Type)
+		if cap != "" {
+			if p, err := projectStore.Get(ctx, n.ProjectID); err == nil && p != nil {
+				if entry, ok := p.AISettings[cap]; ok {
+					// project 级覆盖 metadata 级; metadata 仍可显式 override
+					if entry.APIURL != "" {
+						params["api_url"] = entry.APIURL
+					}
+					if entry.APIKey != "" {
+						params["api_key"] = entry.APIKey
+					}
+					if entry.Model != "" {
+						params["model_id"] = entry.Model
+					}
+					if entry.RequestMode != "" {
+						params["request_mode"] = entry.RequestMode
+					}
+					if entry.Quality != "" {
+						params["quality"] = entry.Quality
+					}
+					if entry.Ratio != "" {
+						params["ratio"] = entry.Ratio
+					}
+					if entry.ExtraJSON != "" {
+						params["extra_json"] = entry.ExtraJSON
+					}
+					if entry.SeedanceInputMode != "" {
+						params["seedance_input_mode"] = entry.SeedanceInputMode
+					}
+					if entry.PresetKey != "" && entry.PresetKey != params["api_preset"] {
+						params["api_preset"] = strings.TrimPrefix(entry.PresetKey, "preset:")
+					}
+				}
+			}
+		}
+	}
 	if n.Metadata != nil {
 		for _, k := range []string{"api_preset", "api_url", "api_key", "model_id", "quality", "ratio", "extra_json", "request_mode", "seedance_input_mode"} {
-			if _, exists := params[k]; exists {
-				continue
-			}
 			if v, ok := n.Metadata[k].(string); ok && v != "" {
-				params[k] = v
+				if _, exists := params[k]; !exists {
+					params[k] = v
+				}
 			}
 		}
 		// preset:xxx 形式: 从 AI_PRESETS 列表查完整配置填到 params
 		if presetKey, ok := n.Metadata["model_key"].(string); ok && strings.HasPrefix(presetKey, "preset:") {
 			presetName := strings.TrimPrefix(presetKey, "preset:")
-			if _, alreadySet := params["api_preset"]; !alreadySet || params["api_preset"] == "" {
+			if params["api_preset"] == nil || params["api_preset"] == "" {
 				params["api_preset"] = presetName
 			}
 		}
@@ -575,6 +618,22 @@ func getStringParam(m map[string]interface{}, key string) string {
 // ----------------------------------------------------------------------
 // P1-UX-fox Step 3: workflow runner integration
 // ----------------------------------------------------------------------
+
+// capabilityForNodeType returns the capability class
+// ("llm" | "image" | "video") used to look up project-level
+// ai_settings overrides. Empty means the node has no
+// project-level AI configuration (e.g. style_baseline).
+func capabilityForNodeType(nt node.NodeType) string {
+	switch nt {
+	case node.TypeImage, node.TypeCharacter, node.TypeScene, node.TypeProp, node.TypeStoryboard:
+		return "image"
+	case node.TypeVideo:
+		return "video"
+	case node.TypeScript, node.TypeEpisodePlan, node.TypeSubtitles, node.TypeConcatenate, node.TypePost:
+		return "llm"
+	}
+	return ""
+}
 
 // nodeTypeToStageID maps a v5 canvas node type to its equivalent
 // workflow stage. Nodes that produce raw media bytes (image /

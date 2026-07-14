@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS projects (
     style_baseline_id TEXT NOT NULL DEFAULT '',
     root_dir TEXT NOT NULL,
     default_model_keys_json TEXT NOT NULL DEFAULT '{}',
+    ai_settings_json TEXT NOT NULL DEFAULT '{}',
     created_at TIMESTAMP NOT NULL,
     updated_at TIMESTAMP NOT NULL
 );
@@ -219,13 +220,19 @@ func migrate(db *sql.DB) error {
 		"TEXT NOT NULL DEFAULT '{}'"); err != nil {
 		return err
 	}
+	if err := ensureColumn(db, "projects", "ai_settings_json",
+		"TEXT NOT NULL DEFAULT '{}'"); err != nil {
+		return err
+	}
 	if err := ensureColumn(db, "nodes", "model_key",
 		"TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
-	// 2026-07-11 P1-AISettings-Removed: 删除 ai_settings_json 列
-	// 迁移. 现有 schema 列保留 (db 兼容), 只是新装环境不会再建.
-	// 前端从未 PUT, 3 个项目 ai_settings_json 全是 {}, 死代码.
+	// 2026-07-14 P2-AISettings-Revived: 恢复 ai_settings_json 列
+	// (2026-07-11 误判为死代码, 2026-07-14 抄小狐狸画布两栏 AI
+	// 设置面板重新启用: api_url/api_key/model/request_mode/
+	// quality/ratio/extra_json/seedance_input_mode 全部走 project
+	// 级 ai_settings_json, 给 generate_handler 优先读).
 	return nil
 }
 

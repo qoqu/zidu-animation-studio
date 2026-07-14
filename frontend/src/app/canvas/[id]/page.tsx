@@ -1726,12 +1726,12 @@ export default function CanvasPage() {
         {/* AI 一键生成面板由 NodeActions 自身处理（点节点时打开），这里不再需要 */}
 
         {/* 全局模型设置面板 (跟小狐狸画布一致 — 预设所有可用的 LLM/image/video) */}
-        <ModelSettingsModal
-          open={showModelSettings}
-          onClose={() => setShowModelSettings(false)}
-          projectId={projectId}
-          initialDefaultKeys={project?.default_model_keys}
-        />
+        {showModelSettings && (
+          <ModelSettingsModal
+            onClose={() => setShowModelSettings(false)}
+            projectId={projectId}
+          />
+        )}
 
         {/* V4 预设工作流弹窗 */}
         {showPresetModal && (

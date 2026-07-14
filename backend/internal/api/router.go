@@ -124,6 +124,12 @@ func NewRouter(d Deps) http.Handler {
 		}
 		// P0-AI-5: provider list (model picker source)
 		r.Get("/providers", toHandlerFunc(NewProviderHandler()))
+		// P2-AISettings-Revived: provider connection test
+		// ("测试请求" button on the AI settings modal). Always
+		// returns 200 with { ok, latency_ms, status, error }
+		// in the body so the client can render a one-line
+		// success / failure summary.
+		r.Post("/providers/test", toHandlerFunc(NewProviderTestHandler()))
 		// P1-UX-fox: 47 built-in provider presets (image /
 		// video / text). The canvas composer (底部生成器)
 		// reads these to populate the preset dropdown and
