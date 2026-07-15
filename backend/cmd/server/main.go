@@ -37,7 +37,8 @@ func main() {
 	}
 	defer store.Close()
 
-	projectStore := project.NewStore(store.DB())
+	systemStore := storage.NewSystemStore(store.DB())
+	projectStore := project.NewStoreWithSystem(store.DB(), systemStore)
 	nodeStore := node.NewStore(store.DB())
 	connectionStore := connection.NewStore(store.DB())
 	assetStore := asset.NewStore(store.DB())
@@ -88,6 +89,7 @@ func main() {
 			Registry:    workflowRegistry,
 			StorageDir:  cfg.StorageDir,
 			Presets:     store.Presets,
+			System:      systemStore,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Projects, type Project } from "@/lib/api";
+import { Projects, type Project, SystemSettings } from "@/lib/api";
 import ModelSettingsModal from "@/components/ModelSettingsModal";
 
 export default function Home() {
@@ -13,6 +13,27 @@ export default function Home() {
   const [newTitle, setNewTitle] = useState("");
   const [newSourceType, setNewSourceType] = useState<"script" | "image" | "manual">("script");
   const [showModelSettings, setShowModelSettings] = useState(false);
+  const [globalSystemSettings, setGlobalSystemSettings] = useState<{
+    default_model_keys?: Record<string, string>;
+    ai_settings?: Record<string, Record<string, unknown>>;
+  } | null>(null);
+  const [loadingSettingsProj, setLoadingSettingsProj] = useState(false);
+
+  // 「AI 接入设置」在首页是全局配置, 存于 system_settings.ai_settings_global。
+  // 不依赖任何项目; 画布里 /projects/{id} 加载时, 后端自动把 system 值填到
+  // 项目未设置的 cap 上 (项目级优先, 系统级充底)。
+  const openModelSettings = async () => {
+    setLoadingSettingsProj(true);
+    try {
+      const v = await SystemSettings.getAI();
+      setGlobalSystemSettings(v);
+      setShowModelSettings(true);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoadingSettingsProj(false);
+    }
+  };
 
   const load = async () => {
     setLoading(true);
@@ -67,8 +88,8 @@ export default function Home() {
       <header style={{ padding: "16px 24px", borderBottom: "1px solid #262626", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <h1 style={{ fontSize: 20, fontWeight: 600 }}>自渡动画工作室 v5.0</h1>
         <div style={{ display: "flex", gap: 8 }}>
-          <button onClick={() => setShowModelSettings(true)} style={{ padding: "8px 16px", background: "transparent", color: "#a3a3a3", border: "1px solid #404040", borderRadius: 6, fontSize: 14 }}>
-            ⚙️ 模型设置
+          <button onClick={openModelSettings} disabled={loadingSettingsProj} style={{ padding: "8px 16px", background: "transparent", color: "#a3a3a3", border: "1px solid #404040", borderRadius: 6, fontSize: 14, cursor: loadingSettingsProj ? "wait" : "pointer", opacity: loadingSettingsProj ? 0.5 : 1 }}>
+            {loadingSettingsProj ? "⏳ 准备中..." : "⚙️ 模型设置"}
           </button>
           <button onClick={() => setCreating(true)} style={{ padding: "8px 16px", background: "#3b82f6", color: "white", border: "none", borderRadius: 6, fontSize: 14 }}>
             + 新建项目
@@ -132,7 +153,11 @@ export default function Home() {
       )}
 
       {showModelSettings && (
-        <ModelSettingsModal onClose={() => setShowModelSettings(false)} projectId="" />
+        <ModelSettingsModal
+          onClose={() => setShowModelSettings(false)}
+          systemSettings={globalSystemSettings}
+          mode="system"
+        />
       )}
     </div>
   );

@@ -13,11 +13,24 @@
  *   - 支持 [+ 自加 vendor] 按钮
  *   - 支持 [👁 显示/隐藏] 切换
  *   - 任何变更 (增/删/改) 调 onKeysChanged() 让父组件重读
+ *
+ * **注意: 整个项目没用 Tailwind, 全部走内联 style.**
  */
 
 import { useState } from "react";
 
 const STORAGE_KEY = "zidu_api_keys_v1";
+
+const C = {
+  bg: "#1a1a1a",
+  bgPanel: "#161616",
+  bgRow: "#1f1f1f",
+  border: "#2a2a2a",
+  text: "#e5e5e5",
+  textDim: "#a3a3a3",
+  accent: "#4a9eff",
+  danger: "#5a2a2a",
+};
 
 export interface StoredApiKey {
   vendor: string;
@@ -79,81 +92,159 @@ export function APIKeyManager({ onClose, onKeysChanged }: Props) {
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center"
-      style={{ background: "rgba(0,0,0,0.7)" }}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 60,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        background: "rgba(0,0,0,0.7)",
+      }}
     >
       <div
-        className="rounded-2xl shadow-2xl flex flex-col"
         style={{
           width: "min(560px, 92vw)",
           maxHeight: "85vh",
-          background: "var(--app-panel, #1a1d23)",
-          color: "var(--app-text, #e6e6e6)",
+          background: C.bg,
+          color: C.text,
+          border: `1px solid ${C.border}`,
+          borderRadius: 12,
+          boxShadow: "0 20px 60px rgba(0,0,0,0.6)",
+          display: "flex",
+          flexDirection: "column",
+          overflow: "hidden",
         }}
       >
         <div
-          className="px-5 py-3 border-b flex justify-between items-center"
-          style={{ borderColor: "var(--app-split, #2a2d33)" }}
+          style={{
+            padding: "12px 20px",
+            borderBottom: `1px solid ${C.border}`,
+            background: C.bgPanel,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+          }}
         >
-          <h3 className="text-base font-semibold">🔑 API Key 管理 (本地)</h3>
+          <h3 style={{ fontSize: 14, fontWeight: 600, color: C.text, margin: 0 }}>
+            🔑 API Key 管理 (本地)
+          </h3>
           <button
             onClick={onClose}
-            className="text-xs opacity-70 hover:opacity-100"
+            style={{
+              background: "transparent",
+              border: "none",
+              color: C.textDim,
+              fontSize: 16,
+              cursor: "pointer",
+              padding: 4,
+            }}
             aria-label="关闭"
           >
             ✕
           </button>
         </div>
 
-        <div className="p-5 overflow-y-auto flex-1 flex flex-col gap-3">
-          <p className="text-xs opacity-60">
-            Key 只存本机 localStorage, 不会上后端. 多个 vendor (volces / agnes / dashscope / ai666 / openrouter / 自定义) 各自一把 key.
-            ModelSettingsModal 和节点侧栏都可以一键应用.
+        <div
+          style={{
+            padding: 20,
+            overflowY: "auto",
+            flex: 1,
+            display: "flex",
+            flexDirection: "column",
+            gap: 12,
+          }}
+        >
+          <p style={{ fontSize: 11, color: C.textDim, lineHeight: 1.5, margin: 0 }}>
+            Key 只存本机 localStorage, 不会上后端。多个 vendor (volces / agnes / dashscope /
+            ai666 / openrouter / 自定义) 各自一把 key。ModelSettingsModal 和节点侧栏都可以一键应用。
           </p>
 
           {keys.length === 0 && (
             <div
-              className="text-center text-sm opacity-50 py-6"
-              style={{ background: "var(--app-row, #22262d)", borderRadius: 8 }}
+              style={{
+                textAlign: "center",
+                fontSize: 12,
+                color: C.textDim,
+                padding: 24,
+                background: C.bgRow,
+                borderRadius: 4,
+              }}
             >
-              暂无 API Key, 在下方添加.
+              暂无 API Key, 在下方添加。
             </div>
           )}
 
           {keys.map((k) => (
             <div
               key={k.vendor}
-              className="flex items-center gap-2 px-3 py-2 rounded"
-              style={{ background: "var(--app-row, #22262d)" }}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                padding: "8px 12px",
+                borderRadius: 4,
+                background: C.bgRow,
+              }}
             >
-              <span className="font-mono text-sm w-32 truncate" title={k.vendor}>
+              <span
+                style={{
+                  fontFamily: "monospace",
+                  fontSize: 12,
+                  width: 120,
+                  color: C.text,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+                title={k.vendor}
+              >
                 {k.vendor}
               </span>
               <input
                 type={visible[k.vendor] ? "text" : "password"}
                 value={k.apiKey}
                 onChange={(e) => updateKey(k.vendor, e.target.value)}
-                className="flex-1 px-2 py-1 text-sm rounded border outline-none"
                 style={{
-                  background: "var(--app-panel, #1a1d23)",
-                  border: "1px solid var(--app-split, #2a2d33)",
+                  flex: 1,
+                  padding: "4px 8px",
+                  fontSize: 12,
+                  borderRadius: 4,
+                  border: `1px solid ${C.border}`,
+                  background: C.bg,
+                  color: C.text,
+                  outline: "none",
                 }}
               />
               <button
                 onClick={() => setVisible((v) => ({ ...v, [k.vendor]: !v[k.vendor] }))}
-                className="text-xs px-2 py-1 rounded"
-                style={{ background: "var(--app-panel, #1a1d23)" }}
+                style={{
+                  fontSize: 12,
+                  padding: "4px 8px",
+                  borderRadius: 4,
+                  border: `1px solid ${C.border}`,
+                  background: C.bg,
+                  color: C.text,
+                  cursor: "pointer",
+                }}
                 title={visible[k.vendor] ? "隐藏" : "显示"}
               >
                 {visible[k.vendor] ? "🙈" : "👁"}
               </button>
               <button
                 onClick={() => removeKey(k.vendor)}
-                className="text-xs px-2 py-1 rounded"
-                style={{ background: "#5a2a2a" }}
+                style={{
+                  fontSize: 12,
+                  padding: "4px 8px",
+                  borderRadius: 4,
+                  border: "none",
+                  background: C.danger,
+                  color: C.text,
+                  cursor: "pointer",
+                }}
                 title="删除"
               >
                 🗑
@@ -163,17 +254,29 @@ export function APIKeyManager({ onClose, onKeysChanged }: Props) {
 
           {/* 新增 */}
           <div
-            className="flex items-center gap-2 px-3 py-2 rounded"
-            style={{ background: "var(--app-row, #22262d)", border: "1px dashed var(--app-accent, #4a9eff)" }}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              padding: "8px 12px",
+              borderRadius: 4,
+              background: C.bgRow,
+              border: `1px dashed ${C.accent}`,
+            }}
           >
             <input
               value={newVendor}
               onChange={(e) => setNewVendor(e.target.value)}
               placeholder="vendor (如 volces)"
-              className="w-32 px-2 py-1 text-sm rounded border outline-none"
               style={{
-                background: "var(--app-panel, #1a1d23)",
-                border: "1px solid var(--app-split, #2a2d33)",
+                width: 120,
+                padding: "4px 8px",
+                fontSize: 12,
+                borderRadius: 4,
+                border: `1px solid ${C.border}`,
+                background: C.bg,
+                color: C.text,
+                outline: "none",
               }}
             />
             <input
@@ -181,19 +284,29 @@ export function APIKeyManager({ onClose, onKeysChanged }: Props) {
               value={newKey}
               onChange={(e) => setNewKey(e.target.value)}
               placeholder="API Key"
-              className="flex-1 px-2 py-1 text-sm rounded border outline-none"
               style={{
-                background: "var(--app-panel, #1a1d23)",
-                border: "1px solid var(--app-split, #2a2d33)",
+                flex: 1,
+                padding: "4px 8px",
+                fontSize: 12,
+                borderRadius: 4,
+                border: `1px solid ${C.border}`,
+                background: C.bg,
+                color: C.text,
+                outline: "none",
               }}
             />
             <button
               onClick={addKey}
               disabled={!newVendor.trim() || !newKey.trim()}
-              className="text-xs px-3 py-1 rounded font-medium"
               style={{
-                background: "var(--app-accent, #4a9eff)",
+                fontSize: 12,
+                padding: "4px 12px",
+                borderRadius: 4,
+                border: "none",
+                background: C.accent,
                 color: "#fff",
+                fontWeight: 500,
+                cursor: !newVendor.trim() || !newKey.trim() ? "not-allowed" : "pointer",
                 opacity: !newVendor.trim() || !newKey.trim() ? 0.4 : 1,
               }}
             >
@@ -203,13 +316,26 @@ export function APIKeyManager({ onClose, onKeysChanged }: Props) {
         </div>
 
         <div
-          className="px-5 py-3 border-t flex justify-end"
-          style={{ borderColor: "var(--app-split, #2a2d33)" }}
+          style={{
+            padding: "12px 20px",
+            borderTop: `1px solid ${C.border}`,
+            background: C.bgPanel,
+            display: "flex",
+            justifyContent: "flex-end",
+          }}
         >
           <button
             onClick={onClose}
-            className="px-4 py-1.5 rounded text-sm"
-            style={{ background: "var(--app-accent, #4a9eff)", color: "#fff" }}
+            style={{
+              padding: "8px 16px",
+              borderRadius: 4,
+              border: "none",
+              background: C.accent,
+              color: "#fff",
+              fontSize: 12,
+              fontWeight: 500,
+              cursor: "pointer",
+            }}
           >
             完成
           </button>

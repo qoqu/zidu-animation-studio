@@ -13,6 +13,7 @@ import (
 	"zidu-animation-studio-v5/backend/internal/project"
 	"zidu-animation-studio-v5/backend/internal/provider"
 	"zidu-animation-studio-v5/backend/internal/style"
+	"zidu-animation-studio-v5/backend/internal/storage"
 	"zidu-animation-studio-v5/backend/internal/workflow"
 )
 
@@ -29,6 +30,10 @@ type Deps struct {
 	// Presets is the v6 P1-UX-fox provider preset store.
 	// Optional: nil disables /api/v1/provider-presets.
 	Presets *provider.PresetStore
+	// System is the system-level (cross-project) AI settings
+	// store. Powers GET/PUT /api/v1/system/ai_settings and
+	// backs the project.ai_settings fallback merge.
+	System *storage.SystemStore
 }
 
 func NewRouter(d Deps) http.Handler {
@@ -168,6 +173,14 @@ func NewRouter(d Deps) http.Handler {
 		// {id}/user-workflow-templates/{tid}/apply).
 		if d.Node != nil && d.Connection != nil {
 			r.Mount("/user-workflow-templates", utHUpFront.Routes())
+		}
+		// 2026-07-14 P2-AISettings-Global: 系统级 AI 设置
+		// (跨项目默认)。GET / PUT /api/v1/system/ai_settings。
+		// project.Store.Get / List 在加载时自动合并 system 值
+		// (项目级覆盖, 系统级兜底), 所以生成器调用 loadProjectKeys
+		// 时不必感知系统层。
+		if d.System != nil {
+			r.Mount("/system/ai-settings", NewSystemSettingsHandler(d.System).Routes())
 		}
 	})
 

@@ -156,6 +156,12 @@ CREATE TABLE IF NOT EXISTS style_baselines (
 CREATE INDEX IF NOT EXISTS idx_style_family ON style_baselines(family);
 CREATE INDEX IF NOT EXISTS idx_style_origin ON style_baselines(origin);
 
+CREATE TABLE IF NOT EXISTS system_settings (
+    key TEXT PRIMARY KEY,
+    value_json TEXT NOT NULL DEFAULT '{}',
+    updated_at TIMESTAMP NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS workflow_runs (
     id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL,

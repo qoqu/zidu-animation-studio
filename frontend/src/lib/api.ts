@@ -205,6 +205,23 @@ export const Providers = {
   list: () => http<ProvidersResponse>("GET", "/providers"),
 };
 
+// === SystemSettings (P2-AISettings-Global) ===
+// 跨项目默认 AI 设置，存于 system_settings.ai_settings_global。
+// GET 返回空对象表示从未设置；PUT 整体覆盖。
+// 加载 /projects/{id} 时后端会拿 system.ai_settings 填项目里没有的字段
+// (项目级覆盖，系统级充底)。
+export type SystemAISettings = {
+  default_model_keys?: Record<string, string>;
+  ai_settings?: Record<string, Record<string, unknown>>;
+};
+
+export const SystemSettings = {
+  getAI: () =>
+    http<SystemAISettings>("GET", "/system/ai-settings/"),
+  putAI: (body: SystemAISettings) =>
+    http<SystemAISettings>("PUT", "/system/ai-settings/", body),
+};
+
 // === AI 一键生成 (P0-AI-1) ===
 // POST /api/v1/nodes/{id}/generate 创建异步任务，返回 task_id。
 // GET /api/v1/tasks/{id} 轮询任务状态 (running/succeeded/failed)。

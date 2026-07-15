@@ -175,10 +175,27 @@ type UpdateInput struct {
 }
 
 type Store struct {
-	db *sql.DB
+	db     *sql.DB
+	system SystemSettingsAccessor // optional: enables system-level default fallback in Get/List
 }
 
+// SystemSettingsAccessor is the minimal surface Store needs
+// from the system_settings table. Defined as an interface to
+// avoid an import cycle: storage.SystemStore satisfies it.
+type SystemSettingsAccessor interface {
+	Get(key string) (map[string]any, error)
+}
+
+// NewStore returns a Store without system-defaults fallback.
+// Use NewStoreWithSystem to enable the global AI settings
+// fallback (project.ai_settings ?? system.ai_settings_global).
 func NewStore(db *sql.DB) *Store { return &Store{db: db} }
+
+// NewStoreWithSystem wires the system-settings fallback into
+// Get/List so callers always see the merged view.
+func NewStoreWithSystem(db *sql.DB, sys SystemSettingsAccessor) *Store {
+	return &Store{db: db, system: sys}
+}
 
 func (s *Store) Create(ctx context.Context, in CreateInput) (*Project, error) {
 	if in.Title == "" {
@@ -241,7 +258,89 @@ func (s *Store) Get(ctx context.Context, id string) (*Project, error) {
 	if p.AISettings == nil {
 		p.AISettings = map[string]AISettingEntry{}
 	}
+	if s.system != nil {
+		s.applySystemDefaults(&p)
+	}
 	return &p, nil
+}
+
+// applySystemDefaults merges system_settings_global into a
+// project. Project-level values win; system fills any missing
+// capability slot for default_model_keys and ai_settings.
+//
+// This runs in Get/List so callers always see the effective
+// view without having to know about the system layer.
+func (s *Store) applySystemDefaults(p *Project) {
+	sysRaw, err := s.system.Get("ai_settings_global")
+	if err != nil || len(sysRaw) == 0 {
+		return
+	}
+	// default_model_keys: project wins; system fills missing keys
+	if sysDM, ok := sysRaw["default_model_keys"].(map[string]any); ok {
+		if p.DefaultModelKeys == nil {
+			p.DefaultModelKeys = map[string]string{}
+		}
+		for k, v := range sysDM {
+			if _, exists := p.DefaultModelKeys[k]; !exists {
+				if s, ok := v.(string); ok {
+					p.DefaultModelKeys[k] = s
+				}
+			}
+		}
+	}
+	// ai_settings: project wins; system fills missing caps
+	if sysAI, ok := sysRaw["ai_settings"].(map[string]any); ok {
+		if p.AISettings == nil {
+			p.AISettings = map[string]AISettingEntry{}
+		}
+		for cap, raw := range sysAI {
+			if _, exists := p.AISettings[cap]; exists {
+				continue
+			}
+			entry := decodeAISettingEntry(raw)
+			if entry != nil {
+				p.AISettings[cap] = *entry
+			}
+		}
+	}
+}
+
+// decodeAISettingEntry coerces a map[string]any (from
+// system_settings JSON) into an AISettingEntry. Returns nil
+// if the value is not a usable object.
+//
+// Special-case: extra_json is a string in the canonical
+// AISettingEntry shape, but raw JSON from the system_settings
+// table may hold a map (e.g. {"sys_img": true}) instead.
+// json.Marshal-of-map + json.Unmarshal-into-string fails with
+// "json: cannot unmarshal object into Go value of type string"
+// and would silently drop the cap. Normalize to a string here
+// so the merge is robust against either input form.
+func decodeAISettingEntry(raw any) *AISettingEntry {
+	m, ok := raw.(map[string]any)
+	if !ok {
+		return nil
+	}
+	if v, present := m["extra_json"]; present {
+		switch e := v.(type) {
+		case string:
+			// canonical form, leave as-is
+		case map[string]any:
+			b, _ := json.Marshal(e)
+			m["extra_json"] = string(b)
+		case nil:
+			delete(m, "extra_json")
+		default:
+			b, _ := json.Marshal(e)
+			m["extra_json"] = string(b)
+		}
+	}
+	b, _ := json.Marshal(m)
+	var e AISettingEntry
+	if err := json.Unmarshal(b, &e); err != nil {
+		return nil
+	}
+	return &e
 }
 
 func (s *Store) List(ctx context.Context) ([]*Project, error) {
@@ -268,6 +367,9 @@ func (s *Store) List(ctx context.Context) ([]*Project, error) {
 		if p.AISettings == nil {
 			p.AISettings = map[string]AISettingEntry{}
 		}
+		if s.system != nil {
+			s.applySystemDefaults(&p)
+		}
 		out = append(out, &p)
 	}
 	return out, rows.Err()
@@ -285,25 +387,64 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-// Update applies a partial update. Today only DefaultModelKeys is
-// supported; nil pointers are no-ops. The function returns the
-// reloaded project (with the freshly stored JSON column decoded)
-// so callers see exactly what was persisted.
+// Update applies a partial update. Today only DefaultModelKeys
+// and AISettings are supported. nil pointers are no-ops; non-nil
+// maps are merged per-key into the existing project state
+// (PATCH semantics, not PUT). This matters because the loaded
+// existing may already have system-default values merged in —
+// we must save the **raw** stored JSON, not the merged view.
+//
+// Step-by-step:
+//   1. Load raw row via getRaw (bypasses applySystemDefaults).
+//   2. Merge in.DefaultModelKeys per-key (skip-nil / nil-value
+//      deletes the key; non-nil overwrites).
+//   3. Merge in.AISettings per-cap (same semantics).
+//   4. Persist merged result.
+//   5. Return the merged-with-system view (what the caller
+//      expects: their PATCH + system fallbacks).
 func (s *Store) Update(ctx context.Context, id string, in UpdateInput) (*Project, error) {
-	existing, err := s.Get(ctx, id)
+	existing, err := s.getRaw(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	if in.DefaultModelKeys != nil {
-		existing.DefaultModelKeys = *in.DefaultModelKeys
 		if existing.DefaultModelKeys == nil {
 			existing.DefaultModelKeys = map[string]string{}
 		}
+		// Empty map in PATCH body means "clear ALL keys".
+		// Without this branch the for-range below is a no-op
+		// and the existing keys survive.
+		if len(*in.DefaultModelKeys) == 0 {
+			existing.DefaultModelKeys = map[string]string{}
+		} else {
+			for k, v := range *in.DefaultModelKeys {
+				if v == "" {
+					delete(existing.DefaultModelKeys, k)
+				} else {
+					existing.DefaultModelKeys[k] = v
+				}
+			}
+		}
 	}
 	if in.AISettings != nil {
-		existing.AISettings = *in.AISettings
 		if existing.AISettings == nil {
 			existing.AISettings = map[string]AISettingEntry{}
+		}
+		// Empty map in PATCH body means "clear ALL caps" (used
+		// by the "恢复全局默认" button in ModelSettingsModal).
+		// Without this branch the for-range below is a no-op
+		// and the existing caps survive.
+		if len(*in.AISettings) == 0 {
+			existing.AISettings = map[string]AISettingEntry{}
+		} else {
+			for cap, entry := range *in.AISettings {
+				// 空对象表示删除该 cap (恢复为 system 默认).
+				if entry.APIKey == "" && entry.APIURL == "" && entry.Model == "" && entry.RequestMode == "" {
+					delete(existing.AISettings, cap)
+				} else {
+					existing.AISettings[cap] = entry
+				}
+			}
 		}
 	}
 	existing.UpdatedAt = time.Now().UTC()
@@ -316,5 +457,39 @@ func (s *Store) Update(ctx context.Context, id string, in UpdateInput) (*Project
 	if err != nil {
 		return nil, err
 	}
+	// Return the merged-with-system view so the caller sees
+	// their PATCH + system fallbacks (consistent with Get).
+	if s.system != nil {
+		s.applySystemDefaults(existing)
+	}
 	return existing, nil
+}
+
+// getRaw loads a project WITHOUT applying system-level
+// fallbacks. Used by Update to read the true stored state, so
+// the round-trip PATCH→Get never destroys system merges by
+// re-saving the merged view as the canonical row.
+func (s *Store) getRaw(ctx context.Context, id string) (*Project, error) {
+	row := s.db.QueryRowContext(ctx, `
+		SELECT id, title, description, source_type, source_ref, style_baseline_id, root_dir, default_model_keys_json, ai_settings_json, created_at, updated_at
+		FROM projects WHERE id = ?`, id)
+	var p Project
+	var dmRaw string
+	var aiRaw string
+	err := row.Scan(&p.ID, &p.Title, &p.Description, &p.SourceType, &p.SourceRef, &p.StyleBaselineID, &p.RootDir, &dmRaw, &aiRaw, &p.CreatedAt, &p.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	_ = json.Unmarshal([]byte(dmRaw), &p.DefaultModelKeys)
+	if p.DefaultModelKeys == nil {
+		p.DefaultModelKeys = map[string]string{}
+	}
+	_ = json.Unmarshal([]byte(aiRaw), &p.AISettings)
+	if p.AISettings == nil {
+		p.AISettings = map[string]AISettingEntry{}
+	}
+	return &p, nil
 }
