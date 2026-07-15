@@ -153,6 +153,7 @@ export function ModelSettingsModal({
     output?: string;
   } | null>(null);
   const [showKeyMgr, setShowKeyMgr] = useState(false);
+  const [page, setPage] = useState<"summary" | "edit" | "add">("summary");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [storedKeys, setStoredKeys] = useState<StoredApiKey[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -491,13 +492,17 @@ export function ModelSettingsModal({
         {/* Header */}
         <div
           style={{
+            display: "flex",
+            alignItems: "flex-start",
+            justifyContent: "space-between",
+            gap: 12,
             padding: "16px 20px",
             borderBottom: `1px solid ${C.border}`,
             background: C.bgPanel,
           }}
         >
           <h2 style={{ fontSize: 18, fontWeight: 600, color: C.text, margin: 0 }}>
-            AI 接入设置
+            AI 模型总览
           </h2>
           <p
             style={{
@@ -510,7 +515,66 @@ export function ModelSettingsModal({
             这里不内置任何人的 Key。用户自己填写 API URL、API Key、Model ID 后, 才能调用自己的模型额度。
             火山与 Agnes 模型名已经做成预设, 但最终 Model ID 以对应平台开通页面为准。
           </p>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+            {page !== "summary" && (
+              <button
+                onClick={() => setPage("summary")}
+                style={{
+                  background: "transparent",
+                  border: `1px solid ${C.border}`,
+                  borderRadius: 6,
+                  padding: "4px 10px",
+                  color: C.textDim,
+                  fontSize: 12,
+                  cursor: "pointer",
+                }}
+              >
+                ← 返回
+              </button>
+            )}
+            {page === "summary" && (
+              <button
+                onClick={() => setPage("add")}
+                style={{
+                  background: C.accent,
+                  color: "#fff",
+                  border: "none",
+                  borderRadius: 6,
+                  padding: "6px 12px",
+                  fontSize: 12,
+                  cursor: "pointer",
+                  fontWeight: 500,
+                }}
+              >
+                + 添加
+              </button>
+            )}
+          </div>
         </div>
+
+        {/* Page switch: summary / add / edit */}
+        {page === "summary" && (
+          <SummaryPage
+            project={project}
+            presets={presets}
+            onPickCap={(c) => {
+              setActiveCap(c);
+              setPage("edit");
+            }}
+          />
+        )}
+        {page === "add" && (
+          <AddPage
+            presets={presets}
+            onPickPreset={(cap, preset) => {
+              setActiveCap(cap);
+              selectPreset(preset.key);
+              setPage("edit");
+            }}
+          />
+        )}
+        {page === "edit" && (
+        <>
 
         {/* Capability tabs */}
         <div
@@ -962,6 +1026,9 @@ export function ModelSettingsModal({
           </div>
         </div>
 
+        </>
+        )}
+
         {/* Footer */}
         <div
           style={{
@@ -1287,6 +1354,321 @@ function aiSettingsFromBackend(raw: Record<string, unknown>): AISettings {
   e.customCode = str("custom_code");
   e.presetKey = str("preset_key");
   return e;
+}
+
+// ── 子组件: 汇总页 ─────────────────────────────────────────
+// 显示 3 类 cap (LLM / 生图 / 生视频) 已配模型列表。
+// 每行: 状态点 (绿=有key / 灰=空) + 服务商名 + 平台 + Model ID + URL。
+// 点击行进入编辑页。
+// ─────────────────────────────────────────────────────────
+function SummaryPage(props: {
+  project: ProjectDTO | null;
+  presets: Preset[];
+  onPickCap: (c: Capability) => void;
+}) {
+  const { project, presets, onPickCap } = props;
+
+  function describeCap(c: Capability): {
+    configured: boolean;
+    presetName: string;
+    vendor: string;
+    model: string;
+    apiUrl: string;
+    hasKey: boolean;
+  } | null {
+    if (!project) return null;
+    const entry = project.ai_settings?.[c] as Record<string, unknown> | undefined;
+    if (!entry || Object.keys(entry).length === 0) return null;
+    const presetKey = (entry.preset_key as string) || "";
+    const preset = presets.find((p) => p.key === presetKey);
+    return {
+      configured: true,
+      presetName: preset?.name ?? presetKey ?? "自定义",
+      vendor: preset?.notes ?? "",
+      model: (entry.model as string) ?? "",
+      apiUrl: (entry.api_url as string) ?? "",
+      hasKey: !!(entry.api_key as string)?.length,
+    };
+  }
+
+  function renderGroup(c: Capability, label: string, emoji: string) {
+    const info = describeCap(c);
+    const filled = !!info?.configured;
+    return (
+      <div
+        key={c}
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 8,
+          marginBottom: 24,
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            fontSize: 13,
+            fontWeight: 600,
+            color: C.text,
+          }}
+        >
+          <span style={{ fontSize: 16 }}>{emoji}</span>
+          <span>{label}</span>
+          <span
+            style={{
+              fontSize: 11,
+              color: filled ? C.textDim : C.textFaint,
+              fontWeight: 400,
+              marginLeft: 4,
+            }}
+          >
+            ({filled ? "已配" : "未配"})
+          </span>
+        </div>
+
+        {filled && info ? (
+          <button
+            onClick={() => onPickCap(c)}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 14,
+              padding: "14px 18px",
+              background: C.bgRow,
+              border: `1px solid ${C.border}`,
+              borderRadius: 8,
+              cursor: "pointer",
+              textAlign: "left",
+              color: C.text,
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.background = C.bgRowActive)}
+            onMouseLeave={(e) => (e.currentTarget.style.background = C.bgRow)}
+          >
+            <span
+              style={{
+                width: 10,
+                height: 10,
+                borderRadius: "50%",
+                background: info.hasKey ? "#22c55e" : "#737373",
+                flexShrink: 0,
+              }}
+            />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  marginBottom: 4,
+                }}
+              >
+                <span style={{ fontSize: 14, fontWeight: 500 }}>{info.presetName}</span>
+                {info.vendor && (
+                  <span
+                    style={{
+                      fontSize: 11,
+                      color: C.textDim,
+                      background: C.accentSoft,
+                      padding: "1px 6px",
+                      borderRadius: 3,
+                    }}
+                  >
+                    {info.vendor}
+                  </span>
+                )}
+              </div>
+              <div
+                style={{
+                  fontSize: 12,
+                  color: C.textDim,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {info.apiUrl || "(未填 URL)"} · {info.model || "(未填 Model)"}
+              </div>
+            </div>
+            <span style={{ fontSize: 14, color: C.textFaint }}>›</span>
+          </button>
+        ) : (
+          <button
+            onClick={() => onPickCap(c)}
+            style={{
+              padding: "14px 18px",
+              background: "transparent",
+              border: `1px dashed ${C.borderStrong}`,
+              borderRadius: 8,
+              color: C.textDim,
+              cursor: "pointer",
+              fontSize: 13,
+              textAlign: "left",
+            }}
+          >
+            + 暂无{label}, 点击配置
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      style={{
+        flex: 1,
+        overflowY: "auto",
+        padding: "24px 28px",
+        background: C.bg,
+      }}
+    >
+      {renderGroup("llm", "文本模型 (LLM)", "💬")}
+      {renderGroup("image", "生图模型", "🎨")}
+      {renderGroup("video", "生视频模型", "🎬")}
+
+      <div
+        style={{
+          borderTop: `1px solid ${C.border}`,
+          paddingTop: 16,
+          marginTop: 8,
+          fontSize: 11,
+          color: C.textFaint,
+          lineHeight: 1.6,
+        }}
+      >
+        绿色圆点 = API Key 已配; 灰色圆点 = Key 未填。点击行修改该 cap。
+        系统默认 (首页 AI 接入设置) 可被项目级覆盖; 项目级清空可恢复系统默认。
+      </div>
+    </div>
+  );
+}
+
+// ── 子组件: 添加服务商页 ───────────────────────────────────
+// 选 cap (文本/生图/生视频) + 选 preset (内置/用户) → 进编辑页填字段。
+// ─────────────────────────────────────────────────────────
+function AddPage(props: {
+  presets: Preset[];
+  onPickPreset: (cap: Capability, preset: Preset) => void;
+}) {
+  const { presets, onPickPreset } = props;
+  const [addCap, setAddCap] = useState<Capability>("llm");
+
+  const candidates = presets
+    .filter((p) => p.mode === CAPABILITY_MATCH[addCap])
+    .slice(0, 30);
+
+  return (
+    <div
+      style={{
+        flex: 1,
+        overflowY: "auto",
+        padding: "20px 28px",
+        background: C.bg,
+      }}
+    >
+      <div style={{ marginBottom: 18 }}>
+        <div
+          style={{
+            fontSize: 12,
+            color: C.textDim,
+            marginBottom: 8,
+          }}
+        >
+          1. 选择能力类型
+        </div>
+        <div style={{ display: "flex", gap: 8 }}>
+          {CAPABILITY_TYPES.map((c) => {
+            const active = addCap === c;
+            return (
+              <button
+                key={c}
+                onClick={() => setAddCap(c)}
+                style={{
+                  flex: 1,
+                  padding: "10px 14px",
+                  background: active ? C.bgRowActive : C.bgRow,
+                  border: `1px solid ${active ? C.accent : C.border}`,
+                  borderRadius: 6,
+                  color: active ? C.text : C.textDim,
+                  fontSize: 13,
+                  fontWeight: active ? 600 : 400,
+                  cursor: "pointer",
+                }}
+              >
+                {c === "llm" ? "💬 文本" : c === "image" ? "🎨 生图" : "🎬 生视频"}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div>
+        <div
+          style={{
+            fontSize: 12,
+            color: C.textDim,
+            marginBottom: 8,
+          }}
+        >
+          2. 选择预设 (内置 / 用户自建)
+        </div>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
+            gap: 8,
+          }}
+        >
+          {candidates.map((p) => (
+            <button
+              key={p.key}
+              onClick={() => onPickPreset(addCap, p)}
+              style={{
+                padding: "10px 12px",
+                background: C.bgRow,
+                border: `1px solid ${C.border}`,
+                borderRadius: 6,
+                color: C.text,
+                cursor: "pointer",
+                textAlign: "left",
+                fontSize: 12,
+                lineHeight: 1.5,
+              }}
+            >
+              <div style={{ fontWeight: 500 }}>{p.name}</div>
+              {p.notes && (
+                <div style={{ fontSize: 11, color: C.textDim, marginTop: 2 }}>
+                  {p.notes}
+                </div>
+              )}
+            </button>
+          ))}
+          {candidates.length === 0 && (
+            <div style={{ fontSize: 12, color: C.textFaint, padding: 12 }}>
+              暂无 {CAPABILITY_LABEL[addCap]} 预设
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div
+        style={{
+          marginTop: 18,
+          padding: "10px 14px",
+          background: C.bgRow,
+          border: `1px solid ${C.border}`,
+          borderRadius: 6,
+          fontSize: 11,
+          color: C.textDim,
+          lineHeight: 1.6,
+        }}
+      >
+        点击预设后, 进入编辑页, 你需要填入 API Key 与 Model ID (Model ID 默认从预设带入, 可改)。
+        如预设列表里没有, 进编辑页后选 "Custom" 即可手动填。
+      </div>
+    </div>
+  );
 }
 
 export default ModelSettingsModal;
