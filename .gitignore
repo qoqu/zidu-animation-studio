@@ -63,3 +63,37 @@ backend/cmd/server/server-*.err
 backend/cmd/server/server-*.out
 frontend/dev-*.err
 frontend/dev-*.out
+
+# ad-hoc probe scripts (one-off, never committed)
+_*_check.py
+_*_find.py
+_*_test.py
+_*_peek.py
+_*_scan.py
+_*_fix.py
+_*_move.py
+_*_insert.py
+_*_add.py
+_*_balance.py
+_*_step.py
+_*_redo.py
+_*_restore.py
+_*_merge.py
+_*_templates.py
+_*_p4_*.py
+_*_p3_*.py
+_*_p5_*.py
+
+# accidental backups from copy/edit tool
+*.tsx.bak
+*.ts.bak
+*.go.bak
+*.py.bak
+
+# BUT allow genuine assets / e2e scripts despite the underscore prefix
+!backend/cmd/server/_verify_*.py
+!backend/cmd/server/_e2e_*.py
+!frontend/_verify_*.py
+!frontend/_e2e_*.py
+!scripts/_verify_*.py
+!scripts/_e2e_*.py
