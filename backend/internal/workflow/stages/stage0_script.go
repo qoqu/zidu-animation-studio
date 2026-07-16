@@ -89,9 +89,9 @@ const stage0SystemPrompt = `你是小说→漫剧剧本结构化专家。请从�
 var stage0LLMFallbackChain = llmFallbackChain
 
 // callStage0LLM walks the shared 7-model fallback chain
-// (see llm_helper.go). Returns (modelName, text, nil) on
-// success. Falls through to mock if all real models fail.
-func callStage0LLM(ctx context.Context, sourceText string, projectKeys map[string]string) (string, string, error) {
+// (see llm_helper.go). Returns (modelName, text, cost, nil)
+// on success. Falls through to mock if all real models fail.
+func callStage0LLM(ctx context.Context, sourceText string, projectKeys map[string]string) (string, string, float64, error) {
 	truncated := sourceText
 	if len([]rune(truncated)) > 25000 {
 		truncated = string([]rune(truncated)[:25000])
@@ -129,7 +129,7 @@ func (s *stage0Script) Execute(ctx context.Context, input workflow.StageInput) (
 		return workflow.StageOutput{}, fmt.Errorf("%w: source_text required", workflow.ErrInvalidInput)
 	}
 
-	model, raw, err := callStage0LLM(ctx, text, input.ProjectKeys)
+	model, raw, cost, err := callStage0LLM(ctx, text, input.ProjectKeys)
 	if err != nil {
 		return workflow.StageOutput{}, fmt.Errorf("stage0 LLM: %w", err)
 	}
@@ -190,6 +190,8 @@ func (s *stage0Script) Execute(ctx context.Context, input workflow.StageInput) (
 			ID:   "stage0_llm_response",
 			Path: raw, // keep raw for audit
 		}},
+		CostRMB: cost,
+		LLMModel: model,
 	}, nil
 }
 

@@ -57,7 +57,7 @@ const stage05SystemPrompt = `浣犳槸灏忚鈫掓极鍓у垎闆嗚鍒掍�
 瑕佹眰锛?1. 涓ユ牸涓夊箷锛歴etup锛堥摵闄堣鑹?鎯呭锛夆啋 confrontation锛堟牳蹇冨啿绐佺垎鍙戯級鈫?climax锛堥珮娼垨閽╁瓙钀藉湴锛?2. 姣忓箷 text 瀛楁鐢ㄧ敾闈㈠寲璇█鎻忚堪锛堜笉鏄墽鎯呭杩帮級锛岃鐢诲笀/缂栧墽鑳界洿鎺ヨ浆闀滃ご
 3. emotion_intensity 1-10 鏁存暟锛?0=鏈€鐖?鏈€铏愶級锛屽崟璋冧笂鍗囨槸甯歌鑺傚浣嗕笉蹇呮鏉?4. core_conflict 鎶撴湰闆嗘渶鏍稿績鐨勬垙鍓х煕鐩撅紙涓嶆槸鐜鎻忓啓锛?5. 涓ユ牸鎸?JSON 杈撳嚭锛屼笉瑕?markdown 鍖呰９`
 
-func callStage05LLM(ctx context.Context, segmentsJSON string, projectKeys map[string]string) (string, string, error) {
+func callStage05LLM(ctx context.Context, segmentsJSON string, projectKeys map[string]string) (string, string, float64, error) {
 	return callLLMWithFallback(ctx, stage05SystemPrompt,
 		"灏忚鍒嗛泦鍘熸枃锛歕n\n"+segmentsJSON, projectKeys, string(workflow.Stage05Episode))
 }
@@ -121,7 +121,7 @@ func (s *stage05EpisodePlan) Execute(ctx context.Context, input workflow.StageIn
 		return workflow.StageOutput{}, fmt.Errorf("marshal segments: %w", err)
 	}
 
-	model, raw, err := callStage05LLM(ctx, string(segBlob), input.ProjectKeys)
+	model, raw, cost, err := callStage05LLM(ctx, string(segBlob), input.ProjectKeys)
 	if err != nil {
 		return workflow.StageOutput{}, fmt.Errorf("stage05 LLM: %w", err)
 	}
@@ -202,6 +202,8 @@ func (s *stage05EpisodePlan) Execute(ctx context.Context, input workflow.StageIn
 			ID:   "stage05_llm_response",
 			Path: raw,
 		}},
+		CostRMB: cost,
+		LLMModel: model,
 	}, nil
 }
 

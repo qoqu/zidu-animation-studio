@@ -91,6 +91,22 @@ type StageOutput struct {
 	Success   bool                   `json:"success"`
 	Data      map[string]interface{} `json:"data"`
 	Artifacts []Artifact             `json:"artifacts"`
+	// CostRMB is the summed RMB cost of all LLM / provider
+	// calls this Stage made during Execute. Populated by
+	// the stage itself; stages that don't talk to a model
+	// leave it at 0. The StageRunner reads this after
+	// Execute to roll the per-stage cost up to the parent
+	// Task. JSON-serialised so SSE consumers can see the
+	// running total without a second round-trip.
+	CostRMB float64 `json:"cost_rmb"`
+	// LLMModel is the actual model name the Stage ended
+	// up calling. "qwen3.7-plus" for real DashScope hits,
+	// "mock:mock-chat" when the LLM fallback chain was
+	// exhausted and the mock kicked in. Empty when the
+	// Stage made no LLM call. Used by the task panel to
+	// show "this task ran on the mock / on a real model"
+	// so users can see degraded runs at a glance.
+	LLMModel string `json:"llm_model"`
 }
 
 // Artifact describes a single file a Stage produced.

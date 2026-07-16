@@ -50,6 +50,18 @@ type TaskInfo struct {
 	State           string  `json:"state"` // pending|running|succeeded|failed
 	Progress        int     `json:"progress"` // 0-100
 	ModelKey        string  `json:"model_key"`
+	// ActualLLM is the model the stage runner actually
+	// invoked for this task, distinct from ModelKey which
+	// is the user's request. They may differ when the
+	// fallback chain dropped down to the mock provider
+	// (ActualLLM starts with "mock:") or the dashscope
+	// free tier was exhausted and the chain fell through
+	// (ActualLLM shows the first successful model name,
+	// or "mock:mock-chat" if everything failed). The
+	// frontend uses this to render a degraded-run banner
+	// so users can see their task ran on a mock instead
+	// of the model they picked.
+	ActualLLM       string  `json:"actual_llm"`
 	Error           string  `json:"error"`
 	OutputAssetID   string  `json:"output_asset_id"`
 	OutputURL       string  `json:"output_url"`
@@ -753,7 +765,7 @@ func runGenerateViaStages(ctx context.Context, n *node.Node, nodeStore *node.Sto
 	// embed the StageOutput as a JSON blob in OutputURL. The
 	// frontend knows to JSON.parse it when state=succeeded
 	// and output_url starts with "data:application/json".
-	updateTaskSucceeded(taskID, dur, 0.0, "data:application/json;base64,"+encodeJSONB64(out))
+	updateTaskSucceeded(taskID, dur, out.CostRMB, out.LLMModel, "data:application/json;base64,"+encodeJSONB64(out))
 }
 
 // runGenerateScriptThreeStage is the script node's "AI 一键
@@ -866,7 +878,19 @@ func runGenerateScriptThreeStage(ctx context.Context, n *node.Node, nodeStore *n
 	// Final task record. OutputURL is a JSON blob of the
 	// report so the frontend can refresh its canvas tree
 	// without a second round-trip.
-	updateTaskSucceeded(taskID, 0, 0.0, "data:application/json;base64,"+encodeSpawnReportB64(report))
+	// sum of all 4 stages (0+0.5+2+4) LLM cost + model
+	totalCost := stage0Out.CostRMB + stage05Out.CostRMB + stage2Out.CostRMB + stage4Out.CostRMB
+	lastModel := stage4Out.LLMModel
+	if lastModel == "" {
+		lastModel = stage2Out.LLMModel
+	}
+	if lastModel == "" {
+		lastModel = stage05Out.LLMModel
+	}
+	if lastModel == "" {
+		lastModel = stage0Out.LLMModel
+	}
+	updateTaskSucceeded(taskID, 0, totalCost, lastModel, "data:application/json;base64,"+encodeSpawnReportB64(report))
 }
 
 // runOneStage is a tiny helper that calls registry.Get +
@@ -927,11 +951,12 @@ func markStageTaskFailed(taskID, reason string) {
 	}
 }
 
-func updateTaskSucceeded(taskID string, dur time.Duration, cost float64, outputURL string) {
+func updateTaskSucceeded(taskID string, dur time.Duration, cost float64, actualLLM string, outputURL string) {
 	if t, ok := globalTasks.get(taskID); ok {
 		t.State = "succeeded"
 		t.Progress = 100
 		t.CostRMB = cost
+		t.ActualLLM = actualLLM
 		t.OutputURL = outputURL
 		if dur > 0 {
 			t.DurationMs = dur.Milliseconds()

@@ -78,6 +78,8 @@ func (s *stage8Subtitles) Execute(ctx context.Context, input workflow.StageInput
 	var srtBuilder strings.Builder
 	srtIndex := 1
 	modelsUsed := []string{}
+	totalCost := 0.0
+	lastModel := ""
 	currentMs := 0
 
 	for _, panel := range panels {
@@ -113,9 +115,11 @@ func (s *stage8Subtitles) Execute(ctx context.Context, input workflow.StageInput
 
 			if shouldNarrate {
 				userPrompt := fmt.Sprintf("镜头描述：%s\n请生成一句旁白字幕。", action)
-				model, raw, err := callLLMWithFallback(ctx, stage8SystemPrompt, userPrompt, input.ProjectKeys, string(workflow.Stage8Subtitles))
+				model, raw, cost, err := callLLMWithFallback(ctx, stage8SystemPrompt, userPrompt, input.ProjectKeys, string(workflow.Stage8Subtitles))
 				if err == nil {
 					modelsUsed = append(modelsUsed, model)
+					totalCost += cost
+					lastModel = model
 					narration := extractNarrationFromJSON(raw)
 					if narration != "" {
 						text = narration
@@ -160,6 +164,8 @@ func (s *stage8Subtitles) Execute(ctx context.Context, input workflow.StageInput
 			"llm_models":       modelsUsed,
 			"total_duration_s": currentMs / 1000,
 		},
+		CostRMB: totalCost,
+		LLMModel: lastModel,
 	}, nil
 }
 

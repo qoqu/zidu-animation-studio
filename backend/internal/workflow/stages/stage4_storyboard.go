@@ -95,6 +95,8 @@ func (s *stage4Storyboard) Execute(ctx context.Context, input workflow.StageInpu
 	allPanels := []map[string]interface{}{}
 	perEpisode := map[string]int{}
 	modelsUsed := []string{}
+	totalCost := 0.0
+	lastModel := ""
 
 	for _, plan := range plans {
 		epNum, _ := plan["episode"].(float64)
@@ -128,11 +130,13 @@ func (s *stage4Storyboard) Execute(ctx context.Context, input workflow.StageInpu
 			fmt.Fprintf(&userPrompt, "  [%s] %s\n", label, text)
 		}
 
-		model, raw, err := callLLMWithFallback(ctx, stage4SystemPrompt, userPrompt.String(), input.ProjectKeys, string(workflow.Stage4Storyboard))
+		model, raw, cost, err := callLLMWithFallback(ctx, stage4SystemPrompt, userPrompt.String(), input.ProjectKeys, string(workflow.Stage4Storyboard))
 		if err != nil {
 			return workflow.StageOutput{}, fmt.Errorf("stage4 ep%d LLM: %w", epInt, err)
 		}
 		modelsUsed = append(modelsUsed, model)
+		totalCost += cost
+		lastModel = model
 
 		panels, err := parseStage4JSON(raw, epInt)
 		if err != nil {
@@ -159,6 +163,8 @@ func (s *stage4Storyboard) Execute(ctx context.Context, input workflow.StageInpu
 			"per_episode":  perEpisode,
 			"llm_models":   modelsUsed,
 		},
+		CostRMB: totalCost,
+		LLMModel: lastModel,
 	}, nil
 }
 

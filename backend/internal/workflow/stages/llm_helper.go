@@ -80,10 +80,15 @@ var llmFallbackChain = []string{}
 // then walks the 7-model fallback chain; if all dashscope
 // models fail, it falls through to the mock provider so the
 // stage can still emit a structured response. Returns
-// (modelName, text, nil) on success. modelName starts with
-// "mock:" if the result came from the mock fallback (the gate
-// flags this so the user sees the run is degraded).
-func callLLMWithFallback(ctx context.Context, systemPrompt, userPrompt string, projectKeys map[string]string, stageID string) (string, string, error) {
+// (modelName, text, costRMB, nil) on success. modelName
+// starts with "mock:" if the result came from the mock
+// fallback (the gate flags this so the user sees the run is
+// degraded). costRMB is 0 for mock / failed paths, real for
+// successful provider calls. The cost comes from
+// resp.CostRMB which each provider computes from upstream
+// usage (DashScope sums input * 0.002 + output * 0.004 per
+// 1k tokens at the call site).
+func callLLMWithFallback(ctx context.Context, systemPrompt, userPrompt string, projectKeys map[string]string, stageID string) (string, string, float64, error) {
 	reg := provider.Default()
 
 	// 1. Check project-level override for this specific stage
@@ -126,7 +131,7 @@ func callLLMWithFallback(ctx context.Context, systemPrompt, userPrompt string, p
 		}
 		text, _ := resp.RawMeta["text"].(string)
 		if text != "" {
-			return p.Model(), text, nil
+			return p.Model(), text, resp.CostRMB, nil
 		}
 	}
 	var lastErr error
@@ -151,7 +156,7 @@ func callLLMWithFallback(ctx context.Context, systemPrompt, userPrompt string, p
 			if err == nil {
 				text, _ := resp.RawMeta["text"].(string)
 				if text != "" {
-					return modelName, text, nil
+					return modelName, text, resp.CostRMB, nil
 				}
 				lastErr = fmt.Errorf("provider %s returned empty text", key)
 			} else {
@@ -183,11 +188,11 @@ func callLLMWithFallback(ctx context.Context, systemPrompt, userPrompt string, p
 		if err == nil {
 			text, _ := resp.RawMeta["text"].(string)
 			if text != "" {
-				return "mock:mock-chat", text, nil
+				return "mock:mock-chat", text, 0, nil
 			}
 		}
 	}
-	return "", "", fmt.Errorf("llm fallback chain empty and mock unreachable: %w", lastErr)
+	return "", "", 0, fmt.Errorf("llm fallback chain empty and mock unreachable: %w", lastErr)
 }
 
 // parseCustomLLMKey decodes a "custom:llm:{base64(json)}" key into a
